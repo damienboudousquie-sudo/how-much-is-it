@@ -113,6 +113,7 @@ export function StatsPage() {
     player_open: t.navPlayers,
     replay_read: t.navReplay,
     replay_skin: `${t.navReplay} · ${t.replaySkin}`,
+    replay_video: `${t.navReplay} · ${t.videoButton}`,
     collection_export: t.collectionButton,
     auto_speed: `${t.watchAuto} · ${t.playerSpeed}`,
     auto_loop: `${t.watchAuto} · ${t.playerLoop}`,

@@ -34,7 +34,12 @@ export interface ReplaySettings {
   effects: number;
   /** How late the sound reaches the ears, in ms: the picture waits for it. */
   soundDelay: number;
+  /** Height of the videos: 720 or 1080. */
+  video: number;
 }
+
+/** Phones make smaller videos, unless told otherwise. */
+const ON_PHONE = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
 
 export const DEFAULTS: ReplaySettings = {
   score: true,
@@ -64,6 +69,7 @@ export const DEFAULTS: ReplaySettings = {
   music: 0.8,
   effects: 0.8,
   soundDelay: 0,
+  video: ON_PHONE ? 720 : 1080,
 };
 
 const KEY = "osu-pp-lookup:replay-look";
@@ -77,6 +83,7 @@ export function loadSettings(): ReplaySettings {
     if (typeof value !== typeof normal) continue;
     const limits = LIMITS[key as keyof ReplaySettings];
     out[key] = limits ? Math.max(limits[0], Math.min(limits[1], value as number)) : value;
+    if (key === "video") out[key] = value === 720 ? 720 : 1080;
     // Kept in steps of 5 % before.
     if (key === "cursorSize") out[key] = Math.round((out[key] as number) * 10) / 10;
   }

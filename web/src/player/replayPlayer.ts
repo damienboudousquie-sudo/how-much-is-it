@@ -1,5 +1,5 @@
 import type { Frame } from "../osr";
-import { AutoPlayer, easeOut, HIT_FADE, type Played, type PlayerMods, type PlayerStatus } from "./engine";
+import { AutoPlayer, easeOut, HIT_FADE, type Played, type PlayerMods, type PlayerStatus, type SoundEvent } from "./engine";
 import { drawCombo, drawHealth, drawKeys, drawMods, drawProgress, drawResults, put, write, type Hud, type Key } from "./gameHud";
 import { lifeOf } from "./health";
 import { cursorIn, indexAt, judge, keysOf, type Judged, type Moment, type NoteResult } from "./judge";
@@ -41,6 +41,8 @@ export class ReplayPlayer extends AutoPlayer {
   private live: { step: number; pp: number[]; final: number } | null = null;
   private ended = false;
   private endedAt = 0;
+  /** In a video, how long the results have been on screen. */
+  private endAge: number | null = null;
   private readonly life: [number, number][];
 
   constructor(
@@ -132,6 +134,30 @@ export class ReplayPlayer extends AutoPlayer {
   override seek(fraction: number): void {
     this.ended = false;
     super.seek(fraction);
+  }
+
+  /** The pictures of a video, drawn one by one with `still`. */
+  prepareStills(width: number, height: number): void {
+    this.freeze(width, height);
+  }
+
+  /** The picture `after` ms (real time) into the play. */
+  still(after: number): void {
+    const { start, duration } = this.map;
+    const time = start + after * this.mods.rate;
+    this.ended = time > duration;
+    this.endAge = (time - duration) / this.mods.rate;
+    this.time = Math.min(time, duration);
+    this.draw();
+  }
+
+  get modsInUse(): Readonly<PlayerMods> {
+    return this.mods;
+  }
+
+  /** What is heard in a video, and when, in map time. */
+  get heardSounds(): readonly SoundEvent[] {
+    return this.sounds;
   }
 
   replay(): void {
@@ -531,7 +557,7 @@ export class ReplayPlayer extends AutoPlayer {
   private drawEnd(): void {
     const { source, map } = this;
     const { totals } = source;
-    const age = performance.now() - this.endedAt;
+    const age = this.endAge ?? performance.now() - this.endedAt;
     const silver = source.modNames.some((mod) => mod === "HD" || mod === "FL");
     const total = totals.n300 + totals.n100 + totals.n50 + totals.misses || 1;
     const great = totals.n300 / total;

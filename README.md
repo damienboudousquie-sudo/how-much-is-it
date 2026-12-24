@@ -39,6 +39,7 @@ Le secret reste dans le serveur. La page web ne le voit pas.
 - Champ unique : lien `https://osu.ppy.sh/beatmapsets/…#osu/…`, lien `/b/`, ID de difficulté, ou titre. `/` place le curseur dans le champ.
 - **Maps à farm** : fourchette de PP (SS avec les mods choisis), type, mods, mot-clé. Les résultats se mettent à jour à chaque changement de filtre et la liste se charge au défilement. Le tri par défaut, « Farm d'abord », met en tête le PP le moins cher.
 - **Types** (osu! standard) : jump, stream, speed, tech, alt, finger control. Le type est mesuré dans le `.osu` de chaque map (voir plus bas). Une map peut avoir deux types, par exemple jump et speed.
+- **Replay** : un `.osr` se regarde avec le skin et les réglages de son choix, et devient une vidéo MP4 (720p ou 1080p, 60 images par seconde). La vidéo est dessinée et encodée dans le navigateur (`web/src/player/video.ts`), rien n'est envoyé au serveur.
 - Les mods incompatibles se coupent tout seuls (EZ/HR, DT/HT). NC remplace DT.
 - Le curseur de vitesse n'apparaît qu'avec DT, NC ou HT. La vitesse par défaut du mod n'est pas appliquée une seconde fois.
 - Courbe full combo à 100, 99, 98, 97 et 95 %. Un clic copie le PP.

@@ -20,7 +20,7 @@ export interface PlayerStatus {
   music: boolean;
 }
 
-interface SoundEvent {
+export interface SoundEvent {
   time: number;
   bits: number;
   tick: boolean;
@@ -34,6 +34,19 @@ interface SoundEvent {
  */
 const CHROME = typeof navigator !== "undefined" && /Chrom(e|ium)\//.test(navigator.userAgent);
 export const earlyBy = (rate: number, pitchKept: boolean, chrome = CHROME): number => (chrome && pitchKept && rate < 1 ? 41 - 16.5 * rate : 0);
+
+/** The skin's sounds heard together for one event. */
+export function soundNames(event: SoundEvent): string[] {
+  if (event.bits < 0) return ["combobreak"];
+  if (event.tick) return [`${event.set}-slidertick`];
+  const names = [`${event.set}-hitnormal`];
+  if (event.bits & 2) names.push(`${event.set}-hitwhistle`);
+  if (event.bits & 4) names.push(`${event.set}-hitfinish`);
+  if (event.bits & 8) names.push(`${event.set}-hitclap`);
+  return names;
+}
+/** How loud a hitsound is next to the song, before the settings. */
+export const soundGain = (event: SoundEvent): number => (event.volume / 100) * 0.55;
 
 const SETS: Record<number, string> = { 1: "normal", 2: "soft", 3: "drum" };
 /** A note that was hit grows and fades for this long. */
@@ -143,6 +156,13 @@ export class AutoPlayer {
       this.observer.observe(canvas);
     }
     this.frame = requestAnimationFrame(this.tick);
+  }
+
+  /** For a video: nothing moves by itself any more, and the picture has this size in pixels. */
+  protected freeze(width: number, height: number): void {
+    cancelAnimationFrame(this.frame);
+    this.observer?.disconnect();
+    this.fit(width, height, 1);
   }
 
   destroy(): void {
@@ -501,18 +521,7 @@ export class AutoPlayer {
     for (let i = lo; i < events.length && events[i]!.time <= to; i++) {
       const e = events[i]!;
       const at = zero + (e.time - sounding) / pace / 1000;
-      if (e.bits < 0) {
-        this.play("combobreak", e, at);
-        continue;
-      }
-      if (e.tick) {
-        this.play(`${e.set}-slidertick`, e, at);
-        continue;
-      }
-      this.play(`${e.set}-hitnormal`, e, at);
-      if (e.bits & 2) this.play(`${e.set}-hitwhistle`, e, at);
-      if (e.bits & 4) this.play(`${e.set}-hitfinish`, e, at);
-      if (e.bits & 8) this.play(`${e.set}-hitclap`, e, at);
+      for (const name of soundNames(e)) this.play(name, e, at);
     }
   }
 
@@ -522,7 +531,7 @@ export class AutoPlayer {
     if (!buffer || !audio) return;
     const source = audio.createBufferSource();
     const gain = audio.createGain();
-    gain.gain.value = (event.volume / 100) * 0.55 * this.volume * this.soundVolume;
+    gain.gain.value = soundGain(event) * this.volume * this.soundVolume;
     source.buffer = buffer;
     source.connect(gain).connect(audio.destination);
     source.start(Math.max(0, at));
@@ -639,11 +648,14 @@ export class AutoPlayer {
 
   protected resize(): void {
     const box = this.canvas.getBoundingClientRect();
-    this.dpr = window.devicePixelRatio || 1;
-    this.canvas.width = Math.max(1, Math.round(box.width * this.dpr));
-    this.canvas.height = Math.max(1, Math.round(box.height * this.dpr));
-    const s = Math.min(box.width / 640, box.height / 480);
-    this.scale = s * this.dpr;
+    this.fit(box.width, box.height, window.devicePixelRatio || 1);
+  }
+
+  private fit(width: number, height: number, dpr: number): void {
+    this.dpr = dpr;
+    this.canvas.width = Math.max(1, Math.round(width * dpr));
+    this.canvas.height = Math.max(1, Math.round(height * dpr));
+    this.scale = Math.min(width / 640, height / 480) * dpr;
     this.ox = (this.canvas.width - 512 * this.scale) / 2;
     this.oy = (this.canvas.height - 384 * this.scale) / 2 + 8 * this.scale;
   }

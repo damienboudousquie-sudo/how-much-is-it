@@ -12,6 +12,7 @@ import { allOf, drop, keep, type SavedReplay } from "./player/store";
 import { onReplayFile } from "./Replay";
 import { SettingsPanel, SkinPanel } from "./ReplayPanels";
 import { ReplayStage } from "./ReplayStage";
+import { ReplayVideo } from "./ReplayVideo";
 import { beatmapPath } from "./route";
 import { trackEvent } from "./track";
 
@@ -25,6 +26,14 @@ async function idOf(bytes: ArrayBuffer): Promise<string> {
   return [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+function FilmIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+      <path d="M4 6.5h10.5v11H4zM14.5 10.5l5.5-3v9l-5.5-3" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 export function ReplayPage() {
   const { t, lang } = useI18n();
   const [list, setList] = useState<SavedReplay[] | null>(null);
@@ -34,6 +43,8 @@ export function ReplayPage() {
   const [skin, setSkin] = useState<SkinChoice>(savedChoice);
   const [settings, setSettings] = useState<ReplaySettings>(loadSettings);
   const [tab, setTab] = useState<"skin" | "settings">("skin");
+  /** The replay being turned into a video. */
+  const [filmed, setFilmed] = useState<SavedReplay | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const top = useRef<HTMLDivElement>(null);
   const turn = useRef(0);
@@ -114,6 +125,11 @@ export function ReplayPage() {
     setList((now) => now?.filter((item) => item.id !== replay.id) ?? null);
     if (current?.id === replay.id) setCurrent(null);
   };
+  const film = (replay: SavedReplay) => {
+    setFilmed(replay);
+    trackEvent("replay_video");
+  };
+  const stopFilm = useCallback(() => setFilmed(null), []);
   const select = (replay: SavedReplay) => {
     setError(null);
     setCurrent(replay);
@@ -170,9 +186,12 @@ export function ReplayPage() {
                 <dd>{formatPp(current.ssPp, 1)}pp</dd>
               </div>
             </dl>
+            <button type="button" className="button replay-film" title={fill(t.videoMake, { title: current.title })} onClick={() => film(current)}>
+              <FilmIcon /> {t.videoButton}
+            </button>
           </header>
           <div className="replay-layout">
-            <ReplayStage key={current.id} replay={current} skin={skin} settings={settings} />
+            <ReplayStage key={current.id} replay={current} skin={skin} settings={settings} quiet={filmed != null} />
             <aside className="panel replay-side">
               <div className="mode-switch small" role="tablist">
                 {(["skin", "settings"] as const).map((item) => (
@@ -220,6 +239,9 @@ export function ReplayPage() {
                   </span>
                   <b>{formatPp(replay.pp, 0)}pp</b>
                 </button>
+                <button type="button" className="replay-to-film" aria-label={fill(t.videoMake, { title: replay.title })} title={fill(t.videoMake, { title: replay.title })} onClick={() => film(replay)}>
+                  <FilmIcon />
+                </button>
                 <button type="button" className="replay-remove" aria-label={fill(t.replayRemove, { title: replay.title })} title={fill(t.replayRemove, { title: replay.title })} onClick={() => remove(replay)}>
                   ×
                 </button>
@@ -228,6 +250,7 @@ export function ReplayPage() {
           </ul>
         </section>
       )}
+      {filmed && <ReplayVideo key={filmed.id} replay={filmed} skin={skin} settings={settings} onClose={stopFilm} />}
     </div>
   );
 }

@@ -40,6 +40,7 @@ const EVENTS = new Set([
   "player_open",
   "replay_read",
   "replay_skin",
+  "replay_video",
   "collection_export",
   "auto_speed",
   "auto_loop",

@@ -220,6 +220,20 @@ app.get("/api/osu/:id", async (request, reply) => {
 });
 
 /** The full song of a map (pulled from its .osz), for the auto player. */
+/** A map's background, from this site: osu!'s own address does not let a page copy the picture into a video. */
+app.get("/api/backdrop/:set", async (request, reply) => {
+  const set = String((request.params as { set: string }).set);
+  if (!/^[1-9]\d{0,9}$/.test(set)) return reply.code(400).send();
+  try {
+    const at = (name: string) => coverBytes(`https://assets.ppy.sh/beatmaps/${set}/covers/${name}.jpg`).catch(() => null);
+    const image = (await at("fullsize")) ?? (await at("cover@2x"));
+    if (!image) return reply.code(404).send();
+    return reply.header("cache-control", "public, max-age=604800").header("content-type", image.type).send(image.body);
+  } catch {
+    return reply.code(502).send();
+  }
+});
+
 app.get("/api/audio/:id", async (request, reply) => {
   const id = Number((request.params as { id?: string }).id);
   const hint = Number((request.query as { s?: string }).s ?? 0);

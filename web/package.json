@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@osu-pp/shared": "*",
+    "mediabunny": "^1.66.8",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },

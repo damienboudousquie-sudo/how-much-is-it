@@ -115,6 +115,12 @@ const en = {
   setEffects: "Hitsounds",
   setSoundDelay: "Sound delay",
   setReset: "Reset",
+  videoButton: "Video",
+  videoMake: "Make a video of {title}",
+  videoMaking: "Making the video…",
+  videoSave: "Download the video",
+  videoError: "The video could not be made.",
+  videoNo: "This browser cannot make videos. Try Chrome or Edge.",
 };
 
 export type PagesCopy = Record<keyof typeof en, string>;
@@ -233,6 +239,12 @@ const fr: PagesCopy = {
   setEffects: "Hitsounds",
   setSoundDelay: "Retard du son",
   setReset: "Réinitialiser",
+  videoButton: "Vidéo",
+  videoMake: "Créer une vidéo de {title}",
+  videoMaking: "Création de la vidéo…",
+  videoSave: "Télécharger la vidéo",
+  videoError: "La vidéo n'a pas pu être créée.",
+  videoNo: "Ce navigateur ne sait pas créer de vidéo. Essaie Chrome ou Edge.",
 };
 
 const es: PagesCopy = {
@@ -349,6 +361,12 @@ const es: PagesCopy = {
   setEffects: "Hitsounds",
   setSoundDelay: "Retraso del sonido",
   setReset: "Restablecer",
+  videoButton: "Vídeo",
+  videoMake: "Crear un vídeo de {title}",
+  videoMaking: "Creando el vídeo…",
+  videoSave: "Descargar el vídeo",
+  videoError: "No se pudo crear el vídeo.",
+  videoNo: "Este navegador no puede crear vídeos. Prueba con Chrome o Edge.",
 };
 
 const de: PagesCopy = {
@@ -465,6 +483,12 @@ const de: PagesCopy = {
   setEffects: "Hitsounds",
   setSoundDelay: "Tonverzögerung",
   setReset: "Zurücksetzen",
+  videoButton: "Video",
+  videoMake: "Video von {title} erstellen",
+  videoMaking: "Video wird erstellt…",
+  videoSave: "Video herunterladen",
+  videoError: "Das Video konnte nicht erstellt werden.",
+  videoNo: "Dieser Browser kann keine Videos erstellen. Versuche es mit Chrome oder Edge.",
 };
 
 const pt: PagesCopy = {
@@ -581,6 +605,12 @@ const pt: PagesCopy = {
   setEffects: "Hitsounds",
   setSoundDelay: "Atraso do som",
   setReset: "Redefinir",
+  videoButton: "Vídeo",
+  videoMake: "Criar um vídeo de {title}",
+  videoMaking: "Criando o vídeo…",
+  videoSave: "Baixar o vídeo",
+  videoError: "Não foi possível criar o vídeo.",
+  videoNo: "Este navegador não consegue criar vídeos. Tente o Chrome ou o Edge.",
 };
 
 const pl: PagesCopy = {
@@ -697,6 +727,12 @@ const pl: PagesCopy = {
   setEffects: "Hitsoundy",
   setSoundDelay: "Opóźnienie dźwięku",
   setReset: "Resetuj",
+  videoButton: "Wideo",
+  videoMake: "Utwórz wideo z {title}",
+  videoMaking: "Tworzenie wideo…",
+  videoSave: "Pobierz wideo",
+  videoError: "Nie udało się utworzyć wideo.",
+  videoNo: "Ta przeglądarka nie potrafi tworzyć wideo. Spróbuj w Chrome lub Edge.",
 };
 
 const ru: PagesCopy = {
@@ -813,6 +849,12 @@ const ru: PagesCopy = {
   setEffects: "Хитсаунды",
   setSoundDelay: "Задержка звука",
   setReset: "Сбросить",
+  videoButton: "Видео",
+  videoMake: "Создать видео: {title}",
+  videoMaking: "Создаём видео…",
+  videoSave: "Скачать видео",
+  videoError: "Не удалось создать видео.",
+  videoNo: "Этот браузер не умеет создавать видео. Попробуйте Chrome или Edge.",
 };
 
 const ko: PagesCopy = {
@@ -929,6 +971,12 @@ const ko: PagesCopy = {
   setEffects: "히트사운드",
   setSoundDelay: "소리 지연",
   setReset: "초기화",
+  videoButton: "영상",
+  videoMake: "{title} 영상 만들기",
+  videoMaking: "영상을 만드는 중…",
+  videoSave: "영상 다운로드",
+  videoError: "영상을 만들지 못했습니다.",
+  videoNo: "이 브라우저에서는 영상을 만들 수 없습니다. Chrome이나 Edge를 사용해 보세요.",
 };
 
 const ja: PagesCopy = {
@@ -1045,6 +1093,12 @@ const ja: PagesCopy = {
   setEffects: "ヒットサウンド",
   setSoundDelay: "音の遅れ",
   setReset: "リセット",
+  videoButton: "動画",
+  videoMake: "{title} の動画を作る",
+  videoMaking: "動画を作成中…",
+  videoSave: "動画をダウンロード",
+  videoError: "動画を作成できませんでした。",
+  videoNo: "このブラウザでは動画を作成できません。Chrome か Edge をお試しください。",
 };
 
 const zh: PagesCopy = {
@@ -1161,6 +1215,12 @@ const zh: PagesCopy = {
   setEffects: "打击音效",
   setSoundDelay: "声音延迟",
   setReset: "重置",
+  videoButton: "视频",
+  videoMake: "制作 {title} 的视频",
+  videoMaking: "正在制作视频…",
+  videoSave: "下载视频",
+  videoError: "无法制作视频。",
+  videoNo: "此浏览器无法制作视频，请使用 Chrome 或 Edge。",
 };
 
 export const PAGES_COPY: Record<Lang, PagesCopy> = { en, fr, es, de, pt, pl, ru, ko, ja, zh };

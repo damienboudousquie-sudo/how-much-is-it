@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { fetchLivePp } from "./api";
 import { stopPreview } from "./audioPreview";
 import { formatAccuracy, formatPp } from "./format";
 import { fill, useI18n } from "./i18n";
 import { OsuLoader } from "./OsuLoader";
-import { readReplay, replayFrames, type ReplayFile } from "./osr";
+import type { ReplayFile } from "./osr";
 import type { PlayerStatus } from "./player/engine";
-import { parseOsu } from "./player/osuFile";
-import { ReplayPlayer } from "./player/replayPlayer";
+import { fileOf, framesOf, liveOf, mapOf, playerOf } from "./player/open";
+import type { ReplayPlayer } from "./player/replayPlayer";
 import type { ReplaySettings } from "./player/settings";
 import { loadSkin, type Skin } from "./player/skin";
 import { loadSong } from "./player/song";
@@ -18,7 +17,6 @@ import { VolumeSlider } from "./VolumeSlider";
 import { readJson, writeJson } from "./storage";
 
 const VOLUME_KEY = "osu-pp-lookup:player-volume";
-const MODE_NUMBERS: Record<string, number> = { osu: 0, taiko: 1, catch: 2, mania: 3 };
 
 const clockText = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -37,7 +35,7 @@ function gradeOf(file: ReplayFile): string {
   return great > 0.6 ? "C" : "D";
 }
 
-export function ReplayStage(props: { replay: SavedReplay; skin: SkinChoice; settings: ReplaySettings }) {
+export function ReplayStage(props: { replay: SavedReplay; skin: SkinChoice; settings: ReplaySettings; /** Something else needs the ears, and the computer. */ quiet: boolean }) {
   const { t } = useI18n();
   const { replay, settings } = props;
   const box = useRef<HTMLDivElement>(null);
@@ -46,13 +44,7 @@ export function ReplayStage(props: { replay: SavedReplay; skin: SkinChoice; sett
   const clock = useRef<HTMLSpanElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const player = useRef<ReplayPlayer | null>(null);
-  const [file] = useState<ReplayFile | null>(() => {
-    try {
-      return readReplay(replay.bytes);
-    } catch {
-      return null;
-    }
-  });
+  const [file] = useState(() => fileOf(replay));
   const [state, setState] = useState<"loading" | "ready" | "error" | "empty">("loading");
   const [music, setMusic] = useState<"loading" | "on" | "silent">("loading");
   const [playing, setPlaying] = useState(false);
@@ -67,6 +59,8 @@ export function ReplayStage(props: { replay: SavedReplay; skin: SkinChoice; sett
   const skins = useRef<{ now: Skin; own: Skin } | null>(null);
   /** A song that could not start by itself. */
   const waiting = useRef<string | null>(null);
+  const quiet = useRef(props.quiet);
+  quiet.current = props.quiet;
   const latest = useRef(settings);
   latest.current = settings;
 
@@ -76,13 +70,7 @@ export function ReplayStage(props: { replay: SavedReplay; skin: SkinChoice; sett
     let alive = true;
     let song: string | null = null;
     const cancel = new AbortController();
-    const frames = (() => {
-      try {
-        return replayFrames(file);
-      } catch {
-        return [];
-      }
-    })();
+    const frames = framesOf(file);
     if (frames.length === 0) return setState("empty");
     stopPreview();
     const onStatus = (status: PlayerStatus) => {
@@ -93,13 +81,7 @@ export function ReplayStage(props: { replay: SavedReplay; skin: SkinChoice; sett
       if (status.playing) setEnded(false);
     };
     const start = async () => {
-      const [text, own] = await Promise.all([
-        fetch(`/api/osu/${replay.beatmapId}`, { signal: cancel.signal }).then((response) => {
-          if (!response.ok) throw new Error(String(response.status));
-          return response.text();
-        }),
-        loadSkin(),
-      ]);
+      const [map, own] = await Promise.all([mapOf(replay, cancel.signal), loadSkin()]);
       let now = own;
       try {
         now = await getSkin(props.skin, setSkinShare, cancel.signal);
@@ -108,51 +90,22 @@ export function ReplayStage(props: { replay: SavedReplay; skin: SkinChoice; sett
       }
       setSkinShare(null);
       if (!alive || !canvas.current) return;
-      const map = parseOsu(text);
-      if (map.objects.length === 0 || map.mode !== MODE_NUMBERS[file.mode]) throw new Error("map");
       skins.current = { now, own };
-      const names = file.mods;
-      const p = new ReplayPlayer(
-        canvas.current,
-        map,
-        now,
-        { frames, life: file.life, lazer: file.lazer, modNames: names, totals: file, player: replay.player, playedAt: replay.playedAt, pp: replay.pp, accuracy: replay.accuracy, maxCombo: replay.maxCombo },
-        {
-          rate: file.rate ?? (names.includes("DT") || names.includes("NC") ? 1.5 : names.includes("HT") || names.includes("DC") ? 0.75 : 1),
-          hr: names.includes("HR"),
-          ez: names.includes("EZ"),
-          hd: names.includes("HD"),
-          nc: names.includes("NC") || names.includes("DC"),
-        },
-        latest.current,
-        onStatus,
-        () => alive && setEnded(true),
-      );
+      const p = playerOf(canvas.current, { replay, file, frames, map, skin: now, settings: latest.current }, onStatus, () => alive && setEnded(true));
       player.current = p;
       p.setSkin(now, latest.current.skinSounds ? now : own);
       p.setVolume(volume);
       setMarks(p.missMarks);
       setState("ready");
-      if (file.mode === "osu") {
-        const { judged } = p;
-        fetchLivePp({
-          checksum: file.checksum,
-          mode: file.mode,
-          mods: file.mods,
-          lazer: file.lazer,
-          ...(file.rate ? { rate: file.rate } : {}),
-          marks: judged.marks,
-          combos: judged.combos,
-          ...(file.lazer ? { ends: judged.ends, ticks: judged.ticks } : {}),
-        })
-          .then((curve) => alive && p.setLive(curve, replay.pp))
-          .catch(() => undefined);
-      }
+      void liveOf(file, p).then((curve) => alive && curve && p.setLive(curve, replay.pp));
       p.unlockAudio();
       try {
         song = await loadSong(replay.beatmapId, replay.setId ?? null, cancel.signal);
         if (!alive) return URL.revokeObjectURL(song);
-        if (await p.playMusic(song, true)) return setMusic("on");
+        if (await p.playMusic(song, true)) {
+          if (quiet.current && p.playing) p.togglePlay();
+          return setMusic("on");
+        }
         // The browser wants a click first: the play button starts it.
         if (alive) setMusic("on");
         waiting.current = song;
@@ -198,6 +151,10 @@ export function ReplayStage(props: { replay: SavedReplay; skin: SkinChoice; sett
     player.current?.setSettings(settings);
     if (skins.current) player.current?.setSkin(skins.current.now, settings.skinSounds ? skins.current.now : skins.current.own);
   }, [settings]);
+
+  useEffect(() => {
+    if (props.quiet && player.current?.playing) player.current.togglePlay();
+  }, [props.quiet]);
 
   const toggle = () => {
     const p = player.current;

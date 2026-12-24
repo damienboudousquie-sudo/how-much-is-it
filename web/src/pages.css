@@ -1644,7 +1644,8 @@ a.pcard-country:hover {
   font-size: 1.15rem;
 }
 
-.replay-remove {
+.replay-remove,
+.replay-to-film {
   position: absolute;
   top: 8px;
   right: 8px;
@@ -1662,6 +1663,90 @@ a.pcard-country:hover {
 .replay-remove:hover {
   background: var(--bg-4);
   color: var(--text);
+}
+
+.replay-to-film {
+  top: auto;
+  bottom: 8px;
+  background: rgba(255, 102, 171, 0.2);
+  color: var(--text);
+}
+
+.replay-to-film:hover {
+  background: var(--pink);
+  color: #33001a;
+}
+
+.replay-film {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.feedback-dialog.video-dialog {
+  gap: 12px;
+  width: min(860px, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+}
+
+.video-dialog h2 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.video-dialog h2 span {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.video-screen {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  background: #050405;
+  overflow: hidden;
+}
+
+.video-screen canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.video-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bg-4);
+  overflow: hidden;
+}
+
+.video-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--pink);
+}
+
+.video-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.video-foot b {
+  margin-left: auto;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.video-dialog a.button small {
+  margin-left: 6px;
+  opacity: 0.75;
+  font-weight: 600;
 }
 
 @media (max-width: 980px) {

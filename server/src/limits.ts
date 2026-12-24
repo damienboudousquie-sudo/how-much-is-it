@@ -55,7 +55,7 @@ export function foreignPage(headers: { origin?: string; host?: string; "sec-fetc
 const PATHS: [RegExp, Weight][] = [
   [/^\/api\/(user|compare|recommend|profile|replay|popular|audio|collection|patterns-seed\.json\.gz)(\/|\?|$)/, "heavy"],
   [/^\/og\//, "normal"],
-  [/^\/api\/(lookup|calculate|discover|search|rank|new|osu)(\/|\?|$)/, "normal"],
+  [/^\/api\/(lookup|calculate|discover|search|rank|new|osu|backdrop)(\/|\?|$)/, "normal"],
   [/^\/api\/(prefetch|hit|leave|event|feedback|me|auth|avatar|flag|cover)(\/|\?|$)/, "light"],
 ];
 

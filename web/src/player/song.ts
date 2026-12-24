@@ -50,22 +50,35 @@ function lengthOf(url: string): Promise<number> {
   });
 }
 
+async function songFile(beatmapId: number, setId: number | null, signal?: AbortSignal): Promise<Blob> {
+  const response = await fetch(`/api/audio/${beatmapId}${setId != null ? `?s=${setId}` : ""}`, { signal });
+  if (!response.ok) throw new Error(String(response.status));
+  return response.blob();
+}
+
+/** Any sound file, as plain samples: one array per ear. */
+export async function samplesOf(bytes: ArrayBuffer, rate: number): Promise<Float32Array[]> {
+  const sound = await new OfflineAudioContext(2, 1, rate).decodeAudioData(bytes);
+  return Array.from({ length: Math.min(2, sound.numberOfChannels) }, (_, i) => sound.getChannelData(i));
+}
+
+/** The whole song as plain samples, for a video. */
+export async function songSamples(beatmapId: number, setId: number | null, rate: number, signal?: AbortSignal): Promise<Float32Array[]> {
+  return samplesOf(await (await songFile(beatmapId, setId, signal)).arrayBuffer(), rate);
+}
+
 /**
  * The song of a map, as an address to play. Browsers only guess where a moment of an MP3 is:
  * after a jump they can be half a second off. In plain sound every moment is where it should be.
  */
 export async function loadSong(beatmapId: number, setId: number | null, signal?: AbortSignal): Promise<string> {
-  const response = await fetch(`/api/audio/${beatmapId}${setId != null ? `?s=${setId}` : ""}`, { signal });
-  if (!response.ok) throw new Error(String(response.status));
-  const file = await response.blob();
+  const file = await songFile(beatmapId, setId, signal);
   const url = URL.createObjectURL(file);
   try {
     const length = await lengthOf(url);
     // Not a number, or endless: better played as it is.
     if (!(length <= (matchMedia("(pointer: coarse)").matches ? LONGEST_ON_PHONES : LONGEST))) return url;
-    const sound = await new OfflineAudioContext(2, 1, 44_100).decodeAudioData(await file.arrayBuffer());
-    const channels = Array.from({ length: Math.min(2, sound.numberOfChannels) }, (_, i) => sound.getChannelData(i));
-    const plain = URL.createObjectURL(new Blob([wavOf(channels, sound.sampleRate)], { type: "audio/wav" }));
+    const plain = URL.createObjectURL(new Blob([wavOf(await samplesOf(await file.arrayBuffer(), 44_100), 44_100)], { type: "audio/wav" }));
     URL.revokeObjectURL(url);
     return plain;
   } catch {

@@ -129,6 +129,14 @@ export function SettingsPanel(props: { settings: ReplaySettings; mode: Mode; onC
       {slide("music", t.setMusic, 0, 1)}
       {slide("effects", t.setEffects, 0, 1)}
       {slide("soundDelay", t.setSoundDelay, -300, 300, 5, signed)}
+      <h3>{t.videoButton}</h3>
+      <div className="setting-chips" role="radiogroup" aria-label={t.videoButton}>
+        {[720, 1080].map((height) => (
+          <button key={height} type="button" role="radio" aria-checked={settings.video === height} className="chip" onClick={() => props.onChange({ video: height })}>
+            {height}p
+          </button>
+        ))}
+      </div>
       <button type="button" className="ghost small" onClick={() => props.onChange(DEFAULTS)}>
         {t.setReset}
       </button>

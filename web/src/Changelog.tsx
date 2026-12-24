@@ -13,6 +13,7 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
     text: {
       en: [
         "New Replay tab (beta): drop a .osr and watch your play with the skin of your choice. Circles, sliders, cursor and results screen now follow the skin as they do in game.",
+        "Replay videos: the Video button turns any of your replays into an MP4, in 720p or 1080p, with your skin, the music and the hitsounds.",
         "Replay settings: new sliders, and the cursor size as x1, x1.5…",
         "Replays and auto player: music, hitsounds and picture now stay together, even after a jump in the song. For wireless headphones, set the sound delay in the replay settings.",
         "Discord bot: 32 commands, from /recent to /card, with short and tidy answers. Type a map title and pick the right difficulty from the list. Start with /link. It speaks English; /lang changes that. /help shows everything.",
@@ -33,6 +34,7 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
       ],
       fr: [
         "Nouvel onglet Replay (bêta) : dépose un .osr et regarde ta partie avec le skin de ton choix. Cercles, sliders, curseur et écran de résultats suivent maintenant le skin comme en jeu.",
+        "Vidéos de replays : le bouton Vidéo transforme chacun de tes replays en MP4, en 720p ou 1080p, avec ton skin, la musique et les hitsounds.",
         "Réglages du replay : de nouvelles barres, et la taille du curseur en x1, x1,5…",
         "Replays et lecteur auto : la musique, les hitsounds et l'image restent ensemble, même après un saut dans la musique. Avec un casque sans fil, règle le retard du son dans les réglages du replay.",
         "Bot Discord : 32 commandes, de /recent à /card, avec des réponses courtes et bien alignées. Tape le titre d'une map et choisis la bonne difficulté dans la liste. Commence par /link. Il parle anglais de base ; /lang change sa langue. /help montre tout.",
@@ -53,6 +55,7 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
       ],
       es: [
         "Nueva pestaña Replay (beta): suelta un .osr y mira tu partida con la skin que quieras. Círculos, sliders, cursor y pantalla de resultados siguen ahora la skin como en el juego.",
+        "Vídeos de replays: el botón Vídeo convierte cualquiera de tus replays en un MP4, en 720p o 1080p, con tu skin, la música y los hitsounds.",
         "Ajustes del replay: nuevas barras, y el tamaño del cursor en x1, x1,5…",
         "Replays y reproductor auto: la música, los hitsounds y la imagen van juntos, incluso tras un salto en la canción. Con auriculares inalámbricos, ajusta el retraso del sonido en los ajustes del replay.",
         "Bot de Discord: 32 comandos, de /recent a /card, con respuestas cortas y ordenadas. Escribe el título de un mapa y elige la dificultad correcta en la lista. Empieza con /link. Habla inglés; /lang cambia el idioma. /help lo muestra todo.",
@@ -73,6 +76,7 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
       ],
       de: [
         "Neuer Tab Replay (Beta): Zieh eine .osr hinein und sieh dir dein Spiel mit dem Skin deiner Wahl an. Kreise, Slider, Cursor und Ergebnisbildschirm folgen dem Skin jetzt wie im Spiel.",
+        "Replay-Videos: Der Button Video macht aus jedem deiner Replays ein MP4, in 720p oder 1080p, mit deinem Skin, der Musik und den Hitsounds.",
         "Replay-Einstellungen: neue Regler, und die Cursorgröße als x1, x1,5…",
         "Replays und Auto-Player: Musik, Hitsounds und Bild bleiben zusammen, auch nach einem Sprung im Song. Mit kabellosen Kopfhörern stellst du die Tonverzögerung in den Replay-Einstellungen ein.",
         "Discord-Bot: 32 Befehle, von /recent bis /card, mit kurzen, aufgeräumten Antworten. Tippe den Titel einer Map und wähle die richtige Schwierigkeit aus der Liste. Fang mit /link an. Er spricht Englisch; /lang ändert die Sprache. /help zeigt alles.",
@@ -93,6 +97,7 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
       ],
       pt: [
         "Nova aba Replay (beta): solte um .osr e veja a sua partida com a skin que quiser. Círculos, sliders, cursor e tela de resultados agora seguem a skin como no jogo.",
+        "Vídeos de replays: o botão Vídeo transforma qualquer replay seu em MP4, em 720p ou 1080p, com a sua skin, a música e os hitsounds.",
         "Opções do replay: novas barras, e o tamanho do cursor em x1, x1,5…",
         "Replays e reprodutor auto: a música, os hitsounds e a imagem ficam juntos, mesmo depois de um salto na música. Com fones sem fio, ajuste o atraso do som nas configurações do replay.",
         "Bot do Discord: 32 comandos, de /recent a /card, com respostas curtas e organizadas. Digite o título de um mapa e escolha a dificuldade certa na lista. Comece com /link. Ele fala inglês; /lang muda o idioma. /help mostra tudo.",
@@ -113,6 +118,7 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
       ],
       pl: [
         "Nowa zakładka Replay (beta): upuść plik .osr i obejrzyj swoją grę z wybranym skinem. Kółka, slidery, kursor i ekran wyników wyglądają teraz tak, jak w grze.",
+        "Wideo z replayów: przycisk Wideo zamienia każdy twój replay w plik MP4, w 720p lub 1080p, z twoim skinem, muzyką i hitsoundami.",
         "Ustawienia replayu: nowe suwaki i rozmiar kursora jako x1, x1,5…",
         "Replaye i odtwarzacz auto: muzyka, hitsoundy i obraz idą razem, nawet po przeskoczeniu w utworze. Do słuchawek bezprzewodowych ustaw opóźnienie dźwięku w ustawieniach replaya.",
         "Bot Discord: 32 komendy, od /recent do /card, z krótkimi i równymi odpowiedziami. Wpisz tytuł mapy i wybierz właściwą trudność z listy. Zacznij od /link. Mówi po angielsku; /lang zmienia język. /help pokazuje wszystko.",
@@ -133,6 +139,7 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
       ],
       ru: [
         "Новая вкладка «Реплей» (бета): перетащите .osr и смотрите свою игру с любым скином. Круги, слайдеры, курсор и экран результатов теперь выглядят со скином так же, как в игре.",
+        "Видео из реплеев: кнопка «Видео» превращает любой ваш реплей в MP4, в 720p или 1080p, с вашим скином, музыкой и хитсаундами.",
         "Настройки реплея: новые ползунки и размер курсора в виде x1, x1,5…",
         "Реплеи и автоплеер: музыка, хитсаунды и картинка идут вместе, даже после перемотки. Для беспроводных наушников настройте задержку звука в настройках реплея.",
         "Бот для Discord: 32 команды, от /recent до /card, с короткими и аккуратными ответами. Введите название карты и выберите нужную сложность из списка. Начните с /link. Он говорит по-английски; /lang меняет язык. /help показывает всё.",
@@ -153,6 +160,7 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
       ],
       ko: [
         "새 리플레이 탭 (베타): .osr 파일을 끌어다 놓고 원하는 스킨으로 플레이를 보세요. 서클, 슬라이더, 커서, 결과 화면이 이제 게임과 똑같이 스킨을 따릅니다.",
+        "리플레이 영상: ‘영상’ 버튼으로 내 리플레이를 스킨, 음악, 히트사운드가 담긴 720p 또는 1080p MP4로 만들 수 있습니다.",
         "리플레이 설정: 새로운 슬라이더 바, 그리고 x1, x1.5처럼 표시되는 커서 크기.",
         "리플레이와 자동 플레이어: 곡을 건너뛰어도 음악, 히트사운드, 화면이 딱 맞습니다. 무선 이어폰을 쓴다면 리플레이 설정에서 소리 지연을 맞추세요.",
         "디스코드 봇: /recent부터 /card까지 명령어 32개, 짧고 깔끔한 답변. 맵 제목을 입력하고 목록에서 난이도를 고르세요. /link로 시작하세요. 기본 언어는 영어이며 /lang으로 바꿀 수 있습니다. /help에서 모두 볼 수 있습니다.",
@@ -173,6 +181,7 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
       ],
       ja: [
         "新しいリプレイタブ（ベータ）：.osr をドロップすると、好きなスキンで自分のプレイを見られます。サークル、スライダー、カーソル、リザルト画面がゲームと同じようにスキンに従うようになりました。",
+        "リプレイ動画：「動画」ボタンで、自分のリプレイをスキン・曲・ヒットサウンド付きの MP4（720p か 1080p）にできます。",
         "リプレイの設定：新しいスライダーと、x1、x1.5 で表示されるカーソルサイズ。",
         "リプレイとオートプレイヤー：曲を飛ばしても、音楽・ヒットサウンド・映像がずれなくなりました。ワイヤレスイヤホンの場合は、リプレイ設定の「音の遅れ」で調整できます。",
         "Discord ボット：/recent から /card まで 32 個のコマンド。短く見やすい回答になりました。譜面のタイトルを入力して、一覧から難易度を選べます。まずは /link。最初は英語で、/lang で言語を変えられます。/help で全部見られます。",
@@ -193,6 +202,7 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
       ],
       zh: [
         "新的回放标签页（测试版）：拖入 .osr，用你喜欢的皮肤观看自己的游玩。圆圈、滑条、光标和结算画面现在和游戏里一样跟随皮肤。",
+        "回放视频：点“视频”按钮，就能把你的任意回放做成 MP4（720p 或 1080p），带上你的皮肤、音乐和打击音效。",
         "回放设置：全新的滑块，光标大小以 x1、x1.5 显示。",
         "回放和自动播放器：即使跳转歌曲，音乐、打击音效和画面也保持同步。使用无线耳机时，可在回放设置中调整声音延迟。",
         "Discord 机器人：32 个命令，从 /recent 到 /card，回答简短整齐。输入谱面标题，在列表中选择正确的难度。先用 /link。默认使用英语，/lang 可更改语言，/help 查看全部。",
