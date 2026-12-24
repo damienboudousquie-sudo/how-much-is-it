@@ -1,6 +1,11 @@
-import { localized, type Row } from "./texts";
+import type { Lang } from "@osu-pp/shared";
+import { LANG_NAMES } from "./langs";
+import { inLang, type Row } from "./texts";
 
-/** The commands of the bot, as Discord shows them while typing. Row: en, fr, es, de, pt, pl, ru, ko, ja, zh. */
+/**
+ * The commands of the bot. Discord shows them in English to everyone, like the bot itself;
+ * /help has them in the language picked with /lang. Row: en, fr, es, de, pt, pl, ru, ko, ja, zh.
+ */
 
 const USE = { integration_types: [0, 1], contexts: [0, 1, 2] };
 const MODES = [
@@ -44,11 +49,16 @@ const O = {
   warmups: ["Maps to skip at the start", "Maps à ignorer au début", "Mapas a omitir al principio", "Maps am Anfang überspringen", "Mapas a pular no início", "Mapy do pominięcia na początku", "Сколько карт пропустить в начале", "처음에 건너뛸 맵 수", "最初に除く譜面数", "开头跳过的谱面数"],
   sides: ["Highest number, 100 by default", "Nombre le plus haut, 100 par défaut", "Número más alto, 100 por defecto", "Höchste Zahl, Standard 100", "Maior número, 100 por padrão", "Najwyższa liczba, domyślnie 100", "Наибольшее число, по умолчанию 100", "최대 숫자, 기본 100", "最大の数、既定は 100", "最大数字，默认 100"],
   command: ["A command to explain", "Une commande à expliquer", "Un comando que explicar", "Ein Befehl zum Erklären", "Um comando para explicar", "Komenda do wyjaśnienia", "Команда для пояснения", "설명할 명령어", "説明するコマンド", "要说明的命令"],
+  language: ["Language", "Langue", "Idioma", "Sprache", "Idioma", "Język", "Язык", "언어", "言語", "语言"],
+  server: ["For the whole server (needs Manage Server)", "Pour tout le serveur (permission Gérer le serveur)", "Para todo el servidor (permiso Gestionar servidor)", "Für den ganzen Server (Server verwalten nötig)", "Para o servidor inteiro (permissão Gerenciar servidor)", "Dla całego serwera (Zarządzanie serwerem)", "Для всего сервера (право «Управлять сервером»)", "서버 전체에 적용 (서버 관리 권한 필요)", "サーバー全体（サーバー管理の権限が必要）", "用于整个服务器（需要管理服务器权限）"],
   link: ["Your osu! name or profile link", "Ton pseudo osu! ou le lien de ton profil", "Tu nombre de osu! o enlace del perfil", "Dein osu!-Name oder Profil-Link", "Seu nome no osu! ou link do perfil", "Twój nick osu! lub link do profilu", "Ваш ник osu! или ссылка на профиль", "본인의 osu! 이름 또는 프로필 링크", "自分の osu! の名前かプロフィールのリンク", "你的 osu! 用户名或主页链接"],
 } as const satisfies Record<string, Row>;
 
 type Extra = Record<string, unknown>;
-const option = (type: number, name: string, row: Row, more: Extra = {}) => ({ type, name, ...localized(row), ...more });
+/** The sentences behind each description, for /help. */
+const rows = new WeakMap<object, Row>();
+const told = <T extends object>(item: T, row: Row): T => (rows.set(item, row), item);
+const option = (type: number, name: string, row: Row, more: Extra = {}) => told({ type, name, description: row[0], ...more }, row);
 const words = (name: string, row: Row, more: Extra = {}) => option(3, name, row, { max_length: 200, ...more });
 const whole = (name: string, row: Row, min: number, max: number, more: Extra = {}) => option(4, name, row, { min_value: min, max_value: max, ...more });
 const yes = (name: string, row: Row) => option(5, name, row);
@@ -63,7 +73,7 @@ const SORTS = [["pp", "pp"], ["date", "date"], ["accuracy", "accuracy"], ["combo
 
 export type Group = "groupScores" | "groupPlayers" | "groupMaps" | "groupMore";
 
-const command = (group: Group, name: string, row: Row, options: (ReturnType<typeof option> & Extra)[] = [], more: Extra = {}) => ({ group, name, ...localized(row), ...USE, ...(options.length ? { options } : {}), ...more });
+const command = (group: Group, name: string, row: Row, options: (ReturnType<typeof option> & Extra)[] = [], more: Extra = {}) => ({ group, row, name, description: row[0], ...USE, ...(options.length ? { options } : {}), ...more });
 
 const ALL = [
   command("groupScores", "recent", ["Latest play, with its Pp and what a full combo would give", "Dernière partie, ses Pp et ce que donnerait un full combo", "Última partida, sus Pp y lo que daría un full combo", "Letztes Spiel, seine Pp und was ein Full Combo gäbe", "Última partida, os Pp e quanto daria um full combo", "Ostatnia gra, jej Pp i ile dałoby full combo", "Последняя игра, её Pp и сколько дало бы фулл-комбо", "최근 플레이와 Pp, 풀 콤보 시 Pp", "最新のプレイの Pp と、フルコンボ時の Pp", "最近一次游玩的 Pp，以及全连时的 Pp"], [...WHO, whole("index", O.index, 1, 50), yes("passes", O.passes)]),
@@ -90,8 +100,9 @@ const ALL = [
   command("groupMaps", "recommend", ["Maps picked from a player's top plays", "Des maps choisies d'après le top d'un joueur", "Mapas elegidos según el top de un jugador", "Maps passend zu den Top Plays eines Spielers", "Mapas escolhidos pelo top de um jogador", "Mapy dobrane do topu gracza", "Карты, подобранные по топу игрока", "탑 플레이에 맞춘 추천 맵", "トッププレイに合わせたおすすめ譜面", "根据玩家最佳成绩推荐谱面"], [...WHO, mods]),
   command("groupMaps", "popular", ["Maps players at the same level have most in their top", "Les maps les plus présentes dans le top à ce niveau", "Los mapas más presentes en el top a ese nivel", "Die häufigsten Maps in den Top Plays dieses Niveaus", "Os mapas mais presentes no top desse nível", "Mapy najczęstsze w topie na tym poziomie", "Карты, частые в топе этого уровня", "같은 수준 플레이어의 탑에 많은 맵", "同じレベルのトップに多い譜面", "同水平玩家最佳成绩中最常见的谱面"], [whole("pp", O.level, 100, 40_000), mode]),
   command("groupMaps", "search", ["Find maps by title, artist or mapper", "Chercher des maps par titre, artiste ou mappeur", "Buscar mapas por título, artista o mapper", "Maps nach Titel, Künstler oder Mapper suchen", "Buscar mapas por título, artista ou mapper", "Szukaj map po tytule, artyście lub mapperze", "Поиск карт по названию, артисту или мапперу", "제목·아티스트·매퍼로 맵 검색", "タイトル・アーティスト・作者で検索", "按标题、艺术家或谱师搜索谱面"], [words("title", O.title, { required: true, min_length: 2 })]),
-  command("groupMaps", "attributes", ["AR, OD, CS and HP once mods are on", "AR, OD, CS et HP une fois les mods mis", "AR, OD, CS y HP con los mods puestos", "AR, OD, CS und HP mit Mods", "AR, OD, CS e HP com os mods", "AR, OD, CS i HP z modami", "AR, OD, CS и HP с модами", "모드 적용 후 AR, OD, CS, HP", "Mod 適用後の AR・OD・CS・HP", "加 Mod 后的 AR、OD、CS、HP"], [{ ...mods, required: true }, ...["ar", "od", "cs", "hp"].map((name) => option(10, name, O.value, { min_value: 0, max_value: 11 }))]),
+  command("groupMaps", "attributes", ["AR, OD, CS and HP once mods are on", "AR, OD, CS et HP une fois les mods mis", "AR, OD, CS y HP con los mods puestos", "AR, OD, CS und HP mit Mods", "AR, OD, CS e HP com os mods", "AR, OD, CS i HP z modami", "AR, OD, CS и HP с модами", "모드 적용 후 AR, OD, CS, HP", "Mod 適用後の AR・OD・CS・HP", "加 Mod 后的 AR、OD、CS、HP"], [words("mods", O.mods, { max_length: 20, required: true }), ...["ar", "od", "cs", "hp"].map((name) => option(10, name, O.value, { min_value: 0, max_value: 11 }))]),
   command("groupMore", "link", ["Link your osu! account, so you no longer type your name", "Relier ton compte osu!, pour ne plus taper ton pseudo", "Vincular tu cuenta de osu! para no escribir tu nombre", "osu!-Konto verbinden, damit du deinen Namen nicht tippst", "Vincular sua conta do osu! e não digitar mais o nome", "Połącz konto osu!, by nie wpisywać nicku", "Привязать аккаунт osu!, чтобы не вводить ник", "osu! 계정 연결 (이름 입력 생략)", "osu! アカウントを連携（名前の入力が不要に）", "绑定 osu! 账号，无需再输入用户名"], [words("player", O.link, { required: true, max_length: 100 })]),
+  command("groupMore", "lang", ["The language the bot answers you in", "La langue dans laquelle le bot te répond", "El idioma en que te responde el bot", "Die Sprache, in der dir der Bot antwortet", "O idioma em que o bot responde", "Język, w którym odpowiada bot", "Язык, на котором отвечает бот", "봇이 답하는 언어", "Bot が答える言語", "机器人回答你的语言"], [words("language", O.language, { required: true, max_length: undefined, choices: Object.entries(LANG_NAMES).map(([value, name]) => ({ name, value })) }), yes("server", O.server)]),
   command("groupMore", "unlink", ["Forget your osu! account", "Oublier ton compte osu!", "Olvidar tu cuenta de osu!", "Dein osu!-Konto vergessen", "Esquecer sua conta do osu!", "Zapomnij twoje konto osu!", "Забыть ваш аккаунт osu!", "연결한 osu! 계정 삭제", "連携した osu! アカウントを削除", "解除绑定的 osu! 账号"]),
   command("groupMore", "matchcost", ["How well each player did in a multiplayer match", "Le niveau de chaque joueur dans un match multijoueur", "El rendimiento de cada jugador en un match", "Wie gut jeder Spieler in einem Match war", "O desempenho de cada jogador em uma partida", "Jak poradził sobie każdy gracz w meczu", "Как сыграл каждый игрок в матче", "멀티 매치에서 각 플레이어의 활약", "マルチの試合での各プレイヤーの活躍度", "多人比赛中每位玩家的表现"], [words("match", O.match, { required: true }), whole("warmups", O.warmups, 0, 20)]),
   command("groupMore", "higherlower", ["Game: which map gives more Pp?", "Jeu : quelle map donne le plus de Pp ?", "Juego: ¿qué mapa da más Pp?", "Spiel: Welche Map gibt mehr Pp?", "Jogo: qual mapa dá mais Pp?", "Gra: która mapa daje więcej Pp?", "Игра: какая карта даёт больше Pp?", "게임: 어떤 맵이 pp를 더 줄까?", "ゲーム：Pp が多いのはどっち？", "游戏：哪张谱面 Pp 更高？"]),
@@ -100,12 +111,9 @@ const ALL = [
 ];
 
 /** Sent to Discord. */
-export const COMMANDS = ALL.map(({ group: _group, ...rest }) => rest);
+export const COMMANDS = ALL.map(({ group: _group, row, ...rest }) => told(rest, row));
 /** For /help. */
 export const GROUPS = new Map(ALL.map((item) => [item.name, item.group]));
 
-/** A description in the language asked for, as Discord would show it. */
-export function describe(item: { description: string; description_localizations?: Record<string, string> }, lang: string): string {
-  const all = item.description_localizations ?? {};
-  return Object.entries(all).find(([locale]) => locale.split("-")[0] === lang)?.[1] ?? item.description;
-}
+/** What a command or an option does, in the language asked for. */
+export const describe = (item: { description: string }, lang: Lang): string => (rows.has(item) ? inLang(rows.get(item)!, lang) : item.description);

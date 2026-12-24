@@ -1,3 +1,4 @@
+import { isLang } from "@osu-pp/shared";
 import { currentLang } from "../locale";
 import { AppError } from "../errors";
 import { popularIds } from "../neighbors";
@@ -6,11 +7,12 @@ import { publicPlayer } from "../players";
 import { mapSummary, type MapSummary } from "../summary";
 import { COMMANDS, describe, GROUPS, type Group } from "./commands";
 import { emoji, emojiPart } from "./emojis";
-import { banner, button, colourOf, flag, live, linkButton, mapName, link as linkTo, mapUrl, n, plainText, playerHeader, playerName, pp, PINK, row, SITE, starsText, type Asked, type Reply } from "./kit";
+import { banner, button, colourOf, column, dots, fixed, flag, live, linkButton, mapName, link as linkTo, mapUrl, n, plainText, playerHeader, playerName, pp, PINK, row, SITE, starsText, type Asked, type Reply } from "./kit";
+import { forgetLangs, LANG_NAMES, setLang } from "./langs";
 import { dropLink, setLink } from "./links";
 import { say } from "./texts";
 
-/** /link, /unlink, /matchcost, /higherlower, /roll and /help. */
+/** /link, /unlink, /lang, /matchcost, /higherlower, /roll and /help. */
 
 export async function link(asked: Asked): Promise<Reply> {
   const account = await publicPlayer(playerName(asked));
@@ -20,7 +22,19 @@ export async function link(asked: Asked): Promise<Reply> {
 
 export async function unlink(asked: Asked): Promise<Reply> {
   await dropLink(asked.discordId);
+  await forgetLangs([asked.discordId]);
   return { embeds: [{ color: PINK, description: say("unlinked") }] };
+}
+
+/** The language of the answers: for the person, or for a whole server when they manage it. */
+export async function lang(asked: Asked): Promise<Reply> {
+  const wanted = asked.options.language;
+  if (!isLang(wanted)) throw new AppError("invalid", Object.values(LANG_NAMES).join(", "), 400);
+  const all = asked.options.server === true;
+  if (all && !asked.guild) throw new AppError("invalid", say("serverOnly"), 400);
+  if (all && !asked.manages) throw new AppError("invalid", say("needManage"), 403);
+  await setLang(all ? asked.guild! : asked.discordId, wanted);
+  return { embeds: [{ color: PINK, description: say(all ? "langServer" : "langSet", { lang: LANG_NAMES[wanted] }, wanted) }] };
 }
 
 /* ---------- match costs ---------- */
@@ -82,18 +96,17 @@ export async function matchCost(asked: Asked): Promise<Reply> {
     .slice(Number(asked.options.warmups ?? 0));
   const costs = matchCosts(games);
   if (costs.length === 0) return { embeds: [{ color: PINK, description: say("matchNone") }] };
-  const medals = ["🥇", "🥈", "🥉"];
+  const shown = costs.slice(0, 24);
+  const places = column(shown.map((_, i) => `#${i + 1}`));
+  const values = column(shown.map((item) => fixed(item.cost)));
+  const played = column(shown.map((item) => `${item.played}/${games.length}`));
   return {
     embeds: [
       {
         color: PINK,
-        title: `${say("matchTitle")} · ${name}`.slice(0, 250),
+        title: `${say("matchTitle")} • ${name}`.slice(0, 250),
         url: `https://osu.ppy.sh/community/matches/${id}`,
-        thumbnail: { url: `https://a.ppy.sh/${costs[0]!.user}` },
-        description: costs
-          .slice(0, 24)
-          .map((item, i) => `${medals[i] ?? `**#${i + 1}**`} **${item.cost.toLocaleString(currentLang(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}** · ${flag(users.get(item.user)?.country)} ${linkTo(users.get(item.user)?.name ?? `${item.user}`, `${SITE}/u/${item.user}`)} · ${item.played}/${games.length}`)
-          .join("\n"),
+        description: shown.map((item, i) => `${places[i]} ${values[i]} ${played[i]} ${flag(users.get(item.user)?.country)} ${linkTo(users.get(item.user)?.name ?? `${item.user}`, `${SITE}/u/${item.user}`)}`).join("\n"),
         footer: { text: say("matchNote", { games: games.length }) },
       },
     ],
@@ -126,7 +139,7 @@ export async function higherLower(asked: Asked): Promise<Reply> {
   let over = false;
   const board = (id: (arg: string) => string): Reply => ({
     embeds: [
-      { color: colourOf(left.stars), title: `${left.artist} - ${left.title} [${left.version}]`.slice(0, 250), url: mapUrl(left.id), description: `${starsText(left.stars)} · ${emoji("pp")} **${pp(nomod(left))}**`, thumbnail: banner(left.setId) },
+      { color: colourOf(left.stars), title: `${left.artist} - ${left.title} [${left.version}]`.slice(0, 250), url: mapUrl(left.id), description: dots(starsText(left.stars), `**${pp(nomod(left))}**`), image: banner(left.setId) },
       {
         color: colourOf(right.stars),
         author: { name: say("gameTitle") },
@@ -137,7 +150,7 @@ export async function higherLower(asked: Asked): Promise<Reply> {
         footer: { text: say("streak", { n: streak }) },
       },
     ],
-    components: [over ? row(button(id("again"), say("again"), { style: 1, emoji: { name: "🔁" } })) : row(button(id("more"), say("more"), { style: 3, emoji: { name: "⬆️" } }), button(id("less"), say("less"), { style: 4, emoji: { name: "⬇️" } }))],
+    components: [over ? row(button(id("again"), say("again"), { style: 1 })) : row(button(id("more"), say("more"), { style: 3 }), button(id("less"), say("less"), { style: 4 }))],
   });
   return live(asked, "start", async (arg, id) => {
     if (arg === "again" && over) {
@@ -181,7 +194,9 @@ export function help(chosen?: string, invite?: string | null): Reply {
   const lang = currentLang();
   const group = GROUP_LIST.find((item) => item.key === chosen);
   const one = COMMANDS.find((item) => item.name === chosen?.replace(/^\//, "").trim().toLowerCase());
-  const mention = (name: string) => `**\`/${name}\`**`;
+  const inGroup = group ? COMMANDS.filter((item) => GROUPS.get(item.name) === group.key) : [];
+  const names = column(inGroup.map((item) => `/${item.name}`), true);
+  const optionNames = column(one?.options?.map((item) => item.name) ?? [], true);
   const menu = row({
     type: 3,
     custom_id: "help",
@@ -194,14 +209,13 @@ export function help(chosen?: string, invite?: string | null): Reply {
         color: PINK,
         title: `/${one.name}`,
         description: describe(one, lang),
-        fields: one.options?.length ? [{ name: say("helpOptions"), value: one.options.map((item) => `\`${item.name}\`${(item as { required?: boolean }).required ? ` *(${say("required")})*` : ""} — ${describe(item, lang)}`).join("\n") }] : [],
+        fields: one.options?.length ? [{ name: say("helpOptions"), value: one.options.map((item, i) => `${optionNames[i]} ${describe(item, lang)}${(item as { required?: boolean }).required ? ` *(${say("required")})*` : ""}`).join("\n") }] : [],
       }
     : {
         color: PINK,
         title: `${emoji("how")} how much is it ?`.trim(),
-        thumbnail: { url: `${SITE}/icon-192.png` },
         description: group
-          ? COMMANDS.filter((item) => GROUPS.get(item.name) === group.key).map((item) => `${mention(item.name)} — ${describe(item, lang)}`).join("\n")
+          ? inGroup.map((item, i) => `${names[i]} ${describe(item, lang)}`).join("\n")
           : say("helpIntro"),
         fields: group ? [] : GROUP_LIST.map((item) => ({ name: `${emoji(item.icon).startsWith("<") ? emoji(item.icon) : item.plain} ${say(item.key)}`, value: COMMANDS.filter((entry) => GROUPS.get(entry.name) === item.key).map((entry) => `\`/${entry.name}\``).join(" ") })),
       };

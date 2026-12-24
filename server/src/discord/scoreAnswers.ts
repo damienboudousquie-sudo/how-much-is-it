@@ -1,10 +1,10 @@
 import type { Mode } from "@osu-pp/shared";
 import { AppError } from "../errors";
 import { rankForPp } from "../osuApi";
-import { emoji, gradeEmoji } from "./emojis";
-import { colourOf, cover, attributes, button, each, feltFigures, fixed, flag, hitLine, live, linkButton, link, listRow, comboOf, missText, mapLink, mapUrl, n, pages, plainText, playRow, player, playerHeader, playerUrl, pp, PINK, readMods, rememberMap, row, shownMods, signed, starsText, whichMap, when, type Asked, type Embed, type Reply } from "./kit";
+import { gradeEmoji } from "./emojis";
+import { banner, colourOf, comboOf, comboText, cut, dots, each, fixed, flag, hitLine, link, linkButton, listRow, live, mapLine, mapLink, mapUrl, missText, n, pager, pages, pct, plainText, playRow, player, playerHeader, playerUrl, pp, ppOver, PINK, readMods, rankText, rememberMap, shownMods, signed, starsShort, statusText, whichMap, when, type Asked, type Embed, type Reply } from "./kit";
 import { linkOf } from "./links";
-import { fcAccuracy, mapLeaderboard, playerScores, scoresOnMap, weighted, worthOf, type Play, type ScoreList, type Worth } from "./scores";
+import { fcAccuracy, felt, mapLeaderboard, playerScores, scoresOnMap, weighted, worthOf, type Play, type ScoreList, type Worth } from "./scores";
 import { say } from "./texts";
 
 /** /recent, /top, /score, /leaderboard, /nochoke, /firsts and /pinned. */
@@ -12,25 +12,30 @@ import { say } from "./texts";
 const quiet = (play: Play): Promise<Worth | null> => worthOf(play).catch(() => null);
 const none = (text = say("noScores")): Reply => ({ embeds: [{ color: PINK, description: text }] });
 
-/** A score in full: what it is worth, its judgements, its map. */
-function scoreEmbed(play: Play, worth: Worth | null, header: Embed["author"], notes: string[]): Embed {
+const mapButton = (id: number) => linkButton(say("mapButton"), mapUrl(id), "pp");
+const titleOf = (play: Play) => cut(`${play.artist} - ${play.title} [${play.version}]`, 250);
+/** The same score without its misses, when that changes something. */
+const ifFc = (play: Play, worth: Worth | null, value: number) => (worth && (worth.choke || !play.passed) && worth.fc > value + 0.5 ? say("ifFc", { pp: pp(worth.fc) }) : null);
+const speed = (play: Play) => (play.rate && ![0.75, 1.5].includes(play.rate) ? `${n(play.rate, 2)}×` : "");
+
+/** A score in full, on four short lines: the play, what it gives, how it went, its map. */
+function scoreEmbed(play: Play, worth: Worth | null, header: Embed["author"], note = ""): Embed {
   const value = worth?.pp ?? play.pp ?? 0;
-  const lines = [
-    `${gradeEmoji(play.grade)} ${shownMods(play.mods)}${play.rate && ![0.75, 1.5].includes(play.rate) ? ` ${n(play.rate, 2)}×` : ""} **${fixed(play.accuracy)} %** · ${n(play.score)}${play.at ? ` · ${when(play.at)}` : ""}`,
-    `## ${pp(value, 1)}${worth && worth.ss > value + 0.05 ? ` / ${pp(worth.ss)}` : ""}`,
-    `${hitLine(play)}  ${emoji("combo")} **${n(play.combo)}x**${worth ? ` / ${n(worth.maxCombo)}x` : ""}`,
-  ];
-  if (worth && !play.passed) lines.push(`${gradeEmoji("F")} ${say("failedAt", { pct: Math.floor(worth.share * 100) })}`);
-  if (worth && (worth.choke || !play.passed) && worth.fc > value + 0.5) lines.push(`${emoji("up")} ${say("ifFc", { pp: `**${pp(worth.fc, 1)}**`, acc: fixed(fcAccuracy(play)) })}`);
+  const stars = worth?.stars ?? play.stars;
+  const grade = [`${gradeEmoji(play.grade)}${worth && !play.passed ? `@${Math.floor(worth.share * 100)}%` : ""}`, shownMods(play.mods), speed(play)].filter(Boolean).join(" ");
   return {
-    color: colourOf(worth?.stars ?? play.stars),
+    color: colourOf(stars),
     author: header,
-    title: `${play.artist} - ${play.title} [${play.version}]`.slice(0, 250),
+    title: titleOf(play),
     url: mapUrl(play.mapId),
-    thumbnail: cover(play.setId),
-    description: lines.join("\n"),
-    fields: [{ name: say("mappedBy", { name: play.creator }).slice(0, 250), value: `${starsText(worth?.stars ?? play.stars)}  ${feltFigures(play, worth)}${worth ? `\n${attributes(worth)}` : ""}` }],
-    footer: { text: [...notes, "how-much-is-it.com"].filter(Boolean).join(" · ") },
+    description: [
+      dots(grade, `**${pct(play.accuracy)}**`, n(play.score), when(play.at)),
+      dots(ppOver(value, worth?.ss, 1), ifFc(play, worth, value)),
+      dots(comboOf(play, worth), hitLine(play)),
+      mapLine(stars, worth ?? felt(play), worth),
+    ].join("\n"),
+    image: banner(play.setId),
+    footer: { text: dots(say("mappedBy", { name: play.creator }), statusText(play.status), note) },
   };
 }
 
@@ -48,16 +53,8 @@ export async function recent(asked: Asked): Promise<Reply> {
     while (list[at + tries]?.mapId === play.mapId) tries += 1;
     const worth = await quiet(play);
     return {
-      embeds: [scoreEmbed(play, worth, playerHeader(account), [say("recent"), tries > 1 ? say("tries", { n: tries }) : ""])],
-      components: [
-        row(
-          button(id(`${at - 1}`), "", { disabled: at === 0, emoji: { name: "◀️" } }),
-          button(id("here"), `${at + 1} / ${list.length}`, { disabled: true }),
-          button(id(`${at + 1}`), "", { disabled: at === list.length - 1, emoji: { name: "▶️" } }),
-          linkButton(say("mapButton"), mapUrl(play.mapId), "pp"),
-          linkButton(say("playerButton"), playerUrl(account.profile.id, account.mode), "how"),
-        ),
-      ],
+      embeds: [scoreEmbed(play, worth, playerHeader(account), tries > 1 ? say("tries", { n: tries }) : "")],
+      components: pager(at, list.length, id, [mapButton(play.mapId), linkButton(say("playerButton"), playerUrl(account.profile.id, account.mode), "how")]),
     };
   });
 }
@@ -91,20 +88,19 @@ async function scoreList(asked: Asked, kind: Exclude<ScoreList, "recent">, title
   if (reverse === true) list.reverse();
   if (list.length === 0) return none();
   return pages(asked, list, 5, async (part) => {
-    const worths = await Promise.all(part.map(({ play }) => quiet(play)));
+    const worths = await each(part, 3, ({ play }) => quiet(play));
     rememberMap(asked, part[0]!.play.mapId);
     return {
       embeds: [
         {
           color: PINK,
           author: playerHeader(account),
-          title: `${title}${sort && sort !== "pp" ? ` · ${sort}` : ""}`,
+          title: dots(title, typeof sort === "string" && sort !== "pp" ? sort : null),
           url: playerUrl(account.profile.id, account.mode),
-          thumbnail: { url: `https://a.ppy.sh/${account.profile.id}` },
           description: part.map(({ play, place }, i) => playRow(play, worths[i]!, place)).join("\n"),
-          footer: { text: `${n(list.length)} scores` },
         },
       ],
+      links: [linkButton(say("playerButton"), playerUrl(account.profile.id, account.mode), "how")],
     };
   });
 }
@@ -114,7 +110,8 @@ export const firsts = (asked: Asked) => scoreList(asked, "firsts", say("firstsTi
 export const pinned = (asked: Asked) => scoreList(asked, "pinned", say("pinnedTitle"));
 
 /** The heading of a page about one map. */
-const mapHead = (play: Play) => ({ title: `${play.artist} - ${play.title} [${play.version}]`.slice(0, 250), url: mapUrl(play.mapId), thumbnail: cover(play.setId), color: colourOf(play.stars) });
+const mapHead = (play: Play) => ({ title: titleOf(play), url: mapUrl(play.mapId), color: colourOf(play.stars) });
+const mapFoot = (play: Play) => ({ text: dots(say("mappedBy", { name: play.creator }), statusText(play.status)) });
 
 export async function score(asked: Asked): Promise<Reply> {
   const [account, map] = await Promise.all([player(asked), whichMap(asked)]);
@@ -123,10 +120,11 @@ export async function score(asked: Asked): Promise<Reply> {
     throw error;
   });
   rememberMap(asked, map.id);
-  if (list.length === 0) return { ...none(), components: [row(linkButton(say("mapButton"), mapUrl(map.id), "pp"))] };
+  const links = [mapButton(map.id)];
+  if (list.length === 0) return { ...none(), components: pager(0, 1, String, links) };
   const worths = await each(list, 3, quiet);
   const ranked = list.map((play, i) => ({ play, worth: worths[i]! })).sort((a, b) => (b.play.pp ?? b.worth?.pp ?? 0) - (a.play.pp ?? a.worth?.pp ?? 0));
-  if (ranked.length === 1) return { embeds: [scoreEmbed(ranked[0]!.play, ranked[0]!.worth, playerHeader(account), [])], components: [row(linkButton(say("mapButton"), mapUrl(map.id), "pp"))] };
+  if (ranked.length === 1) return { embeds: [scoreEmbed(ranked[0]!.play, ranked[0]!.worth, playerHeader(account))], components: pager(0, 1, String, links) };
   return pages(asked, ranked, 5, (part, from) => ({
     embeds: [
       {
@@ -135,16 +133,14 @@ export async function score(asked: Asked): Promise<Reply> {
         description: part
           .map(({ play, worth }, i) => {
             const value = play.pp ?? worth?.pp ?? 0;
-            return [
-              `**#${from + i + 1}**  ${gradeEmoji(play.grade)}  ${shownMods(play.mods)}  **${pp(value, 1)}**${worth && worth.choke && worth.fc > value + 0.5 ? `  ${emoji("up")} ${pp(worth.fc, 1)}` : ""}`,
-              `${hitLine(play)}`,
-              `-# ${[`${fixed(play.accuracy)} %`, comboOf(play, worth), when(play.at)].filter(Boolean).join(" · ")}`,
-            ].join("\n");
+            return listRow(from + i + 1, "", [gradeEmoji(play.grade), shownMods(play.mods), speed(play), dots(ppOver(value, worth?.ss), ifFc(play, worth, value))], [pct(play.accuracy), comboOf(play, worth), hitLine(play), when(play.at)]);
           })
           .join("\n"),
+        image: banner(part[0]!.play.setId),
+        footer: mapFoot(part[0]!.play),
       },
     ],
-    components: [row(linkButton(say("mapButton"), mapUrl(map.id), "pp"))],
+    links,
   }));
 }
 
@@ -153,7 +149,8 @@ export async function leaderboard(asked: Asked): Promise<Reply> {
   const mode = (asked.options.mode as Mode | undefined) ?? map.mode ?? "osu";
   const list = await mapLeaderboard(map.id, mode);
   rememberMap(asked, map.id);
-  if (list.length === 0) return { ...none(), components: [row(linkButton(say("mapButton"), mapUrl(map.id), "pp"))] };
+  const links = [mapButton(map.id)];
+  if (list.length === 0) return { ...none(), components: pager(0, 1, String, links) };
   const mine = linkOf(asked.discordId)?.osu;
   return pages(asked, list, 10, (part, from) => ({
     embeds: [
@@ -163,16 +160,18 @@ export async function leaderboard(asked: Asked): Promise<Reply> {
         description: part
           .map((play, i) => {
             const who = play.player;
-            const name = who ? `${flag(who.country)} ${link(who.name, playerUrl(who.id, mode))}` : "?";
-            return [
-              `**#${from + i + 1}** ${gradeEmoji(play.grade)} ${name} ${shownMods(play.mods)}${play.pp != null ? ` **${pp(play.pp)}**` : ""}${who && who.id === mine ? " ⬅️" : ""}`,
-              `-# ${[`${fixed(play.accuracy)} %`, comboOf(play, null), missText(play.misses), n(play.score), when(play.at)].filter(Boolean).join(" · ")}`,
-            ].join("\n");
+            return listRow(
+              from + i + 1,
+              who ? `${flag(who.country)} ${link(who.name, playerUrl(who.id, mode))}`.trim() : "?",
+              [shownMods(play.mods), who && who.id === mine ? "**◂**" : ""],
+              [`${gradeEmoji(play.grade)} ${play.pp != null ? `**${pp(play.pp)}**` : n(play.score)}`, pct(play.accuracy), comboText(play.combo), missText(play.misses), when(play.at)],
+            );
           })
           .join("\n"),
+        footer: mapFoot(part[0]!),
       },
     ],
-    components: [row(linkButton(say("mapButton"), mapUrl(map.id), "pp"))],
+    links,
   }));
 }
 
@@ -199,20 +198,19 @@ export async function nochoke(asked: Asked): Promise<Reply> {
         author: playerHeader(account),
         title: say("nochokeTitle"),
         url: playerUrl(account.profile.id, account.mode),
-        thumbnail: { url: `https://a.ppy.sh/${account.profile.id}` },
         description: [
-          `${emoji("up")} ${say("nochokeTotal", { from: pp(total), to: pp(better), gain: signed(better - total) })}${rank ? ` · ${emoji("rank")} ${rank.exact ? "" : "≈ "}#${n(rank.rank)}` : ""}\n`,
-          ...part.map((item) =>
+          `${dots(`${n(total)} → **${pp(better)}** (${signed(better - total)})`, rank && `${account.profile.rank ? `#${n(account.profile.rank)} → ` : ""}**${rankText(rank)}**`)}\n`,
+          ...part.map(({ play, worth, now, then, place }) =>
             listRow(
-              item.place,
-              mapLink(item.play),
-              [gradeEmoji(item.play.grade), starsText(item.worth?.stars ?? item.play.stars), shownMods(item.play.mods), `${pp(item.now)} → **${pp(item.then)}**`],
-              [`${fixed(item.play.accuracy)} % → ${fixed(fcAccuracy(item.play))} %`, comboOf(item.play, item.worth), missText(item.play.misses)],
+              place,
+              mapLink(play, 36),
+              [shownMods(play.mods), starsShort(worth?.stars ?? play.stars)],
+              [`${gradeEmoji(play.grade)} ${n(now)} → **${pp(then)}**`, `${fixed(play.accuracy)} → ${pct(fcAccuracy(play))}`, comboOf(play, worth), missText(play.misses)],
             ),
           ),
         ].join("\n"),
-        footer: { text: `${n(sorted.length)} chokes` },
       },
     ],
+    links: [linkButton(say("playerButton"), playerUrl(account.profile.id, account.mode), "how")],
   }));
 }

@@ -340,15 +340,17 @@ export function App() {
       )}
 
       <footer className="site-foot">
-        {t.unofficialShort} · <a href={LEGAL_PATH}>{t.legalLink}</a> · <a href={TERMS_PATH}>{t.termsLink}</a>
         {discord && (
-          <>
-            {" · "}
-            <a href={discord} target="_blank" rel="noreferrer" onClick={() => trackEvent("discord_click")}>
-              {t.discordAdd}
-            </a>
-          </>
+          <a className="foot-discord" href={discord} target="_blank" rel="noreferrer" onClick={() => trackEvent("discord_click")}>
+            <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+              <path d="M4 5h16a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 20 17h-7l-4.5 4v-4H4a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 4 5Z" fill="currentColor" />
+            </svg>
+            {t.discordAdd}
+          </a>
         )}
+        <span>
+          {t.unofficialShort} · <a href={LEGAL_PATH}>{t.legalLink}</a> · <a href={TERMS_PATH}>{t.termsLink}</a>
+        </span>
       </footer>
 
       <ReplayDrop />

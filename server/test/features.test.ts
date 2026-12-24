@@ -14,7 +14,7 @@ vi.mock("../src/env", () => ({
 
 import { rateKey, visitorOf } from "../src/cloudflare";
 import { splitTops } from "../src/compare";
-import { langOf, plainText, signedByDiscord } from "../src/discord";
+import { plainText, signedByDiscord } from "../src/discord";
 import { estimatePast, historyOf, recordDay } from "../src/history";
 import { allowed, foreignPage, weightOf } from "../src/limits";
 import { arWith } from "../src/mapMeta";
@@ -224,8 +224,7 @@ describe("Discord", () => {
     expect(signedByDiscord(undefined, undefined, body, now)).toBe(false);
   });
 
-  it("speaks the language of the person and shows names as plain text", () => {
-    expect([langOf("fr"), langOf("pt-BR"), langOf("zh-CN"), langOf("sv-SE"), langOf(undefined)]).toEqual(["fr", "pt", "zh", "en", "en"]);
+  it("shows names as plain text", () => {
     expect(plainText("[a](b) *x* @everyone")).not.toMatch(/(^|[^\\])[[*]/);
     expect(plainText("@everyone")).not.toBe("@everyone");
   });

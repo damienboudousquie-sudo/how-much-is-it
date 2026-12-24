@@ -144,12 +144,12 @@ La même clé sert aussi à la recherche par nom, qui passe alors par l'API offi
 
 ## Bot Discord (facultatif)
 
-Le bot tourne dans le site : rien d'autre à installer. Tant que les clés ne sont pas dans `.env`, il reste éteint. 31 commandes, dans la langue de chacun :
+Le bot tourne dans le site : rien d'autre à installer. Tant que les clés ne sont pas dans `.env`, il reste éteint. 32 commandes. Il parle anglais ; `/lang` change sa langue, pour soi, ou pour tout un serveur avec l'option `server` (il faut pouvoir gérer le serveur) :
 
 - **Scores** : `/recent`, `/top`, `/score`, `/leaderboard`, `/nochoke`, `/firsts`, `/pinned`
 - **Joueurs** : `/profile`, `/card`, `/compare`, `/graph`, `/mostplayed`, `/whatif`, `/rank`, `/bws`, `/ranking`, `/server`, `/avatar`
 - **Maps et pp** : `/map`, `/pp`, `/farm`, `/recommend`, `/popular`, `/search`, `/attributes`
-- **Compte et jeux** : `/link`, `/unlink`, `/matchcost`, `/higherlower`, `/roll`, `/help`
+- **Compte et jeux** : `/link`, `/unlink`, `/lang`, `/matchcost`, `/higherlower`, `/roll`, `/help`
 
 `/link` retient ton compte osu! : ensuite `/recent`, `/top` et les autres marchent sans écrire de pseudo. À chaque démarrage, le site déclare à Discord les commandes et les emojis (étoiles, mods, notes) qui ont changé ; la première fois, les emojis prennent une minute environ.
 

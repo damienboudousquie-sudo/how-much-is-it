@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { repoRoot } from "../env";
+import { forgetLangs } from "./langs";
 
 /**
  * Discord accounts linked to an osu! one with /link: the two ids, and the servers it was done
@@ -81,13 +82,10 @@ export async function dropLink(discordId: string): Promise<boolean> {
 
 /** "Delete my data" on the site also forgets every Discord account linked to that player. */
 export async function forgetLinks(osu: number): Promise<void> {
-  let changed = false;
-  for (const [id, link] of load()) {
-    if (link.osu !== osu) continue;
-    load().delete(id);
-    changed = true;
-  }
-  if (changed) await save();
+  const ids = [...load()].filter(([, link]) => link.osu === osu).map(([id]) => id);
+  for (const id of ids) load().delete(id);
+  if (ids.length) await save();
+  await forgetLangs(ids);
 }
 
 /** Those who used /link from this server. */

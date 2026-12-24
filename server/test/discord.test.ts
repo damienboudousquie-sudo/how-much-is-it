@@ -14,13 +14,14 @@ import { LANGS } from "@osu-pp/shared";
 import { tooFast } from "../src/discord";
 import { chartSvg, steps } from "../src/discord/chart";
 import { COMMANDS, describe as said, GROUPS } from "../src/discord/commands";
-import { cut, cutLines, link, listRow, mapLink, mapName, readMods, table } from "../src/discord/kit";
+import { column, cut, cutLines, hitLine, link, listRow, mapLink, mapName, pager, ppOver, readMods, shownMods, table } from "../src/discord/kit";
+import { dropOldLangs, forgetLangs, langFor, LANG_NAMES, setLang } from "../src/discord/langs";
 import { dropLink, dropOldLinks, forgetLinks, linkedIn, linkOf, setLink } from "../src/discord/links";
 import { withMods } from "../src/discord/mapAnswers";
-import { commandNames, help, matchCosts } from "../src/discord/moreAnswers";
+import { commandNames, help, lang, matchCosts, unlink } from "../src/discord/moreAnswers";
 import { neededCount, neededPlay } from "../src/discord/playerAnswers";
 import { fcAccuracy, toPlay, weighted } from "../src/discord/scores";
-import { TEXTS } from "../src/discord/texts";
+import { say, TEXTS } from "../src/discord/texts";
 import { bindLang } from "../src/locale";
 
 interface Shape {
@@ -63,9 +64,17 @@ describe("the bot's commands", () => {
   });
 
   it("are all in /help, in every language", () => {
-    for (const lang of LANGS) {
-      for (const command of COMMANDS) expect(said(command, lang)).toBeTruthy();
+    for (const command of COMMANDS) {
+      for (const item of [command, ...(command.options ?? [])]) {
+        const all = LANGS.map((lang) => said(item, lang));
+        for (const text of all) expect(text.length, `${command.name}: ${text}`).toBeGreaterThan(0);
+        expect(all[0]).toBe(item.description);
+        // Every command has its own words in most languages.
+        if (item === command) expect(new Set(all).size, command.name).toBeGreaterThan(6);
+      }
     }
+    // Discord gets the English ones only: the bot speaks English until /lang.
+    expect(JSON.stringify(COMMANDS)).not.toMatch(/localizations|"row"|"group"/);
     const listed = JSON.stringify(help());
     for (const name of commandNames) {
       expect(listed).toContain(`\`/${name}\``);
@@ -178,9 +187,78 @@ describe("what is written in a list", () => {
   });
 
   it("gives every line of a list the same shape", () => {
-    expect(listRow(3, "name", ["a", null, "b"], ["c", "", "d"])).toBe("**#3 name**\na  b\n-# c · d");
+    expect(listRow(3, "name", ["a", null, "b"], ["c", "", "d"])).toBe("**#3** **name** a b\nc • d");
+    expect(listRow(3, "", ["a"], [])).toBe("**#3** a");
+    expect(column(["#9", "#10", "1\u202f000"])).toEqual(["`   #9`", "`  #10`", "`1 000`"]);
+    expect(column(["/pp", "/map"], true)).toEqual(["`/pp `", "`/map`"]);
     const rows = table([["", "Aireu", "TYROOOO"], ["Pp", "15 200", "10 499"], ["ランク", "#210", "#9 120"]]).split("\n").slice(1, -1);
     expect(rows).toEqual(["         Aireu  TYROOOO", "Pp      15 200   10 499", "ランク    #210   #9 120"]);
+  });
+});
+
+describe("a score", () => {
+  const play = (stats: Record<string, number>, mode = "osu") => toPlay({ pp: 1, accuracy: 0.97, passed: true, rank: "A", statistics: stats, beatmap: { id: 5 }, beatmapset: { id: 6 } } as never, mode as never)!;
+
+  it("writes its judgements from best to worst, whatever the mode", () => {
+    bindLang("en");
+    expect(hitLine(play({ great: 424, ok: 10, miss: 17 }))).toBe("424/10/0/17 ✕");
+    expect(hitLine(play({ great: 300, ok: 5, miss: 1 }, "taiko"))).toBe("300/5/1 ✕");
+    expect(hitLine(play({ great: 300, large_tick_hit: 20, small_tick_hit: 40, miss: 1, large_tick_miss: 2 }, "catch"))).toBe("300/20/40/3 ✕");
+    expect(hitLine(play({ perfect: 900, great: 80, good: 7, ok: 3, meh: 2, miss: 1 }, "mania"))).toBe("900/80/7/3/2/1 ✕");
+  });
+
+  it("shows the most it could give only when it is more, and no badge without mods", () => {
+    bindLang("en");
+    expect(ppOver(153.12, 418.4, 1)).toBe("**153.1**/418pp");
+    expect(ppOver(418.2, 418.4)).toBe("**418pp**");
+    expect(ppOver(418.2, null)).toBe("**418pp**");
+    expect(shownMods(["CL"])).toBe("");
+    expect(shownMods(["HD", "CL"])).toBe("`HD`");
+  });
+
+  it("keeps the arrows and the links on one row", () => {
+    const rows = pager(0, 3, String, [{ link: 1 }, { link: 2 }]) as { components: { custom_id?: string; disabled?: boolean }[] }[];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.components).toHaveLength(5);
+    expect(rows[0]!.components.slice(0, 3).map((item) => [item.custom_id, !!item.disabled])).toEqual([["-1", true], ["here", true], ["1", false]]);
+    expect(pager(0, 1, String)).toEqual([]);
+    expect(pager(0, 1, String, [{}])).toHaveLength(1);
+  });
+});
+
+describe("the bot's language", () => {
+  const asked = (options: Record<string, string | boolean>, more = {}) => ({ discordId: "500001", channel: "1", guild: "600001", options, ...more });
+
+  it("is English until someone picks another one, for them or for the server", async () => {
+    expect(langFor("500001", "600001")).toBe("en");
+    expect(JSON.stringify(await lang(asked({ language: "fr" })))).toContain("Langue : **Français**");
+    expect(say("ifFc", { pp: "388pp" }, "fr")).toBe("388pp si FC");
+    bindLang("fr");
+    expect(langFor("500001", "600001")).toBe("fr");
+    expect(langFor("500002", "600001")).toBe("en");
+    // Only those who manage the server change it for everyone.
+    await expect(lang(asked({ language: "ja", server: true }))).rejects.toThrow("Gérer le serveur");
+    await expect(lang(asked({ language: "ja", server: true }, { guild: undefined, manages: true }))).rejects.toThrow("serveur");
+    await lang(asked({ language: "ja", server: true }, { manages: true }));
+    expect([langFor("500001", "600001"), langFor("500002", "600001"), langFor("500002")]).toEqual(["fr", "ja", "en"]);
+    await expect(lang(asked({ language: "xx" }))).rejects.toThrow("English");
+    expect(Object.keys(LANG_NAMES).sort()).toEqual([...LANGS].sort());
+  });
+
+  it("is forgotten with /unlink, with the player's data, and after two years", async () => {
+    await unlink(asked({}));
+    expect(langFor("500001")).toBe("en");
+    await setLink("500003", 77, "Someone", undefined);
+    await setLang("500003", "de");
+    await forgetLinks(77);
+    expect(langFor("500003")).toBe("en");
+    await setLang("500004", "pl");
+    await dropOldLangs(Date.now() + 700 * 86_400_000);
+    expect(langFor("500004")).toBe("pl");
+    await dropOldLangs(Date.now() + 731 * 86_400_000);
+    expect(langFor("500004")).toBe("en");
+    await forgetLangs(["600001"]);
+    expect(JSON.parse(readFileSync(join(root.dir, "cache", "discord-langs.json"), "utf8"))).toEqual({});
   });
 });
 

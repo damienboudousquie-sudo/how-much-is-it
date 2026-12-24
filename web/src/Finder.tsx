@@ -29,6 +29,7 @@ import {
 } from "@osu-pp/shared";
 import { fetchDiscover, prefetchMap } from "./api";
 import { useAccount } from "./account";
+import { useDrop } from "./Drop";
 import { PinButton, PlayerBadges, pinSource } from "./Marks";
 import { togglePreview, usePreviewPlaying } from "./audioPreview";
 import { ModBadges, StarPill } from "./Badges";
@@ -179,8 +180,12 @@ function parseRanges(text: RangeText): { ranges: RangeFilters; invalid: RangeKey
 
 type Status = { kind: "idle" } | { kind: "loading" } | { kind: "error"; message: string } | { kind: "invalid" } | { kind: "done" };
 
+const FIRST = 10;
+const MORE = 20;
+
 export function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen: (hit: DiscoverHit) => void }) {
   const { t } = useI18n();
+  const account = useAccount();
   const [settings, setSettings] = useState<Settings>(readSettings);
   const [hits, setHits] = useState<DiscoverHit[]>([]);
   const [meta, setMeta] = useState<Omit<DiscoverResponse, "results"> | null>(null);
@@ -189,7 +194,9 @@ export function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen
   const controller = useRef<AbortController | null>(null);
   const generation = useRef(0);
   const pollTimer = useRef<number | null>(null);
-  const sentinel = useRef<HTMLDivElement>(null);
+  /** How many maps are on the page: a few, so that its end is never far. */
+  const [shown, setShown] = useState(FIRST);
+  const { drop, toast } = useDrop();
   const firstRun = useRef(true);
 
   const { ppMin, ppMax, query, styles, sort, filters } = settings;
@@ -235,7 +242,10 @@ export function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen
     const gen = options.append ? generation.current : ++generation.current;
     const offset = options.append ? (meta?.nextOffset ?? 0) : 0;
     if (options.append) setAppending(true);
-    else if (!options.silent) setStatus({ kind: "loading" });
+    else if (!options.silent) {
+      setStatus({ kind: "loading" });
+      setShown(FIRST);
+    }
     try {
       const data = await fetchDiscover(
         {
@@ -326,21 +336,15 @@ export function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen
     [],
   );
 
-  // Load the next page when the end of the list comes into view.
-  const canLoadMore = status.kind === "done" && Boolean(meta?.hasMore) && !appending;
-  useEffect(() => {
-    const node = sentinel.current;
-    if (!node || !canLoadMore) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) void run({ append: true });
-      },
-      { rootMargin: "600px" },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canLoadMore, meta?.nextOffset]);
+  // A map put away with the cross leaves the list, except when it is looked for by name.
+  const listed = query.trim() ? hits : hits.filter((hit) => account.markOf(hit.beatmapId) !== "no");
+  const canShowMore = shown < listed.length || (status.kind === "done" && Boolean(meta?.hasMore));
+
+  function showMore() {
+    const next = shown + MORE;
+    setShown(next);
+    if (next > listed.length && meta?.hasMore) void run({ append: true });
+  }
 
   function toggleSort(key: SortKey) {
     const index = sort.findIndex((rule) => rule.key === key);
@@ -595,20 +599,21 @@ export function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen
         hits.length > 0 && (
           // While a new search runs, the previous results stay in place, slightly dimmed.
           <div className={status.kind === "loading" ? "map-list stale" : "map-list"} aria-busy={status.kind === "loading"} data-testid="finder-results">
-            {hits.map((hit, index) => (
-              <MapCard key={`${hit.beatmapId}-${hit.mods.join("")}`} hit={hit} rank={index + 1} showRank={sort[0]?.key === "farm"} onOpen={props.onOpen} />
+            {listed.slice(0, shown).map((hit, index) => (
+              <MapCard key={`${hit.beatmapId}-${hit.mods.join("")}`} hit={hit} rank={index + 1} showRank={sort[0]?.key === "farm"} onOpen={props.onOpen} onDrop={drop} />
             ))}
           </div>
         )
       )}
 
-      {status.kind === "done" && meta?.hasMore && (
-        <div ref={sentinel} className="more">
-          <button type="button" className="ghost" data-testid="finder-more" disabled={appending} onClick={() => void run({ append: true })}>
+      {hits.length > 0 && canShowMore && (
+        <div className="more">
+          <button type="button" className="button" data-testid="finder-more" disabled={appending} onClick={showMore}>
             {appending ? <span className="spinner" aria-hidden="true" /> : t.showMore}
           </button>
         </div>
       )}
+      {toast}
     </section>
   );
 }
@@ -744,7 +749,8 @@ export function MapCard(props: {
         {props.onDrop && (
           <button
             type="button"
-            className="drop-btn"
+            className={mark === "no" ? "drop-btn on" : "drop-btn"}
+            aria-pressed={mark === "no"}
             title={t.markNoHelp}
             aria-label={`${t.markNo}: ${hit.title}`}
             onClick={(event) => {

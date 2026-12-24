@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { MAP_STYLES, type MapMark, type Mode, type PinInfo, type TopPlay, type UserProfile } from "@osu-pp/shared";
 import { repoRoot } from "./env";
 import { AppError } from "./errors";
+import { dropOldLangs } from "./discord/langs";
 import { dropOldLinks, forgetLinks } from "./discord/links";
 import { forgetAuthor } from "./feedback";
 import { API_VERSION, type ApiScore, type ApiUser, pathMode, toProfile, toRankHistory, toTop } from "./osuPlayer";
@@ -529,6 +530,7 @@ export function startHistoryJob(): void {
     for (const [id] of old) loadSessions().delete(id);
     if (old.length) saveSessions();
     await dropOldLinks();
+    await dropOldLangs();
     const names = await readdir(DIR).catch(() => [] as string[]);
     for (const name of names) {
       const userId = Number(/^player-(\d+)\.json$/.exec(name)?.[1]);

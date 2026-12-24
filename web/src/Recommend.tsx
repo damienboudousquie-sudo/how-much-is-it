@@ -3,7 +3,7 @@ import { trackEvent } from "./track";
 import { emptyFilters, FINDER_MODS, type DiscoverHit, type MapStyle, type Mode, type RecommendResponse, type UserProfile } from "@osu-pp/shared";
 import { useAccount } from "./account";
 import { Flag, countryName } from "./Flag";
-import { pinSource } from "./Marks";
+import { useDrop } from "./Drop";
 import { MapCard } from "./Finder";
 import { formatPp } from "./format";
 import { currentLang, fill, useI18n } from "./i18n";
@@ -158,13 +158,7 @@ export function ForYou(props: { onOpen(hit: DiscoverHit): void }) {
     writeJson(MODS_KEY, next);
   };
 
-  // "Not for me": gone from the list at once, with a way back for a slip of the finger.
-  const [dropped, setDropped] = useState<DiscoverHit | null>(null);
-  const drop = (hit: DiscoverHit) => {
-    trackEvent("pin_no");
-    account.setMark(hit.beatmapId, "no", pinSource(hit));
-    setDropped(hit);
-  };
+  const { drop, toast } = useDrop();
   const results = data?.results.filter((hit) => account.markOf(hit.beatmapId) !== "no") ?? [];
 
   if (!account.ready) return null;
@@ -259,23 +253,7 @@ export function ForYou(props: { onOpen(hit: DiscoverHit): void }) {
           ))}
         </div>
       )}
-      {dropped && account.markOf(dropped.beatmapId) === "no" && (
-        <div className="toast" role="status">
-          <span>{fill(t.dropped, { title: dropped.title })}</span>
-          <button
-            type="button"
-            onClick={() => {
-              account.setMark(dropped.beatmapId, null);
-              setDropped(null);
-            }}
-          >
-            {t.undo}
-          </button>
-          <button type="button" className="toast-close" aria-label="×" onClick={() => setDropped(null)}>
-            ×
-          </button>
-        </div>
-      )}
+      {toast}
     </section>
   );
 }

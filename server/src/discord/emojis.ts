@@ -42,7 +42,6 @@ const grade = (letter: string, top: string, bottom: string, size = 112) =>
 
 const disc = (fill: string, body: string) => wrap(`<circle cx="64" cy="64" r="60" fill="${fill}"/>${body}`);
 const stroke = (d: string, width = 11, colour = "#fff") => `<path d="${d}" fill="none" stroke="${colour}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`;
-const hit = (value: string, colour: string) => wrap(`${text(value, 88, 66, "none", 'stroke="#1d1518" stroke-width="14" stroke-linejoin="round" letter-spacing="-4"')}${text(value, 88, 66, colour, 'letter-spacing="-4"')}`);
 
 export const DRAWINGS: Record<string, string> = {
   ...Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`star${i}`, starBadge(i + 0.5)])),
@@ -56,28 +55,22 @@ export const DRAWINGS: Record<string, string> = {
   gradeC: grade("C", "#e5b3ff", "#a04be0"),
   gradeD: grade("D", "#ff9a9a", "#e0364a"),
   gradeF: grade("F", "#b9adb3", "#6d6268"),
-  hit300: hit("300", "#66ccff"),
-  hit100: hit("100", "#7be36b"),
-  hit50: hit("50", "#ffcc4d"),
   hit0: wrap(`${stroke("M34 34L94 94M94 34L34 94", 30, "#1d1518")}${stroke("M34 34L94 94M94 34L34 94", 17, "#ff4d5e")}`),
   modeosu: disc("#ff66ab", `<circle cx="64" cy="64" r="37" fill="none" stroke="#fff" stroke-width="10"/><circle cx="64" cy="64" r="13" fill="#fff"/>`),
   modetaiko: disc("#ff66ab", `<circle cx="64" cy="64" r="37" fill="none" stroke="#fff" stroke-width="10"/><path d="M64 38V90" stroke="#fff" stroke-width="10"/><path d="M64 44A20 20 0 0 0 64 84Z" fill="#fff"/>`),
   modecatch: disc("#ff66ab", `<circle cx="64" cy="48" r="14" fill="#fff"/><circle cx="42" cy="78" r="11" fill="#fff"/><circle cx="86" cy="78" r="11" fill="#fff"/>`),
   modemania: disc("#ff66ab", stroke("M44 46V82M64 34V94M84 46V82", 12)),
   pp: disc("#ff66ab", text("pp", 81, 62, "#fff", 'letter-spacing="-3"')),
-  clock: disc("#3d3338", `<circle cx="64" cy="64" r="38" fill="none" stroke="#fff" stroke-width="9"/>${stroke("M64 42V66L80 76", 9)}`),
-  bpm: disc("#3d3338", `${stroke("M48 92V40L88 32V84", 9)}<circle cx="38" cy="92" r="13" fill="#fff"/><circle cx="78" cy="84" r="13" fill="#fff"/>`),
-  combo: disc("#3d3338", stroke("M36 66L56 86L94 44", 14, "#ffcc4d")),
   farm: disc("#3d3338", stroke("M40 90V70M64 90V52M88 90V36", 15, "#7be36b")),
-  up: disc("#3d3338", stroke("M64 92V38M42 58L64 36L86 58", 13, "#7be36b")),
   rank: disc("#3d3338", `<path d="M42 32H86V52A22 22 0 0 1 42 52Z" fill="#ffcc4d"/>${stroke("M42 40H28C28 56 36 60 44 60M86 40H100C100 56 92 60 84 60M64 74V88M46 94H82", 8, "#ffcc4d")}`),
-  play: disc("#3d3338", `<path d="M50 38L92 64L50 90Z" fill="#fff" stroke="#fff" stroke-width="6" stroke-linejoin="round"/>`),
+  prev: wrap(stroke("M78 28L42 64L78 100", 17)),
+  next: wrap(stroke("M50 28L86 64L50 100", 17)),
   how: disc("#ff66ab", `<circle cx="64" cy="64" r="56" fill="none" stroke="#fff" stroke-width="6"/>${text("how", 78, 42, "#fff", 'letter-spacing="-2"')}`),
 };
 
 /** What to write while Discord does not have the picture yet. */
 const PLAIN: Record<string, string> = {
-  hit300: "300", hit100: "100", hit50: "50", hit0: "✕", pp: "", clock: "⏱️", bpm: "🎵", combo: "🔗", farm: "🌾", up: "📈", rank: "🏆", play: "▶️", how: "", modeosu: "osu!", modetaiko: "taiko", modecatch: "catch", modemania: "mania",
+  hit0: "✕", farm: "🌾", rank: "🏆", modeosu: "osu!", modetaiko: "taiko", modecatch: "catch", modemania: "mania",
 };
 
 let ids: Record<string, string> = {};

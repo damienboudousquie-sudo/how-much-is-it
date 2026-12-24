@@ -2,17 +2,18 @@ import { createHash, createPublicKey, verify, type KeyObject } from "node:crypto
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
-import { InputError, isLang, type Lang } from "@osu-pp/shared";
+import { InputError } from "@osu-pp/shared";
 import { repoRoot } from "../env";
 import { AppError } from "../errors";
 import { bindLang, tr } from "../locale";
 import { COMMANDS } from "./commands";
 import { uploadEmojis } from "./emojis";
 import { cut, cutLines, linkText, PINK, pressed, type Asked, type Options, type Reply } from "./kit";
+import { langFor } from "./langs";
 import { used } from "./links";
 import { chooseMap, picksAsked, picksFor } from "./mapChoice";
 import { attributesWith, farm, map, popular, recommend, search, simulate } from "./mapAnswers";
-import { commandNames, help, higherLower, link, matchCost, roll, unlink } from "./moreAnswers";
+import { commandNames, help, higherLower, lang, link, matchCost, roll, unlink } from "./moreAnswers";
 import { avatar, bws, card, compare, graph, mostPlayed, profile, ranking, reach, server, whatIf } from "./playerAnswers";
 import { firsts, leaderboard, nochoke, pinned, recent, score, top } from "./scoreAnswers";
 import { say } from "./texts";
@@ -98,22 +99,15 @@ export async function registerCommands(log: (message: string) => void): Promise<
 
 /* ---------- answers ---------- */
 
-const LOCALES: Record<string, Lang> = { "es-ES": "es", "es-419": "es", "pt-BR": "pt", "zh-CN": "zh", "zh-TW": "zh" };
-
-export function langOf(locale: unknown): Lang {
-  const value = typeof locale === "string" ? (LOCALES[locale] ?? locale.split("-")[0]) : "en";
-  return isLang(value) ? value : "en";
-}
-
 const ANSWERS: Record<string, (asked: Asked) => Promise<Reply> | Reply> = {
   recent, top, score, leaderboard, nochoke, firsts, pinned,
   profile, card, compare, graph, mostplayed: mostPlayed, whatif: whatIf, rank: reach, bws, ranking, server, avatar,
   map, pp: simulate, farm, recommend, popular, search, attributes: attributesWith,
-  link, unlink, matchcost: matchCost, higherlower: higherLower, roll,
+  link, unlink, lang, matchcost: matchCost, higherlower: higherLower, roll,
   help: (asked) => help(typeof asked.options.command === "string" ? asked.options.command : undefined, discordInvite()),
 };
 /** Shown to the person alone. */
-const PRIVATE = new Set(["link", "unlink"]);
+const PRIVATE = new Set(["link", "unlink", "lang"]);
 const HIDDEN = 64;
 
 interface Option {
@@ -126,11 +120,10 @@ export interface Interaction {
   type?: number;
   id?: string;
   token?: string;
-  locale?: string;
   guild_id?: string;
   channel_id?: string;
   channel?: { id?: string };
-  member?: { user?: { id?: string } };
+  member?: { user?: { id?: string }; permissions?: string };
   user?: { id?: string };
   data?: { name?: string; options?: Option[]; custom_id?: string; values?: string[] };
 }
@@ -138,13 +131,18 @@ export interface Interaction {
 const digits = (value: unknown): string | undefined => (typeof value === "string" && /^\d{5,25}$/.test(value) ? value : undefined);
 const whoAsked = (interaction: Interaction): string => digits(interaction.member?.user?.id) ?? digits(interaction.user?.id) ?? "0";
 
+/** "Manage Server", among the permissions Discord gives with each command. */
+const manages = (interaction: Interaction): boolean => /^\d{1,40}$/.test(interaction.member?.permissions ?? "") && (BigInt(interaction.member!.permissions!) & 0x20n) !== 0n;
+/** English, unless /lang said otherwise: for them, or for the server. */
+const speak = (interaction: Interaction): void => bindLang(langFor(whoAsked(interaction), digits(interaction.guild_id)));
+
 const problem = (error: unknown): Reply => ({ embeds: [{ color: PINK, description: `⚠️ ${error instanceof AppError ? error.message : error instanceof InputError ? tr(error.message) : tr("internal")}` }] });
 
 async function answerFor(interaction: Interaction): Promise<Reply> {
   const answer = ANSWERS[interaction.data?.name ?? ""];
   if (!answer) throw new AppError("not_found", "Unknown command.", 404);
   const options: Options = Object.fromEntries((interaction.data?.options ?? []).map((option) => [option.name, option.value]));
-  const asked: Asked = { discordId: whoAsked(interaction), channel: digits(interaction.channel_id) ?? digits(interaction.channel?.id) ?? whoAsked(interaction), guild: digits(interaction.guild_id), options };
+  const asked: Asked = { discordId: whoAsked(interaction), channel: digits(interaction.channel_id) ?? digits(interaction.channel?.id) ?? whoAsked(interaction), guild: digits(interaction.guild_id), manages: manages(interaction), options };
   // A title instead of a link: which mapper, which difficulty?
   const picks = await picksAsked(asked);
   const forMap = (id: number) => answer({ ...asked, options: { ...options, map: String(id) } });
@@ -186,7 +184,7 @@ async function send(token: string, reply: Reply): Promise<Response> {
 
 /** Works out the answer, then sends it (Discord allows 15 minutes). */
 export async function finish(interaction: Interaction, work: () => Promise<Reply> = () => answerFor(interaction), warn: (message: string) => void = () => undefined): Promise<void> {
-  bindLang(langOf(interaction.locale));
+  speak(interaction);
   let reply: Reply;
   try {
     reply = await work();
@@ -227,7 +225,7 @@ async function suggestions(interaction: Interaction): Promise<{ name: string; va
   if (typed?.name !== "map" || text.length < 3 || /^\d+$/.test(text) || /^https?:/i.test(text)) return [];
   const late = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("late")), 2200));
   const picks = await Promise.race([picksFor(text), late]).catch(() => []);
-  return picks.map((item) => ({ name: cut(`${linkText(item.title, 42)} [${linkText(item.version, 26)}] · ${item.creator} · ${item.stars.toFixed(1)}★`, 100), value: String(item.id) }));
+  return picks.map((item) => ({ name: cut(`${linkText(item.title, 42)} [${linkText(item.version, 26)}] • ${item.creator} • ${item.stars.toFixed(1)}★`, 100), value: String(item.id) }));
 }
 
 export function registerDiscord(app: FastifyInstance): void {
@@ -251,7 +249,7 @@ export function registerDiscord(app: FastifyInstance): void {
       }
       if (interaction.type === 1) return { type: 1 };
       if (typeof interaction.token !== "string" || !/^[\w.-]{10,1000}$/.test(interaction.token)) return bad();
-      bindLang(langOf(interaction.locale));
+      speak(interaction);
       const warn = (message: string) => request.log.warn(message);
       const id = whoAsked(interaction);
       const whisper = (content: string) => ({ type: 4, data: { content, flags: HIDDEN, allowed_mentions: { parse: [] } } });

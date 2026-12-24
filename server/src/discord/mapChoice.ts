@@ -1,7 +1,7 @@
 import { parseInput } from "@osu-pp/shared";
 import { searchBeatmaps } from "../osuApi";
 import { emojiPart } from "./emojis";
-import { cover, cut, link, linkText, listRow, live, mapUrl, PINK, plainText, row, type Asked, type Reply } from "./kit";
+import { cut, link, linkText, listRow, live, mapUrl, PINK, plainText, row, statusText, type Asked, type Reply } from "./kit";
 import { say } from "./texts";
 
 /** A map asked by its title: many share it, so the person picks the mapper and the difficulty. */
@@ -66,7 +66,7 @@ const menu = (id: string, picks: readonly Pick[], chosen: number | null) =>
     placeholder: say("pickHint"),
     options: picks.map((item) => ({
       label: cut(`${linkText(item.title, 60)} [${linkText(item.version, 34)}]`, 100),
-      description: cut(`${item.stars.toFixed(2)}★ · ${item.creator} · ${item.status}`, 100),
+      description: cut(`${item.stars.toFixed(2)}★ • ${item.creator} • ${statusText(item.status)}`, 100),
       value: String(item.id),
       ...(emojiPart(`star${Math.max(0, Math.min(10, Math.floor(item.stars)))}`) ? { emoji: emojiPart(`star${Math.max(0, Math.min(10, Math.floor(item.stars)))}`) } : {}),
       default: item.id === chosen,
@@ -88,10 +88,9 @@ export function chooseMap(asked: Asked, picks: readonly Pick[], answer: (id: num
         {
           color: PINK,
           title: say("pickMap"),
-          thumbnail: cover(picks[0]?.setId),
           description: sets
             .slice(0, 8)
-            .map((item, i) => listRow(i + 1, link(linkText(`${item.artist} - ${item.title}`, 46), mapUrl(item.id)), [], [say("mappedBy", { name: plainText(item.creator) }), item.status]))
+            .map((item, i) => listRow(i + 1, link(linkText(`${item.artist} - ${item.title}`, 48), mapUrl(item.id)), [], [say("mappedBy", { name: plainText(item.creator) }), statusText(item.status)]))
             .join("\n"),
         },
       ],

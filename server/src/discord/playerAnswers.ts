@@ -7,10 +7,12 @@ import { playerImage } from "../og";
 import { appGet, ppAtRank, rankForPp } from "../osuApi";
 import { pathMode, type ApiUser } from "../osuPlayer";
 import { insightsOf } from "../profile";
+import { currentLang } from "../locale";
 import { publicPlayer } from "../players";
+import { clock } from "../summary";
 import { drawChart } from "./chart";
 import { emoji } from "./emojis";
-import { blocks, button, cut, each, fixed, flag, link, live, linkButton, mapLink, n, pages, plainText, player, playerHeader, playerName, playerUrl, pp, PINK, row, shownMods, signed, SITE, starsText, table, type Asked, type Embed, type Reply } from "./kit";
+import { column, cut, dots, each, fixed, flag, link, linkButton, listRow, live, mapLink, n, namedMods, pager, pages, pct, plainText, player, playerHeader, playerName, playerUrl, pp, PINK, rankText, row, button, shownMods, signed, SITE, starsShort, table, type Asked, type Embed, type Reply } from "./kit";
 import { linkedIn } from "./links";
 import { playerScores, weighted } from "./scores";
 import { say, type TextKey } from "./texts";
@@ -29,7 +31,6 @@ async function rawUser(id: number, mode: Mode): Promise<ApiUser> {
   return user;
 }
 
-const faceOf = (account: PlayerAccount) => ({ url: `https://a.ppy.sh/${account.profile.id}` });
 const siteButton = (account: PlayerAccount) => linkButton(say("openSite"), playerUrl(account.profile.id, account.mode), "how");
 const STYLE_NAMES: Record<string, string> = { jump: "Jump", stream: "Stream", hybrid: "Hybrid" };
 
@@ -37,26 +38,26 @@ export async function profile(asked: Asked): Promise<Reply> {
   const account = await player(asked);
   const [user, insights] = await Promise.all([rawUser(account.profile.id, account.mode), insightsOf(account)]);
   const stats = user.statistics ?? {};
+  /** Three to a row, one figure each: they line up on their own. */
+  const cell = (name: string, value: string) => ({ name, value, inline: true });
   const overview = (): Embed => {
     const grades = stats.grade_counts ?? {};
     const peak = user.rank_highest?.rank;
     return {
       color: PINK,
       author: playerHeader(account),
-      thumbnail: faceOf(account),
       fields: [
-        { name: say("rank"), value: `${emoji("rank")} **${account.profile.rank ? `#${n(account.profile.rank)}` : "—"}**${account.profile.countryRank ? `\n${flag(account.profile.country)} #${n(account.profile.countryRank)}` : ""}${peak ? `\n${say("peak")} #${n(peak)}` : ""}`, inline: true },
-        { name: "Pp", value: `${emoji("pp")} **${pp(account.profile.pp ?? 0)}**\n${say("accuracy")} **${fixed(stats.hit_accuracy ?? 0)} %**`, inline: true },
-        { name: say("level"), value: `**${n(stats.level?.current ?? 0)}** (${n(stats.level?.progress ?? 0)} %)\n${blocks((stats.level?.progress ?? 0) / 100, 6)}`, inline: true },
-        { name: say("playcount"), value: `${emoji("play")} **${n(stats.play_count ?? 0)}**`, inline: true },
-        { name: say("playtime"), value: `${emoji("clock")} **${say("hours", { n: n(Math.round((stats.play_time ?? 0) / 3600)) })}**`, inline: true },
-        { name: say("maxCombo"), value: `${emoji("combo")} **${n(stats.maximum_combo ?? 0)}x**`, inline: true },
+        cell(say("accuracy"), pct(stats.hit_accuracy ?? 0)),
+        cell(say("level"), fixed((stats.level?.current ?? 0) + (stats.level?.progress ?? 0) / 100)),
+        cell(say("peak"), peak ? `#${n(peak)}` : "—"),
+        cell(say("playcount"), n(stats.play_count ?? 0)),
+        cell(say("playtime"), say("hours", { n: n(Math.round((stats.play_time ?? 0) / 3600)) })),
+        cell(say("maxCombo"), `${n(stats.maximum_combo ?? 0)}x`),
         { name: say("grades"), value: (["XH", "X", "SH", "S", "A"] as const).map((grade) => `${emoji(`grade${grade}`)} ${n(grades[({ XH: "ssh", X: "ss", SH: "sh", S: "s", A: "a" } as const)[grade]] ?? 0)}`).join("  ") },
-        ...(insights.styles.length ? [{ name: say("types"), value: insights.styles.map((item) => `${blocks(item.share)} **${STYLE_NAMES[item.style] ?? item.style}** ${n(item.share * 100)} %`).join("\n"), inline: true }] : []),
-        ...(insights.mods.length ? [{ name: say("modsTop"), value: insights.mods.slice(0, 5).map((item) => `${shownMods(item.mods === "NM" ? ["NM"] : (item.mods.match(/.{2}/g) ?? []))} ${n(item.share * 100)} %`).join("\n"), inline: true }] : []),
+        ...(insights.styles.length ? [{ name: say("types"), value: dots(...insights.styles.map((item) => `${STYLE_NAMES[item.style] ?? item.style} **${n(item.share * 100)}%**`)) }] : []),
+        ...(insights.mods.length ? [{ name: say("modsTop"), value: dots(...insights.mods.slice(0, 5).map((item) => `${namedMods(item.mods.match(/.{2}/g) ?? [])} **${n(item.share * 100)}%**`)) }] : []),
       ],
-      footer: { text: [say("medals") + ` ${n(user.user_achievements?.length ?? 0)}`, `${say("rankedScore")} ${n(stats.ranked_score ?? 0)}`].join(" · ") },
-      ...(user.join_date ? { description: say("joined", { date: `<t:${Math.floor(Date.parse(user.join_date) / 1000)}:D>` }) } : {}),
+      footer: { text: dots(`${say("medals")} ${n(user.user_achievements?.length ?? 0)}`, user.join_date && say("joined", { date: new Date(user.join_date).toLocaleDateString(currentLang(), { month: "short", year: "numeric" }) })) },
     };
   };
   const topStats = async (): Promise<Embed> => {
@@ -70,18 +71,21 @@ export async function profile(asked: Asked): Promise<Reply> {
     const middle = (numbers: number[]) => [...numbers].sort((a, b) => a - b)[Math.floor(numbers.length / 2)] ?? 0;
     const lengths = list.map((play) => play.length / (play.rate ?? modRate(play.mods)));
     const tempos = list.map((play) => play.bpm * (play.rate ?? modRate(play.mods)));
-    const best = insights.topPlay;
+    const best = list[0];
+    const { ifFc } = insights;
+    const known = [...mappers].sort((a, b) => b[1].pp - a[1].pp).slice(0, 5);
+    const counts = column(known.map(([, entry]) => `${entry.count}`));
+    const sums = column(known.map(([, entry]) => pp(entry.pp)));
     return {
       color: PINK,
       author: playerHeader(account),
-      thumbnail: faceOf(account),
       fields: [
-        { name: say("range"), value: list.length ? `**${pp(Math.min(...values))}** – **${pp(Math.max(...values))}**` : "—", inline: true },
-        { name: say("accuracy"), value: `**${fixed(list.reduce((sum, play) => sum + play.accuracy, 0) / (list.length || 1))} %**`, inline: true },
-        { name: say("usual"), value: `${emoji("clock")} ${Math.floor(middle(lengths) / 60)}:${String(Math.round(middle(lengths) % 60)).padStart(2, "0")}  ${emoji("bpm")} ${n(middle(tempos))}`, inline: true },
-        ...(best ? [{ name: say("bestPlay"), value: `${emoji("pp")} **${pp(best.pp)}** · ${plainText(best.title)} [${plainText(best.version)}] ${shownMods(best.mods)}` }] : []),
-        { name: say("mappers"), value: [...mappers].sort((a, b) => b[1].pp - a[1].pp).slice(0, 5).map(([name, entry]) => `**${plainText(name)}** · ${entry.count} · ${pp(entry.pp)}`).join("\n") || "—", inline: true },
-        ...(insights.ifFc && insights.ifFc.gain > 1 ? [{ name: say("withFcs"), value: `${emoji("up")} **${pp(insights.ifFc.pp)}** (${signed(insights.ifFc.gain)})${insights.ifFc.rank ? `\n${emoji("rank")} ${insights.ifFc.rank.exact ? "" : "≈ "}#${n(insights.ifFc.rank.rank)}` : ""}`, inline: true }] : []),
+        cell(say("range"), list.length ? `${n(Math.min(...values))}–${pp(Math.max(...values))}` : "—"),
+        cell(say("accuracy"), pct(list.reduce((sum, play) => sum + play.accuracy, 0) / (list.length || 1))),
+        cell(say("usual"), dots(clock(middle(lengths)), `${n(middle(tempos))} BPM`)),
+        ...(best ? [{ name: say("bestPlay"), value: `${mapLink(best, 40)} ${shownMods(best.mods)} **${pp(best.pp ?? 0)}**` }] : []),
+        ...(ifFc && ifFc.gain > 1 ? [{ name: say("withFcs"), value: dots(`**${pp(ifFc.pp)}** (${signed(ifFc.gain)})`, ifFc.rank && `**${rankText(ifFc.rank)}**`) }] : []),
+        ...(known.length ? [{ name: say("mappers"), value: known.map(([name], i) => `${counts[i]} ${sums[i]} ${plainText(name)}`).join("\n") }] : []),
       ],
     };
   };
@@ -109,7 +113,7 @@ export async function compare(asked: Asked): Promise<Reply> {
     return [label, `${format(x)}${winner === 1 ? " ◂" : "  "}`, `${format(y)}${winner === 2 ? " ◂" : "  "}`];
   };
   const list = found.common;
-  const head: Embed = { color: PINK, title: say("versus", { a: a.username, b: b.username }), url: `${SITE}/compare/${a.id}/${b.id}${found.mode === "osu" ? "" : `?mode=${found.mode}`}` };
+  const head: Embed = { color: PINK, title: `${a.username} vs ${b.username}`, url: `${SITE}/compare/${a.id}/${b.id}${found.mode === "osu" ? "" : `?mode=${found.mode}`}` };
   return live(asked, "a", (arg, id) => {
     const common = arg.startsWith("m");
     const size = 6;
@@ -122,26 +126,25 @@ export async function compare(asked: Asked): Promise<Reply> {
             list
               .slice(page * size, (page + 1) * size)
               .map((map, i) => {
-                const side = (play: typeof map.a, name: string, wins: boolean) => `${wins ? "🟢" : "⚫"} **${pp(play.pp)}** ${shownMods(play.mods)} ${fixed(play.accuracy ?? 0)} % · ${plainText(name)}`;
-                return [`**#${page * size + i + 1} ${mapLink({ mapId: map.beatmapId, title: map.title, version: map.version })}**`, side(map.a, a.username, map.a.pp >= map.b.pp), side(map.b, b.username, map.b.pp > map.a.pp)].join("\n");
+                const side = (play: typeof map.a, name: string, wins: boolean) => dots(`${wins ? `**${pp(play.pp)}**` : pp(play.pp)} ${shownMods(play.mods)}`.trim(), pct(play.accuracy ?? 0), wins ? `**${plainText(name)}**` : plainText(name));
+                const first = map.a.pp >= map.b.pp;
+                return [listRow(page * size + i + 1, mapLink({ mapId: map.beatmapId, title: map.title, version: map.version }, 42), [], []), side(map.a, a.username, first), side(map.b, b.username, !first)].join("\n");
               })
               .join("\n") || say("noCommon"),
-          ...(count > 1 ? { footer: { text: say("page", { page: page + 1, pages: count }) } } : {}),
         }
       : {
           ...head,
-          thumbnail: { url: `https://a.ppy.sh/${a.pp >= b.pp ? a.id : b.id}` },
           description: table(
             [
               ["", `${cut(a.username, 12)}  `, `${cut(b.username, 12)}  `],
               line("Pp", a.pp, b.pp, (value) => n(value)),
               line(say("rank"), a.rank, b.rank, (value) => `#${n(value)}`, true),
               line(say("bestPlay"), a.topPlay?.pp ?? null, b.topPlay?.pp ?? null, (value) => pp(value)),
-              line(say("accuracy"), a.averageAccuracy, b.averageAccuracy, (value) => `${fixed(value)} %`),
+              line(say("accuracy"), a.averageAccuracy, b.averageAccuracy, (value) => pct(value)),
               line(say("withFcs"), a.ifFc?.pp ?? null, b.ifFc?.pp ?? null, (value) => pp(value)),
               ...["jump", "stream", "hybrid"].map((style) => {
                 const share = (item: typeof a) => item.styles.find((entry) => entry.style === style)?.share ?? 0;
-                return share(a) + share(b) > 0 ? line(STYLE_NAMES[style]!, share(a) * 100, share(b) * 100, (value) => `${n(value)} %`) : null;
+                return share(a) + share(b) > 0 ? line(STYLE_NAMES[style]!, share(a) * 100, share(b) * 100, (value) => `${n(value)}%`) : null;
               }),
             ].filter((cells): cells is string[] => cells != null),
           ),
@@ -149,8 +152,8 @@ export async function compare(asked: Asked): Promise<Reply> {
     return {
       embeds: [embed],
       components: [
-        row(button(id("a"), say("figures"), { style: common ? 2 : 1, disabled: !common }), button(id("m0"), say("commonMaps", { count: list.length }), { style: common ? 1 : 2, disabled: common }), linkButton(say("openSite"), head.url!, "how")),
-        ...(common && count > 1 ? [row(button(id(`m${page - 1}`), "", { disabled: page === 0, emoji: { name: "◀️" } }), button(id("here"), `${page + 1} / ${count}`, { disabled: true }), button(id(`m${page + 1}`), "", { disabled: page === count - 1, emoji: { name: "▶️" } }))] : []),
+        row(button(id("a"), say("overview"), { style: common ? 2 : 1, disabled: !common }), button(id("m0"), say("commonMaps", { count: list.length }), { style: common ? 1 : 2, disabled: common }), linkButton(say("openSite"), head.url!, "how")),
+        ...(common ? pager(page, count, (at) => id(`m${at}`)) : []),
       ],
     };
   });
@@ -190,18 +193,29 @@ export async function mostPlayed(asked: Asked): Promise<Reply> {
   const account = await player(asked);
   const rows = (await appGet(`/users/${account.profile.id}/beatmapsets/most_played?limit=100`, undefined, true)) as { beatmap_id: number; count: number; beatmap?: { version?: string; difficulty_rating?: number; mode?: string }; beatmapset?: { title?: string; artist?: string } }[];
   if (!Array.isArray(rows) || rows.length === 0) return { embeds: [{ color: PINK, description: say("noScores") }] };
-  return pages(asked, rows, 10, (part, from) => ({
-    embeds: [
-      {
-        color: PINK,
-        author: playerHeader(account),
-        title: say("mostPlayed"),
-        thumbnail: faceOf(account),
-        description: part.map((item, i) => `**#${from + i + 1} ${mapLink({ mapId: item.beatmap_id, title: item.beatmapset?.title ?? "?", version: item.beatmap?.version ?? "?" })}**\n${starsText(item.beatmap?.difficulty_rating ?? 0)}  ${emoji("play")} **${n(item.count)}**`).join("\n"),
-      },
-    ],
-  }));
+  return pages(asked, rows, 10, (part, from) => {
+    const places = column(part.map((_, i) => `#${from + i + 1}`));
+    const counts = column(part.map((item) => n(item.count)));
+    return {
+      embeds: [
+        {
+          color: PINK,
+          author: playerHeader(account),
+          title: say("mostPlayed"),
+          description: part
+            .map((item, i) => `${places[i]} ${counts[i]} ${mapLink({ mapId: item.beatmap_id, title: item.beatmapset?.title ?? "?", version: item.beatmap?.version ?? "?" }, 38)} ${starsShort(item.beatmap?.difficulty_rating ?? 0)}`)
+            .join("\n"),
+        },
+      ],
+      links: [siteButton(account)],
+    };
+  });
 }
+
+/** Two or three lines of a table under the player's name: what it is about, then the figures. */
+const sheet = (account: PlayerAccount, title: string, rows: (string[] | null | undefined | false)[]): Reply => ({
+  embeds: [{ color: PINK, author: playerHeader(account), title, url: playerUrl(account.profile.id, account.mode), description: table(rows.filter((cells): cells is string[] => !!cells)) }],
+});
 
 export async function whatIf(asked: Asked): Promise<Reply> {
   const account = await player(asked);
@@ -211,25 +225,14 @@ export async function whatIf(asked: Asked): Promise<Reply> {
   const list = [...old, ...new Array<number>(count).fill(each1)].sort((a, b) => b - a).slice(0, 100);
   const total = account.profile.pp ?? weighted(old);
   const next = total + weighted(list) - weighted([...old].sort((a, b) => b - a).slice(0, 100));
-  const name = `**${plainText(account.profile.username)}**`;
-  const base = { color: PINK, author: playerHeader(account), thumbnail: faceOf(account) };
-  if (next - total < 0.05) return { embeds: [{ ...base, description: say("noGain", { pp: `**${pp(each1, 1)}**` }) }] };
   const place = old.filter((value) => value > each1).length + 1;
-  const rank = await rankForPp(next, account.profile.pp && account.profile.rank ? { pp: account.profile.pp, rank: account.profile.rank } : undefined, account.mode).catch(() => null);
-  return {
-    embeds: [
-      {
-        ...base,
-        description: [
-          `${emoji("up")} ${say("whatIf", { plays: `**${count > 1 ? `${count} × ` : ""}${pp(each1, 1)}**`, name, from: pp(total), to: pp(next), gain: signed(next - total) })}`,
-          say("place", { place }),
-          rank ? `${emoji("rank")} ${account.profile.rank ? `#${n(account.profile.rank)} → ` : ""}**${rank.exact ? "" : "≈ "}#${n(rank.rank)}**` : "",
-        ]
-          .filter(Boolean)
-          .join("\n"),
-      },
-    ],
-  };
+  const { rank } = account.profile;
+  const after = await rankForPp(next, account.profile.pp && rank ? { pp: account.profile.pp, rank } : undefined, account.mode).catch(() => null);
+  return sheet(account, `${count > 1 ? `${count} × ` : "+ "}${pp(each1, 1)}`, [
+    ["Pp", n(total), "→", pp(next), signed(next - total)],
+    after && [say("rank"), rank ? `#${n(rank)}` : "—", "→", rankText(after), rank && rank > after.rank ? `+${n(rank - after.rank)}` : ""],
+    [say("topPlace"), "", "", place <= 100 ? `#${place}` : "—", ""],
+  ]);
 }
 
 /** The pp one new play must give for the total to reach `goal`; null when even a huge one is not enough. */
@@ -265,49 +268,35 @@ export async function reach(asked: Asked): Promise<Reply> {
   const account = await player(asked);
   const total = account.profile.pp ?? 0;
   const wantedRank = typeof asked.options.rank === "number" ? asked.options.rank : null;
-  const name = `**${plainText(account.profile.username)}**`;
   let goal = typeof asked.options.pp === "number" ? asked.options.pp : null;
-  let label = goal != null ? pp(goal) : "";
+  let title = goal != null ? pp(goal) : "";
   if (goal == null) {
     // Nothing asked: the next round rank above the player's own.
     const own = account.profile.rank ?? 100_000;
     const step = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(1, own - 1))));
     const target = wantedRank ?? Math.max(1, Math.floor((own - 1) / step) * step || 1);
     goal = await ppAtRank(target, account.profile.pp && account.profile.rank ? { pp: account.profile.pp, rank: account.profile.rank } : undefined, account.mode);
-    label = `#${n(target)}`;
+    title = `#${n(target)}`;
   }
-  const base = { color: PINK, author: playerHeader(account), thumbnail: faceOf(account) };
   if (goal == null) throw new AppError("unavailable", say("noGraph", { name: account.profile.username }), 502);
-  if (goal <= total) return { embeds: [{ ...base, description: `${emoji("rank")} ${label} — ${say("reached", { name, from: pp(total) })}` }] };
+  const missing = Math.max(0, goal - total);
   const old = account.top.map((play) => play.pp);
-  const missing = goal - total;
+  const best = Math.max(...old, 1);
   const one = neededPlay(old, missing);
-  const chosen = typeof asked.options.each === "number" ? asked.options.each : Math.round(Math.max(...old, 1));
+  const chosen = typeof asked.options.each === "number" ? asked.options.each : Math.round(best);
   const many = neededCount(old, missing, chosen);
-  return {
-    embeds: [
-      {
-        ...base,
-        description: [
-          `${emoji("rank")} ${say(typeof asked.options.pp === "number" ? "reachPp" : "reach", { name, from: pp(total), to: pp(goal), goal: `**${label}**`, missing: `**${pp(missing)}**` })}`,
-          one != null && one <= Math.max(...old, 1) * 1.6 ? `${emoji("up")} ${say("reachOne", { pp: pp(Math.ceil(one)) })}` : "",
-          many == null ? `${emoji("up")} ${say("reachNever", { pp: pp(chosen) })}` : many > 1 ? `${emoji("up")} ${say("reachMany", { count: many, pp: pp(chosen) })}` : "",
-        ]
-          .filter(Boolean)
-          .join("\n"),
-      },
-    ],
-  };
+  const ways = missing > 0 ? [one != null && one <= best * 1.6 ? `1 × ${pp(Math.ceil(one))}` : "", many == null ? `∞ × ${pp(chosen)}` : many > 1 ? `${many} × ${pp(chosen)}` : ""].filter(Boolean) : [];
+  return sheet(account, title, [[say("goal"), pp(goal)], [say("missing"), pp(missing)], ...ways.map((way, i) => [i ? "" : say("needed"), way])]);
 }
 
 export async function bws(asked: Asked): Promise<Reply> {
   const account = await player(asked);
   const user = await rawUser(account.profile.id, account.mode);
   const badges = typeof asked.options.badges === "number" ? asked.options.badges : (user.badges?.length ?? 0);
-  const rank = account.profile.rank;
+  const { rank } = account.profile;
   if (!rank) throw new AppError("not_found", say("noScores"), 404);
   const seed = Math.max(1, Math.round(rank ** (0.9937 ** badges ** 2)));
-  return { embeds: [{ color: PINK, author: playerHeader(account), description: `${emoji("rank")} ${say("bws", { rank: n(rank), badges, seed: n(seed) })}` }] };
+  return sheet(account, "BWS", [[say("rank"), `#${n(rank)}`], [say("badges"), n(badges)], ["BWS", `#${n(seed)}`]]);
 }
 
 export async function ranking(asked: Asked): Promise<Reply> {
@@ -317,16 +306,21 @@ export async function ranking(asked: Asked): Promise<Reply> {
   const json = (await appGet(`/rankings/${pathMode(mode)}/performance?${query}`, undefined, true)) as { ranking?: { pp?: number; global_rank?: number; hit_accuracy?: number; play_count?: number; user?: { id: number; username: string; country_code?: string } }[] };
   const rows = json.ranking ?? [];
   if (rows.length === 0) return { embeds: [{ color: PINK, description: say("noScores") }] };
-  return pages(asked, rows, 10, (part, from) => ({
-    embeds: [
-      {
-        color: PINK,
-        title: `${emoji(`mode${mode}`)} ${say("rankingTitle")}${country ? ` ${flag(country)}` : ""}`,
-        ...(rows[0]?.user ? { thumbnail: { url: `https://a.ppy.sh/${rows[0].user.id}` } } : {}),
-        description: part.map((item, i) => `**#${from + i + 1}** ${flag(item.user?.country_code)} ${link(item.user?.username ?? "?", playerUrl(item.user?.id ?? 0, mode))} · **${pp(item.pp ?? 0)}** · ${fixed(item.hit_accuracy ?? 0)} %${country && item.global_rank ? ` · #${n(item.global_rank)}` : ""}`).join("\n"),
-      },
-    ],
-  }));
+  return pages(asked, rows, 10, (part, from) => {
+    const places = column(part.map((_, i) => `#${from + i + 1}`));
+    const totals = column(part.map((item) => pp(item.pp ?? 0)));
+    const world = country ? column(part.map((item) => (item.global_rank ? `#${n(item.global_rank)}` : "—"))) : null;
+    return {
+      embeds: [
+        {
+          color: PINK,
+          title: `${emoji(`mode${mode}`)} ${say("rankingTitle")}${country ? ` ${flag(country)}` : ""}`,
+          description: part.map((item, i) => `${places[i]} ${totals[i]} ${world ? `${world[i]} ` : ""}${flag(item.user?.country_code)} ${link(item.user?.username ?? "?", playerUrl(item.user?.id ?? 0, mode))}`).join("\n"),
+        },
+      ],
+      links: [linkButton("osu!", `https://osu.ppy.sh/rankings/${pathMode(mode)}/performance${country ? `?country=${country}` : ""}`, "modeosu")],
+    };
+  });
 }
 
 export async function server(asked: Asked): Promise<Reply> {
@@ -336,19 +330,22 @@ export async function server(asked: Asked): Promise<Reply> {
   const found = (await each(members, 4, async ({ discord, link }) => publicPlayer(String(link.osu), mode ?? "osu").then((account) => ({ discord, account })).catch(() => null))).filter((item): item is { discord: string; account: PlayerAccount } => item != null);
   if (found.length === 0) return { embeds: [{ color: PINK, description: say("serverEmpty") }] };
   found.sort((a, b) => (b.account.profile.pp ?? 0) - (a.account.profile.pp ?? 0));
-  return pages(asked, found, 12, (part, from) => ({
-    embeds: [
-      {
-        color: PINK,
-        title: say("serverTitle"),
-        thumbnail: { url: `https://a.ppy.sh/${found[0]!.account.profile.id}` },
-        description: part.map(({ discord, account }, i) => `${["🥇", "🥈", "🥉"][from + i] ?? `**#${from + i + 1}**`} ${flag(account.profile.country)} ${link(account.profile.username, playerUrl(account.profile.id, account.mode))} · **${pp(account.profile.pp ?? 0)}**${account.profile.rank ? ` · #${n(account.profile.rank)}` : ""} · <@${discord}>`).join("\n"),
-      },
-    ],
-  }));
+  return pages(asked, found, 10, (part, from) => {
+    const places = column(part.map((_, i) => `#${from + i + 1}`));
+    const totals = column(part.map(({ account }) => pp(account.profile.pp ?? 0)));
+    return {
+      embeds: [
+        {
+          color: PINK,
+          title: say("serverTitle"),
+          description: part.map(({ discord, account }, i) => `${places[i]} ${totals[i]} ${flag(account.profile.country)} ${link(account.profile.username, playerUrl(account.profile.id, account.mode))} <@${discord}>`).join("\n"),
+        },
+      ],
+    };
+  });
 }
 
 export async function avatar(asked: Asked): Promise<Reply> {
   const account = await player(asked);
-  return { embeds: [{ color: PINK, author: playerHeader(account), image: faceOf(account) }], components: [row(siteButton(account))] };
+  return { embeds: [{ color: PINK, author: playerHeader(account), image: { url: `https://a.ppy.sh/${account.profile.id}` } }], components: [row(siteButton(account))] };
 }

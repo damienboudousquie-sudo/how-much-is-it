@@ -50,6 +50,11 @@
   font-size: 0.58rem;
 }
 
+.beta-badge.is-new {
+  background: var(--pink);
+  color: var(--pink-ink);
+}
+
 .osu-loader {
   display: grid;
   justify-items: center;
@@ -667,18 +672,23 @@ a.pcard-country:hover {
 .map-side .drop-btn {
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
   padding: 0;
-  border: 0;
+  border: 1.5px solid color-mix(in srgb, var(--danger) 55%, transparent);
   border-radius: 50%;
-  background: transparent;
-  color: var(--muted);
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: var(--danger);
+  transition: background 0.15s, color 0.15s;
 }
 
-.map-side .drop-btn:hover {
-  background: var(--bg-4);
-  color: var(--danger);
+.map-side .drop-btn:hover,
+.map-side .drop-btn:focus-visible,
+.map-side .drop-btn.on {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #fff;
 }
 
 .map.marked-no {
