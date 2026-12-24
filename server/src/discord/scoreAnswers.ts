@@ -2,9 +2,9 @@ import type { Mode } from "@osu-pp/shared";
 import { AppError } from "../errors";
 import { rankForPp } from "../osuApi";
 import { gradeEmoji } from "./emojis";
-import { banner, colourOf, comboOf, comboText, cut, dots, each, fixed, flag, hitLine, link, linkButton, listRow, live, mapLine, mapLink, mapUrl, missText, n, pager, pages, pct, plainText, playRow, player, playerHeader, playerUrl, pp, ppOver, PINK, readMods, rankText, rememberMap, shownMods, signed, starsShort, statusText, whichMap, when, type Asked, type Embed, type Reply } from "./kit";
+import { banner, colourOf, comboOf, comboText, cut, dots, each, fixed, flag, hitLine, link, linkButton, listRow, live, mapLine, mapLink, mapUrl, missText, n, pager, pages, pct, plainText, playRow, player, playerHeader, playerUrl, pp, ppOver, PINK, readMods, rankText, rememberMap, shownMods, signed, spaced, starsShort, statusText, whichMap, when, type Asked, type Embed, type Reply } from "./kit";
 import { linkOf } from "./links";
-import { fcAccuracy, felt, mapLeaderboard, playerScores, scoresOnMap, weighted, worthOf, type Play, type ScoreList, type Worth } from "./scores";
+import { fcAccuracy, felt, mapLeaderboard, nearFc, playerScores, scoresOnMap, weighted, worthOf, type Play, type ScoreList, type Worth } from "./scores";
 import { say } from "./texts";
 
 /** /recent, /top, /score, /leaderboard, /nochoke, /firsts and /pinned. */
@@ -39,13 +39,17 @@ function scoreEmbed(play: Play, worth: Worth | null, header: Embed["author"], no
   };
 }
 
+/** How far back /recent goes. More are asked for, to count the tries on a map. */
+const LAST = 5;
+
 export async function recent(asked: Asked): Promise<Reply> {
   const account = await player(asked);
   const list = await playerScores(account.profile.id, account.mode, "recent", { fails: asked.options.passes !== true, limit: 50 });
   if (list.length === 0) return none(say("noRecent", { name: `**${plainText(account.profile.username)}**` }));
-  const start = Math.min(list.length, Math.max(1, Number(asked.options.index ?? 1))) - 1;
+  const shown = Math.min(LAST, list.length);
+  const start = Math.min(shown, Math.max(1, Number(asked.options.index ?? 1))) - 1;
   return live(asked, String(start), async (arg, id) => {
-    const at = Math.max(0, Math.min(list.length - 1, Number.parseInt(arg, 10) || 0));
+    const at = Math.max(0, Math.min(shown - 1, Number.parseInt(arg, 10) || 0));
     const play = list[at]!;
     rememberMap(asked, play.mapId);
     // How many times in a row the map was started, this play included.
@@ -54,7 +58,7 @@ export async function recent(asked: Asked): Promise<Reply> {
     const worth = await quiet(play);
     return {
       embeds: [scoreEmbed(play, worth, playerHeader(account), tries > 1 ? say("tries", { n: tries }) : "")],
-      components: pager(at, list.length, id, [mapButton(play.mapId), linkButton(say("playerButton"), playerUrl(account.profile.id, account.mode), "how")]),
+      components: pager(at, shown, id, [mapButton(play.mapId), linkButton(say("playerButton"), playerUrl(account.profile.id, account.mode), "how")]),
     };
   });
 }
@@ -97,7 +101,7 @@ async function scoreList(asked: Asked, kind: Exclude<ScoreList, "recent">, title
           author: playerHeader(account),
           title: dots(title, typeof sort === "string" && sort !== "pp" ? sort : null),
           url: playerUrl(account.profile.id, account.mode),
-          description: part.map(({ play, place }, i) => playRow(play, worths[i]!, place)).join("\n"),
+          description: spaced(part.map(({ play, place }, i) => playRow(play, worths[i]!, place))),
         },
       ],
       links: [linkButton(say("playerButton"), playerUrl(account.profile.id, account.mode), "how")],
@@ -130,12 +134,12 @@ export async function score(asked: Asked): Promise<Reply> {
       {
         ...mapHead(part[0]!.play),
         author: playerHeader(account),
-        description: part
-          .map(({ play, worth }, i) => {
+        description: spaced(
+          part.map(({ play, worth }, i) => {
             const value = play.pp ?? worth?.pp ?? 0;
             return listRow(from + i + 1, "", [gradeEmoji(play.grade), shownMods(play.mods), speed(play), dots(ppOver(value, worth?.ss), ifFc(play, worth, value))], [pct(play.accuracy), comboOf(play, worth), hitLine(play), when(play.at)]);
-          })
-          .join("\n"),
+          }),
+        ),
         image: banner(part[0]!.play.setId),
         footer: mapFoot(part[0]!.play),
       },
@@ -152,13 +156,13 @@ export async function leaderboard(asked: Asked): Promise<Reply> {
   const links = [mapButton(map.id)];
   if (list.length === 0) return { ...none(), components: pager(0, 1, String, links) };
   const mine = linkOf(asked.discordId)?.osu;
-  return pages(asked, list, 10, (part, from) => ({
+  return pages(asked, list, 5, (part, from) => ({
     embeds: [
       {
         ...mapHead(part[0]!),
         author: { name: say("leaderboard") },
-        description: part
-          .map((play, i) => {
+        description: spaced(
+          part.map((play, i) => {
             const who = play.player;
             return listRow(
               from + i + 1,
@@ -166,8 +170,8 @@ export async function leaderboard(asked: Asked): Promise<Reply> {
               [shownMods(play.mods), who && who.id === mine ? "**◂**" : ""],
               [`${gradeEmoji(play.grade)} ${play.pp != null ? `**${pp(play.pp)}**` : n(play.score)}`, pct(play.accuracy), comboText(play.combo), missText(play.misses), when(play.at)],
             );
-          })
-          .join("\n"),
+          }),
+        ),
         footer: mapFoot(part[0]!),
       },
     ],
@@ -178,11 +182,12 @@ export async function leaderboard(asked: Asked): Promise<Reply> {
 export async function nochoke(asked: Asked): Promise<Reply> {
   const account = await player(asked);
   const list = await playerScores(account.profile.id, account.mode, "best");
-  const worths = await each(list, 4, quiet);
+  // Far from a full combo, the play counts for what it gave.
+  const worths = await each(list, 4, (play) => (nearFc(play) || play.pp == null ? quiet(play) : Promise.resolve(null)));
   const fixedList = list.map((play, i) => {
     const worth = worths[i]!;
     const now = play.pp ?? worth?.pp ?? 0;
-    return { play, worth, now, then: worth?.choke ? Math.max(now, worth.fc) : now };
+    return { play, worth, now, then: worth?.choke && nearFc(play) ? Math.max(now, worth.fc) : now };
   });
   const chokes = fixedList.filter((item) => item.then > item.now + 0.5);
   if (chokes.length === 0) return none(say(list.length ? "noChoke" : "noScores"));
@@ -198,8 +203,8 @@ export async function nochoke(asked: Asked): Promise<Reply> {
         author: playerHeader(account),
         title: say("nochokeTitle"),
         url: playerUrl(account.profile.id, account.mode),
-        description: [
-          `${dots(`${n(total)} → **${pp(better)}** (${signed(better - total)})`, rank && `${account.profile.rank ? `#${n(account.profile.rank)} → ` : ""}**${rankText(rank)}**`)}\n`,
+        description: spaced([
+          dots(`${n(total)} → **${pp(better)}** (${signed(better - total)})`, rank && `${account.profile.rank ? `#${n(account.profile.rank)} → ` : ""}**${rankText(rank)}**`),
           ...part.map(({ play, worth, now, then, place }) =>
             listRow(
               place,
@@ -208,7 +213,7 @@ export async function nochoke(asked: Asked): Promise<Reply> {
               [`${gradeEmoji(play.grade)} ${n(now)} → **${pp(then)}**`, `${fixed(play.accuracy)} → ${pct(fcAccuracy(play))}`, comboOf(play, worth), missText(play.misses)],
             ),
           ),
-        ].join("\n"),
+        ]),
       },
     ],
     links: [linkButton(say("playerButton"), playerUrl(account.profile.id, account.mode), "how")],

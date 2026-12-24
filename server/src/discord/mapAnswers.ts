@@ -6,7 +6,7 @@ import { recommendFor } from "../recommend";
 import { discover, lookup } from "../service";
 import { mapSummary } from "../summary";
 import { emoji } from "./emojis";
-import { banner, colourOf, column, comboText, cut, dots, figures, fixed, link, linkButton, linkText, listRow, mapLine, mapLink, mapUrl, missText, n, namedMods, pager, pages, pct, plainText, player, playerHeader, playerUrl, pp, PINK, ppOver, readMods, rememberMap, shownMods, signed, SITE, starsShort, starsText, statusText, table, whichMap, type Asked, type Reply } from "./kit";
+import { banner, colourOf, column, comboText, cut, dots, figures, fixed, link, linkButton, linkText, listRow, mapLine, mapLink, mapUrl, missText, n, namedMods, pager, pages, pct, plainText, player, playerHeader, playerUrl, pp, PINK, ppOver, readMods, rememberMap, shownMods, signed, SITE, spaced, starsShort, starsText, statusText, table, whichMap, type Asked, type Reply } from "./kit";
 import { linkOf } from "./links";
 import { publicPlayer } from "../players";
 import { say } from "./texts";
@@ -112,7 +112,7 @@ export async function farm(asked: Asked): Promise<Reply> {
           color: PINK,
           title: `${tr("discord.farmTitle", { range })}`.slice(0, 250),
           url,
-          description: part.map((hit, i) => hitRow(hit, from + i + 1, `${emoji("farm")} ${hit.farm}`)).join("\n"),
+          description: spaced(part.map((hit, i) => hitRow(hit, from + i + 1, `${emoji("farm")} ${hit.farm}`))),
         },
       ],
       links: [siteButton(url)],
@@ -136,7 +136,7 @@ export async function recommend(asked: Asked): Promise<Reply> {
           author: playerHeader(account),
           title: tr("discord.recommendTitle"),
           url: playerUrl(account.profile.id, account.mode),
-          description: part.map((hit, i) => hitRow(hit, from + i + 1, signed(hit.gain, 0))).join("\n"),
+          description: spaced(part.map((hit, i) => hitRow(hit, from + i + 1, signed(hit.gain, 0)))),
         },
       ],
       links: [siteButton(`${SITE}/foryou`)],
@@ -166,7 +166,7 @@ export async function popular(asked: Asked): Promise<Reply> {
           color: PINK,
           title: say("popularTitle", { pp: pp(answer.pp) }),
           url: `${SITE}/popular`,
-          description: part.map((hit, i) => hitRow(hit, from + i + 1, `${emoji("rank")} ${n(hit.share * 100)}%`)).join("\n"),
+          description: spaced(part.map((hit, i) => hitRow(hit, from + i + 1, `${emoji("rank")} ${n(hit.share * 100)}%`))),
         },
       ],
       links: [siteButton(`${SITE}/popular`)],
@@ -184,14 +184,14 @@ export async function search(asked: Asked): Promise<Reply> {
       embeds: [
         {
           color: PINK,
-          description: part
-            .map((set, i) => {
+          description: spaced(
+            part.map((set, i) => {
               const stars = set.beatmaps.map((item) => item.stars ?? 0).sort((a, b) => a - b);
               const hardest = set.beatmaps.reduce((best, item) => ((item.stars ?? 0) > (best?.stars ?? -1) ? item : best), set.beatmaps[0]);
               const span = stars.length > 1 ? `${fixed(stars[0]!)}–${starsShort(stars.at(-1)!)}` : starsShort(stars[0] ?? 0);
               return listRow(from + i + 1, link(linkText(`${set.artist} - ${set.title}`, 48), mapUrl(hardest?.id ?? 0)), [], [say("mappedBy", { name: plainText(set.creator) }), statusText(set.status), span]);
-            })
-            .join("\n"),
+            }),
+          ),
         },
       ],
     };

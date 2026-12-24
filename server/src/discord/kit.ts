@@ -132,6 +132,9 @@ export const mapLine = (stars: number, map: { length: number; bpm: number }, mor
 export const listRow = (place: number | string, name: string, after: (string | null)[], details: (string | null | undefined | false)[]): string =>
   [[`**${typeof place === "number" ? `#${place}` : place}**`, `**${name}**`, ...after].filter((part) => part && part !== "****").join(" "), dots(...details)].filter(Boolean).join("\n");
 
+/** The lines of a list, with an empty one between two so that each reads on its own. */
+export const spaced = (rows: readonly string[]): string => rows.join("\n\n");
+
 export const comboText = (combo: number, most?: number | null) => `**${n(combo)}x**${most ? `/${n(most)}x` : ""}`;
 export const missText = (misses: number) => `${n(misses)} ${emoji("hit0")}`;
 /** What a score gives, over what a perfect one would. */

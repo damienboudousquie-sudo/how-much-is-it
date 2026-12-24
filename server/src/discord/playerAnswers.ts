@@ -12,7 +12,7 @@ import { publicPlayer } from "../players";
 import { clock } from "../summary";
 import { drawChart } from "./chart";
 import { emoji } from "./emojis";
-import { column, cut, dots, each, fixed, flag, link, linkButton, listRow, live, mapLink, n, namedMods, pager, pages, pct, plainText, player, playerHeader, playerName, playerUrl, pp, PINK, rankText, row, button, shownMods, signed, SITE, starsShort, table, type Asked, type Embed, type Reply } from "./kit";
+import { column, cut, dots, each, fixed, flag, link, linkButton, listRow, live, mapLink, n, namedMods, pager, pages, pct, plainText, player, playerHeader, playerName, playerUrl, pp, PINK, rankText, row, button, shownMods, signed, SITE, spaced, starsShort, table, type Asked, type Embed, type Reply } from "./kit";
 import { linkedIn } from "./links";
 import { playerScores, weighted } from "./scores";
 import { say, type TextKey } from "./texts";
@@ -116,21 +116,20 @@ export async function compare(asked: Asked): Promise<Reply> {
   const head: Embed = { color: PINK, title: `${a.username} vs ${b.username}`, url: `${SITE}/compare/${a.id}/${b.id}${found.mode === "osu" ? "" : `?mode=${found.mode}`}` };
   return live(asked, "a", (arg, id) => {
     const common = arg.startsWith("m");
-    const size = 6;
+    const size = 5;
     const count = Math.max(1, Math.ceil(list.length / size));
     const page = Math.max(0, Math.min(count - 1, Number(arg.slice(1)) || 0));
     const embed: Embed = common
       ? {
           ...head,
           description:
-            list
-              .slice(page * size, (page + 1) * size)
-              .map((map, i) => {
+            spaced(
+              list.slice(page * size, (page + 1) * size).map((map, i) => {
                 const side = (play: typeof map.a, name: string, wins: boolean) => dots(`${wins ? `**${pp(play.pp)}**` : pp(play.pp)} ${shownMods(play.mods)}`.trim(), pct(play.accuracy ?? 0), wins ? `**${plainText(name)}**` : plainText(name));
                 const first = map.a.pp >= map.b.pp;
                 return [listRow(page * size + i + 1, mapLink({ mapId: map.beatmapId, title: map.title, version: map.version }, 42), [], []), side(map.a, a.username, first), side(map.b, b.username, !first)].join("\n");
-              })
-              .join("\n") || say("noCommon"),
+              }),
+            ) || say("noCommon"),
         }
       : {
           ...head,

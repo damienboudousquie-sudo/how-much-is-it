@@ -14,13 +14,13 @@ import { LANGS } from "@osu-pp/shared";
 import { tooFast } from "../src/discord";
 import { chartSvg, steps } from "../src/discord/chart";
 import { COMMANDS, describe as said, GROUPS } from "../src/discord/commands";
-import { column, cut, cutLines, hitLine, link, listRow, mapLink, mapName, pager, ppOver, readMods, shownMods, table } from "../src/discord/kit";
+import { column, cut, cutLines, hitLine, link, listRow, mapLink, mapName, pager, ppOver, readMods, shownMods, spaced, table } from "../src/discord/kit";
 import { dropOldLangs, forgetLangs, langFor, LANG_NAMES, setLang } from "../src/discord/langs";
 import { dropLink, dropOldLinks, forgetLinks, linkedIn, linkOf, setLink } from "../src/discord/links";
 import { withMods } from "../src/discord/mapAnswers";
 import { commandNames, help, lang, matchCosts, unlink } from "../src/discord/moreAnswers";
 import { neededCount, neededPlay } from "../src/discord/playerAnswers";
-import { fcAccuracy, toPlay, weighted } from "../src/discord/scores";
+import { fcAccuracy, nearFc, toPlay, weighted } from "../src/discord/scores";
 import { say, TEXTS } from "../src/discord/texts";
 import { bindLang } from "../src/locale";
 
@@ -151,6 +151,22 @@ describe("the bot's maths", () => {
     expect(toPlay({} as never, "osu")).toBeNull();
   });
 
+  it("calls a choke a play that was close to a full combo", () => {
+    const play = (notes: number, misses: number) => toPlay({ accuracy: 0.98, statistics: { great: notes - misses, miss: misses }, beatmap: { id: 1 } } as never, "osu")!;
+    // A slider break, or a few misses.
+    expect(nearFc(play(800, 0))).toBe(true);
+    expect(nearFc(play(800, 1))).toBe(true);
+    expect(nearFc(play(800, 5))).toBe(true);
+    expect(nearFc(play(800, 6))).toBe(false);
+    expect(nearFc(play(800, 31))).toBe(false);
+    // Long maps do not allow more, short ones allow fewer.
+    expect(nearFc(play(4000, 6))).toBe(false);
+    expect(nearFc(play(300, 3))).toBe(true);
+    expect(nearFc(play(300, 4))).toBe(false);
+    expect(nearFc(play(60, 1))).toBe(true);
+    expect(nearFc(play(60, 2))).toBe(false);
+  });
+
   it("reads mods however they are written", () => {
     bindLang("en");
     expect(readMods("+hddt", "osu").sort()).toEqual(["DT", "HD"]);
@@ -184,6 +200,11 @@ describe("what is written in a list", () => {
     }
     expect(mapName({ title: "Short", version: "Insane" })).toBe("Short [Insane]");
     for (const player of ["[Toy]", "a]b", "[x", "-[ x ]-", "plain_name"]) expect(link(player, "https://how-much-is-it.com/u/1")).toMatch(LINK);
+  });
+
+  it("leaves an empty line between two scores", () => {
+    expect(spaced([listRow(1, "A", [], ["x"]), listRow(2, "B", [], ["y"])])).toBe("**#1** **A**\nx\n\n**#2** **B**\ny");
+    expect(spaced([])).toBe("");
   });
 
   it("gives every line of a list the same shape", () => {

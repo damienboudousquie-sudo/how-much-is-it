@@ -96,11 +96,22 @@ export function hitsOf(play: Pick<Play, "mode" | "stats">): HitCounts {
   return { n300: n("great"), n100: n("ok"), n50: n("meh") };
 }
 
+/** Everything the play was judged on, misses included. */
+function judgedOf(play: Play): number {
+  const n = (key: string) => play.stats[key] ?? 0;
+  return play.mode === "catch" ? n("great") + n("large_tick_hit") + n("small_tick_hit") + n("miss") + n("large_tick_miss") + n("small_tick_miss") : n("perfect") + n("great") + n("good") + n("ok") + n("meh") + n("miss");
+}
+
+/**
+ * Close to a full combo: five misses at most, and no more than one note in a hundred. A play
+ * with thirty misses is not a choke, whatever a full combo of the map would be worth.
+ */
+export const nearFc = (play: Play): boolean => play.misses <= Math.max(1, Math.min(5, Math.round(judgedOf(play) / 100)));
+
 /** Accuracy with the misses hit as 300s. */
 export function fcAccuracy(play: Play): number {
-  const n = (key: string) => play.stats[key] ?? 0;
   if (play.misses === 0 || play.accuracy >= 100) return play.accuracy;
-  const total = play.mode === "catch" ? n("great") + n("large_tick_hit") + n("small_tick_hit") + n("miss") + n("large_tick_miss") + n("small_tick_miss") : n("perfect") + n("great") + n("good") + n("ok") + n("meh") + n("miss");
+  const total = judgedOf(play);
   return total > 0 ? Math.min(100, play.accuracy + (play.misses / total) * 100) : play.accuracy;
 }
 

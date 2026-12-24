@@ -1,7 +1,7 @@
 import { parseInput } from "@osu-pp/shared";
 import { searchBeatmaps } from "../osuApi";
 import { emojiPart } from "./emojis";
-import { cut, link, linkText, listRow, live, mapUrl, PINK, plainText, row, statusText, type Asked, type Reply } from "./kit";
+import { cut, link, linkText, listRow, live, mapUrl, PINK, plainText, row, spaced, statusText, type Asked, type Reply } from "./kit";
 import { say } from "./texts";
 
 /** A map asked by its title: many share it, so the person picks the mapper and the difficulty. */
@@ -88,10 +88,9 @@ export function chooseMap(asked: Asked, picks: readonly Pick[], answer: (id: num
         {
           color: PINK,
           title: say("pickMap"),
-          description: sets
-            .slice(0, 8)
-            .map((item, i) => listRow(i + 1, link(linkText(`${item.artist} - ${item.title}`, 48), mapUrl(item.id)), [], [say("mappedBy", { name: plainText(item.creator) }), statusText(item.status)]))
-            .join("\n"),
+          description: spaced(
+            sets.slice(0, 8).map((item, i) => listRow(i + 1, link(linkText(`${item.artist} - ${item.title}`, 48), mapUrl(item.id)), [], [say("mappedBy", { name: plainText(item.creator) }), statusText(item.status)])),
+          ),
         },
       ],
       components: [menu(id("pick"), picks, null)],
