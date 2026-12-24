@@ -3,7 +3,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { repoRoot } from "./env";
 import { downloadStats } from "./beatmapCache";
-import { analysisConcurrency, analysisRunning, analyzeEventually, knownCount, scanBacklog, seedSize } from "./patternStore";
+import { analysisConcurrency, analysisRunning, analyzeEventually, analyzeStale, knownCount, scanBacklog, seedSize, staleCount } from "./patternStore";
 import { fetchCatalogPage } from "./ppDb";
 
 /**
@@ -99,6 +99,7 @@ export function startFullScan(): void {
   if (started || process.env.FULL_SCAN === "0") return;
   started = true;
   loadState();
+  analyzeStale();
   void run();
 }
 
@@ -112,6 +113,8 @@ export function scanStatus() {
     /** Catalogue pages walked in the current pass. */
     walked: state.offset,
     waiting: scanBacklog(),
+    /** Maps read before the last change in the way types are measured, still to be read again. */
+    toReadAgain: staleCount(),
     finishedAt: state.finishedAt ? new Date(state.finishedAt).toISOString() : null,
     lastError,
     /** Maps read per second over the last minute. */

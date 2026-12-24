@@ -54,18 +54,18 @@ Les tags et la densité ne suffisent pas : Blue Zenith (jumps en 1/2) et Ascensi
 - chaînes en 1/4 (bursts de 3 à 8 notes, streams de 9 et plus, stream le plus long, espacement) ;
 - déplacements en 1/2 et 1/1 de plus de 3 rayons de cercle (jumps), et ceux tapés en moins de 125 ms (speed) ;
 - rythmes hors grille 1/4 (1/3, 1/6…), entropie rythmique, part de sliders, changements de SV par minute ;
-- maps timées à BPM moitié ou double (streams en 1/8 à 100 BPM, 1/2 à 360 BPM) ramenées à leur BPM ressenti.
+- maps timées à BPM moitié ou double (streams en 1/8 à 100 BPM, 1/2 à 360 BPM) ramenées à leur BPM ressenti ; de même les musiques lentes (132 BPM ou moins) dont les 1/4 sont écartés : ce sont des jumps.
 
-`shared/src/styles.ts` transforme ces mesures en un score de 0 à 1 par type. Chaque map n'est lue qu'une fois : le profil est gardé dans `cache/patterns-v3.json`. Quand une recherche tombe sur des maps pas encore lues, le serveur lit d'abord celles qui seraient affichées (3,5 s maximum), répond, puis continue en arrière-plan. La page se rafraîchit seule tant que l'analyse tourne.
+`shared/src/styles.ts` transforme ces mesures en un score de 0 à 1 par type. Chaque map n'est lue qu'une fois : le profil est gardé dans `cache/patterns-v3.json.gz`. Quand la lecture change pour une partie des maps seulement (`REVISION` dans `patternStore.ts`), elles sont relues en arrière-plan et l'ancien profil sert en attendant. Quand une recherche tombe sur des maps pas encore lues, le serveur lit d'abord celles qui seraient affichées (3,5 s maximum), répond, puis continue en arrière-plan. La page se rafraîchit seule tant que l'analyse tourne.
 
 ## Score farm
 
 `shared/src/farm.ts`, de 0 à 100 :
 
-- 35 % adéquation au type : jump par défaut, ou le type choisi ;
-- 25 % durée de drain : idéal entre 45 s et 2 min 10 ;
-- 25 % efficacité : plus de PP que les étoiles et la durée ne le laissent attendre, comparé aux autres maps de la recherche ;
-- 15 % indices : TV Size, Cut Ver., mappeurs connus pour le farm, tag `farm`.
+- 33 % adéquation au type : le type choisi ; sans type choisi, jump, et stream à partir de 550 pp (pleinement à 700) ;
+- 17 % durée de drain, selon le type : jusqu'à 2 min 40 pour une map jump, 5 min pour une map stream ;
+- 40 % efficacité : plus de PP que les étoiles et la durée ne le laissent attendre, comparé aux autres maps de la recherche ;
+- 10 % indices : TV Size, Cut Ver., mappeurs connus pour le farm, tag `farm`.
 
 ## Cache
 

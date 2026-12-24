@@ -119,7 +119,7 @@ cd /opt/how-much-is-it
 
 Au démarrage, le serveur lit en tâche de fond **toutes** les maps ranked osu! (environ 150 000 difficultés), en laissant la priorité aux recherches. Il retient où il en est, même après un redémarrage, et refait un passage chaque jour pour les nouvelles maps classées.
 
-- Suivre l'avancement : `https://tondomaine.eu/api/scan` (`known` = maps analysées, `catalogue` = total).
+- Suivre l'avancement : `https://tondomaine.eu/api/scan` (`known` = maps analysées, `catalogue` = total, `toReadAgain` = maps à relire après un changement dans la mesure des types).
 - Quand `finishedAt` est rempli, télécharge `https://tondomaine.eu/api/patterns-seed.json.gz` et range-le dans `data/patterns-seed.json.gz` du projet (puis push sur GitHub). Tout nouveau serveur connaîtra alors le type de chaque map dès le démarrage.
 - Réglages facultatifs dans `.env` : `ANALYSIS_CONCURRENCY=16` (téléchargements en parallèle), `FULL_SCAN=0` pour couper l'analyse complète.
 

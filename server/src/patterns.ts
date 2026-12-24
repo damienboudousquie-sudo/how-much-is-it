@@ -7,6 +7,8 @@
 import type { PatternProfile } from "@osu-pp/shared";
 
 export const PATTERN_VERSION = 3;
+/** Below this BPM, wide 1/4 are 1/2 jumps of a song timed at half its speed (Despacito, 89 BPM). */
+export const SLOW_BPM = 132;
 
 interface TimingPoint {
   time: number;
@@ -232,8 +234,11 @@ export function analyzePatterns(text: string): PatternProfile | null {
 
   // Some maps are timed at half or double their felt BPM. Rescale beats so
   // 1/8 streams at 100 BPM read as 1/4 at 200, and 1/2 at 360 as 1/4 at 180.
+  // Slow songs whose 1/4 are spread out are jump maps, played as 1/2 at twice the BPM;
+  // tight ones are real (slow) streams, often played with DT, and stay as they are.
   let eighths = 0;
   let quarters = 0;
+  let quarterDistance = 0;
   let pairs = 0;
   for (let index = 1; index < objects.length; index += 1) {
     const previous = objects[index - 1]!;
@@ -242,11 +247,15 @@ export function analyzePatterns(text: string): PatternProfile | null {
     if (beats > 2.05) continue;
     pairs += 1;
     if (Math.abs(beats - 0.125) <= 0.02 || Math.abs(beats - 0.375) <= 0.02) eighths += 1;
-    if (beats <= 0.3) quarters += 1;
+    if (beats <= 0.3) {
+      quarters += 1;
+      quarterDistance += Math.hypot(objects[index]!.x - previous.x, objects[index]!.y - previous.y) / radius;
+    }
   }
   const rawBpm = timing.dominantBpm(lastEnd);
   let scale = 1;
   if (pairs > 0 && eighths / pairs >= 0.12) scale = 2;
+  else if (rawBpm <= SLOW_BPM && pairs > 0 && quarters / pairs >= 0.15 && quarterDistance / quarters >= 2.2) scale = 2;
   else if (rawBpm >= 300 && pairs > 0 && quarters / pairs < 0.03) scale = 0.5;
 
   let streamNotes = 0;

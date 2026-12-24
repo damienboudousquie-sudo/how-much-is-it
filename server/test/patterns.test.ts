@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { farmHint, farmScores, guessedScores, lengthScore, matchesAnyStyle, matchesStyleScores, primaryStyle, secondaryStyles, styleScores } from "@osu-pp/shared";
+import { farmHint, farmScores, guessedScores, lengthScore, matchesAnyStyle, matchesStyleScores, primaryStyle, secondaryStyles, styleScores, typeFit } from "@osu-pp/shared";
 import { analyzePatterns } from "../src/patterns";
 
 /** Builds a minimal osu! standard map from [x, y, time] circles at one BPM. */
@@ -88,6 +88,43 @@ describe("pattern analysis", () => {
     expect(primaryStyle(styleScores(profile))).toBe("stream");
   });
 
+  it("reads the wide 1/4 of a slow song as jumps, and leaves its tight ones as a stream", () => {
+    // 89 BPM on paper, 178 as it is played: every 1/4 is a full jump (Despacito).
+    const wide = analyzePatterns(osuFile(89, jumps(178, 400)))!;
+    expect(wide.bpm).toBe(178);
+    expect(wide.jumpShare).toBeGreaterThan(0.9);
+    expect(primaryStyle(styleScores(wide))).toBe("jump");
+    // A slow stream map, often played with DT.
+    const tight = analyzePatterns(osuFile(128, streams(128, 400)))!;
+    expect(tight.bpm).toBe(128);
+    expect(primaryStyle(styleScores(tight))).toBe("stream");
+    // Spaced streams at a usual BPM are not touched.
+    expect(analyzePatterns(osuFile(170, jumps(340, 400)))!.bpm).toBe(170);
+  });
+
+  it("keeps mixed maps out of jump and stream", () => {
+    const base = {
+      v: 3, objects: 800, bpm: 190, streamShare: 0, burstShare: 0, doubleShare: 0.02, longestStream: 9,
+      streamSpacing: 1.2, jumpShare: 0.6, jumpSpacing: 6, speedShare: 0, sliderShare: 0.3, irregularShare: 0.01,
+      rhythmEntropy: 1.6, svChanges: 3, drain: 120,
+    };
+    const lists = (change: Partial<typeof base>) => {
+      const scores = styleScores({ ...base, ...change });
+      return (["jump", "stream", "hybrid"] as const).filter((style) => matchesStyleScores(scores, style));
+    };
+    expect(lists({})).toEqual(["jump"]);
+    // Sliders do not make a jump map a mix.
+    expect(lists({ jumpShare: 0.56, sliderShare: 0.48 })).toEqual(["jump"]);
+    // A few bursts neither (Angel Of Darkness [Another++]).
+    expect(lists({ jumpShare: 0.543, streamShare: 0.037, burstShare: 0.12, sliderShare: 0.19 })).toEqual(["jump"]);
+    // As many bursts as that, yes (Guilty Grimoire).
+    expect(lists({ jumpShare: 0.55, streamShare: 0.03, burstShare: 0.34 })).toEqual(["hybrid"]);
+    // Bursts alone, with jumps in between: a mix, not a stream map (Sidetracked Day [HyperPigeon's Insane]).
+    expect(lists({ jumpShare: 0.33, streamShare: 0.03, burstShare: 0.6 })).toEqual(["hybrid"]);
+    // Long streams carry it: a stream map, jumps or not (FREEDOM DiVE).
+    expect(lists({ jumpShare: 0.3, streamShare: 0.45, burstShare: 0.12 })).toEqual(["stream"]);
+  });
+
   it("skips non-standard maps", () => {
     expect(analyzePatterns(osuFile(180, streams(180, 100)).replace("Mode: 0", "Mode: 3"))).toBeNull();
   });
@@ -125,5 +162,24 @@ describe("farm", () => {
     const stream = { pp: 400, stars: 6.8, lengthSeconds: 280, hint: 0, scores: { ...guessedScores(null), jump: 0.1, stream: 1 } };
     const [jumpScore, streamScore] = farmScores([jump, stream], []);
     expect(jumpScore).toBeGreaterThan(streamScore!);
+  });
+
+  it("lets stream maps in as the pp rise, behind jump maps", () => {
+    const jump = { ...guessedScores(null), jump: 1, stream: 0, hybrid: 0 };
+    const stream = { ...guessedScores(null), jump: 0, stream: 1, hybrid: 0 };
+    expect(typeFit(stream, [], null, 500)).toBe(typeFit(stream, [], null, 0));
+    expect(typeFit(stream, [], null, 625)).toBeGreaterThan(typeFit(stream, [], null, 560));
+    expect(typeFit(stream, [], null, 800)).toBeGreaterThan(0.7);
+    expect(typeFit(stream, [], null, 800)).toBeLessThan(typeFit(jump, [], null, 800));
+    // Once a type is picked, the pp change nothing.
+    expect(typeFit(stream, ["stream"], null, 800)).toBe(typeFit(stream, ["stream"], null, 100));
+    expect(typeFit(stream, ["jump"], null, 800)).toBeLessThan(0.2);
+  });
+
+  it("judges the length by the type of the map when none is picked", () => {
+    const map = (scores: object, lengthSeconds: number) => ({ pp: 700, stars: 7, lengthSeconds, hint: 0, scores: { ...guessedScores(null), jump: 0, stream: 0, hybrid: 0, ...scores } });
+    const [shortStream, longStream, shortJump, longJump] = farmScores([map({ stream: 1 }, 120), map({ stream: 1 }, 290), map({ jump: 1 }, 120), map({ jump: 1 }, 290)], []);
+    // Same pp for more time costs both the same; five minutes cost the jump map more.
+    expect(shortJump! - longJump!).toBeGreaterThan(shortStream! - longStream! + 5);
   });
 });

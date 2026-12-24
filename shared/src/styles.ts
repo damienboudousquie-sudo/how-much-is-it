@@ -81,7 +81,7 @@ const NAME_HINTS: { style: ConcreteStyle; pattern: RegExp }[] = [
  * - speed (tag of stream): those streams, fast: about 240 BPM and up, mods counted.
  *   Fast 1/2 jumps are not speed: DT aim maps stay jump maps.
  * - jump: at least 60 % spaced 1/2 and 1/1 movement (50 to 60 % ranks lower, by ratio),
- *   few streams, at any speed; with DT this is
+ *   few streams and bursts, at any speed; with DT this is
  *   "speed aim". Fast maps mixing jumps with complex rhythm and sliders are tech.
  * - alt: short 1/4 bursts and doubles mixed into patterns, too fast to single-tap.
  * - fingercontrol: uneven rhythm (1/3, 1/6, 3/4 gaps) and short chains at moderate BPM.
@@ -90,6 +90,9 @@ const NAME_HINTS: { style: ConcreteStyle; pattern: RegExp }[] = [
  *
  * jump, stream and hybrid are the main types; speed narrows stream, and tech, alt and
  * fingercontrol narrow hybrid.
+ *
+ * The limits were set against the tags players vote for on osu! (December 2026): what they
+ * call jumps or streams lands there, and mixed maps stay out of both.
  */
 export function styleScores(profile: PatternProfile, names?: { version?: string; tags?: string }, rate = 1): StyleScores {
   const p = profile;
@@ -104,7 +107,8 @@ export function styleScores(profile: PatternProfile, names?: { version?: string;
   // and triples to aim, an aim control / alternating map, not a stream map
   // (Burning Star [Burn Out]: 36 % streams but 21 % doubles and 37 % bursts).
   const paired = 1 - 0.7 * ramp(p.doubleShare, 0.12, 0.2);
-  const streamCore = ramp(streamMass, 0.25, 0.55) * (1 - 0.6 * ramp(p.jumpShare, 0.35, 0.7)) * uneven * paired;
+  // Bursts count for half here: bursts alone make a mixed map (Sidetracked Day).
+  const streamCore = ramp(p.streamShare + 0.5 * p.burstShare, 0.25, 0.5) * (1 - 0.5 * ramp(p.jumpShare, 0.35, 0.7)) * uneven * paired;
   // Speed starts around 240 BPM: 200 BPM streams are plain streams.
   const fast = ramp(bpm, 228, 248);
 
@@ -124,13 +128,14 @@ export function styleScores(profile: PatternProfile, names?: { version?: string;
   // its jump ratio (0.55 at 50 %, the lowest score that still matches). Under 50 %, no.
   const jumpRatio =
     p.jumpShare >= 0.5 ? 0.55 + 0.45 * ramp(p.jumpShare, 0.5, 0.6) : 0.55 * ramp(p.jumpShare, 0.4, 0.5);
-  // Between 50 and 60 % of jumps, a fair share of streams or sliders makes it a hybrid map.
-  const blend =
-    (1 - ramp(p.jumpShare, 0.5, 0.6)) *
-    (0.5 * ramp(p.streamShare + 0.6 * p.burstShare, 0.06, 0.15) + 0.5 * ramp(p.sliderShare, 0.35, 0.5));
+  // Between 50 and 65 % of jumps, a fair share of streams and bursts makes it a hybrid map.
+  // Sliders do not: slider-heavy jump maps are jump maps (No title [Lust's Insane]).
+  const blend = (1 - ramp(p.jumpShare, 0.5, 0.65)) * ramp(streamMass, 0.1, 0.2);
   const jump =
     jumpRatio *
-    (1 - 0.45 * blend) *
+    (1 - 0.5 * blend) *
+    // Even above, many bursts next to the jumps are felt as a mix (Night of Knights).
+    (1 - 0.3 * ramp(streamMass, 0.12, 0.28)) *
     (1 - ramp(p.streamShare, 0.22, 0.5)) *
     (0.85 + 0.15 * ramp(p.jumpSpacing, 4.5, 6.5)) *
     clamp(1 - mixed);

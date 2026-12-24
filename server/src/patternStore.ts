@@ -7,7 +7,7 @@ import type { PatternProfile } from "@osu-pp/shared";
 import { fetchBeatmapText } from "./beatmapCache";
 import { repoRoot } from "./env";
 import { AppError } from "./errors";
-import { analyzePatterns, PATTERN_VERSION } from "./patterns";
+import { analyzePatterns, PATTERN_VERSION, SLOW_BPM } from "./patterns";
 import { onShutdown } from "./shutdown";
 
 /**
@@ -19,6 +19,9 @@ import { onShutdown } from "./shutdown";
  *   ahead of time, so a fresh server knows every map from the first search;
  * - cache/patterns-v3.json.gz, written as maps are read, on top of the seed.
  * Both use the compact format of `encode`.
+ *
+ * When the way maps are read changes for some of them only (REVISION), those are read again
+ * in the background; until then their old profile stands in.
  */
 
 const DIR = join(repoRoot, "cache");
@@ -28,6 +31,8 @@ const OLD_FILE = join(DIR, `patterns-v${PATTERN_VERSION}.json`);
 export const SEED_FILE = join(repoRoot, "data", "patterns-seed.json.gz");
 /** Downloads in parallel. Three sources share the load (see beatmapCache). */
 const CONCURRENCY = Number(process.env.ANALYSIS_CONCURRENCY) || 16;
+/** 2: slow songs whose wide 1/4 are jumps. */
+const REVISION = 2;
 /** 0 marks a map that cannot be analysed (not osu! standard, too short, gone). */
 type Entry = PatternProfile | 0;
 
@@ -41,6 +46,10 @@ const FIELDS = [
 
 interface Packed {
   v: number;
+  /** Missing in files written before revision 2. */
+  rev?: number;
+  /** Maps of an older revision, still to be read again. */
+  stale?: number[];
   fields: readonly string[];
   rows: (number[] | [number, 0])[];
 }
@@ -48,29 +57,37 @@ interface Packed {
 function encode(entries: Iterable<[number, Entry]>): Packed {
   const rows: Packed["rows"] = [];
   for (const [id, entry] of entries) rows.push(entry === 0 ? [id, 0] : [id, ...FIELDS.map((field) => entry[field])]);
-  return { v: PATTERN_VERSION, fields: FIELDS, rows };
+  return { v: PATTERN_VERSION, rev: REVISION, stale: [...stale], fields: FIELDS, rows };
 }
 
 function decodeInto(target: Map<number, Entry>, packed: Packed): number {
   if (packed.v !== PATTERN_VERSION || !Array.isArray(packed.rows) || !Array.isArray(packed.fields)) return 0;
   const fields = packed.fields as (keyof PatternProfile)[];
+  const current = (packed.rev ?? 1) >= REVISION;
+  const waiting = new Set(packed.stale ?? []);
   let count = 0;
   for (const row of packed.rows) {
     const id = row[0];
     if (typeof id !== "number") continue;
     if (row.length === 2 && row[1] === 0) {
       target.set(id, 0);
+      stale.delete(id);
     } else {
       const profile = { v: PATTERN_VERSION } as PatternProfile;
       fields.forEach((field, index) => {
         (profile as unknown as Record<string, number>)[field] = row[index + 1] ?? 0;
       });
       target.set(id, profile);
+      if (current ? waiting.has(id) : profile.bpm <= SLOW_BPM) stale.add(id);
+      else stale.delete(id);
     }
     count += 1;
   }
   return count;
 }
+
+/** Maps whose profile comes from an older revision. */
+const stale = new Set<number>();
 
 function readPacked(file: string): Packed | null {
   try {
@@ -165,6 +182,15 @@ async function save(): Promise<void> {
 
 onShutdown(save);
 
+function put(id: number, entry: Entry): void {
+  load().set(id, entry);
+  stale.delete(id);
+  scheduleSave();
+}
+
+/** Nothing more to learn about this map. */
+const settled = (id: number): boolean => load().has(id) && !stale.has(id);
+
 export function getProfile(id: number): PatternProfile | null | undefined {
   const entry = load().get(id);
   if (entry === undefined) return undefined;
@@ -174,16 +200,16 @@ export function getProfile(id: number): PatternProfile | null | undefined {
 /** The map changed: its type is measured again. */
 export function forgetProfile(id: number): void {
   load().delete(id);
+  stale.delete(id);
 }
 
 /** Stores a profile measured from a file that is already loaded (a lookup). */
 export function rememberProfile(id: number, text: string): PatternProfile | null {
   const known = getProfile(id);
   // "Cannot be analysed" is read again: the file is here now, it may have been a failed download.
-  if (known) return known;
+  if (known && !stale.has(id)) return known;
   const profile = analyzePatterns(text);
-  load().set(id, profile ?? 0);
-  scheduleSave();
+  put(id, profile ?? 0);
   return profile;
 }
 
@@ -208,13 +234,12 @@ function settle(id: number): void {
 async function analyzeOne(id: number): Promise<void> {
   try {
     const text = await fetchBeatmapText(id);
-    load().set(id, analyzePatterns(text) ?? 0);
-    scheduleSave();
+    put(id, analyzePatterns(text) ?? 0);
   } catch (error) {
     if (error instanceof AppError && error.code === "rate_limited") pausedUntil = Date.now() + 8000;
     else if (error instanceof AppError && error.code === "not_found") {
-      load().set(id, 0);
-      scheduleSave();
+      // Gone since it was first read: what is known of it stays.
+      put(id, stale.has(id) ? (load().get(id) ?? 0) : 0);
     }
     // Other failures stay unknown and are retried later.
   }
@@ -236,7 +261,7 @@ function pump(): void {
     }
     const id = next();
     if (id === undefined) return;
-    if (load().has(id)) {
+    if (settled(id)) {
       settle(id);
       continue;
     }
@@ -254,7 +279,7 @@ type Lane = "urgent" | "background" | "scan";
 function enqueue(ids: Iterable<number>, lane: Lane): number[] {
   const added: number[] = [];
   for (const id of ids) {
-    if (load().has(id)) continue;
+    if (settled(id)) continue;
     if (queued.has(id)) {
       if (lane === "urgent") {
         for (const list of [background, scan]) {
@@ -289,6 +314,18 @@ export function analyzeLater(ids: Iterable<number>): void {
 export function analyzeEventually(ids: Iterable<number>): number {
   return enqueue(ids, "scan").length;
 }
+
+/** Reads again the maps of an older revision, densest first: those are the ones people look for. */
+export function analyzeStale(): number {
+  const density = (id: number) => {
+    const entry = load().get(id);
+    return entry ? entry.objects / Math.max(1, entry.drain) : 0;
+  };
+  load();
+  return enqueue([...stale].sort((a, b) => density(b) - density(a)), "scan").length;
+}
+
+export const staleCount = (): number => stale.size;
 
 export function analysisConcurrency(): number {
   return CONCURRENCY;
@@ -325,5 +362,5 @@ export async function analyzeNow(ids: Iterable<number>, budgetMs: number, signal
   const aborted = new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve(), { once: true }));
   await Promise.race([all, timeout, aborted]);
   clearTimeout(timer);
-  return pending.filter((id) => !load().has(id)).length;
+  return pending.filter((id) => !settled(id)).length;
 }

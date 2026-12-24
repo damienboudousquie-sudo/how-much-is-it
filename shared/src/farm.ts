@@ -1,16 +1,22 @@
-import { effectiveStyles, isMainStyle, parentOf, type ConcreteStyle, type StyleScores } from "./styles";
+import { effectiveStyles, isMainStyle, parentOf, primaryStyle, type ConcreteStyle, type StyleScores } from "./styles";
 
 /**
  * Farm maps give more pp than they cost. In practice:
  * - aim-heavy jump maps, because star rating and pp reward spaced movement more than it feels,
  * - a drain cheap to retry: under about 2 min 40 for jump maps, up to 5 min for stream maps,
  * - a lower star rating than other maps worth the same pp,
+ * - at high pp, stream maps too: past about 550 pp they fill a good part of the tops,
  * - often anime TV sizes and cuts, and mappers known for farm sets.
+ *
+ * The weights were set against what players of 2,000 to 13,000 pp have in their tops
+ * (December 2026).
  */
 
+/** Mappers found in tops several times more often than in the catalogue. */
 const FARM_MAPPERS = new Set([
-  "sotarks", "fieryrage", "log off now", "taeyang", "akitoshi", "kroytz",
-  "reform", "kuki", "nevo", "kumocha", "parad0xa", "my angel ram", "ajt",
+  "sotarks", "fieryrage", "log off now", "taeyang", "akitoshi", "parad0xa", "my angel ram", "nevo", "reform", "kroytz",
+  "browiec", "fatfan kolek", "mita", "monstrata", "lami", "[karcher]", "seni", "awaken", "blue dragon", "kuki1537",
+  "nebuwua", "chanci",
 ]);
 const SHORT_CUT = /\b(?:tv[\s.-]*(?:size|ver(?:sion)?)|cut[\s.-]*ver(?:sion)?|short[\s.-]*ver(?:sion)?|game[\s.-]*ver(?:sion)?|sped[\s-]*up|nightcore)\b/i;
 
@@ -63,8 +69,11 @@ function clamp(value: number): number {
   return value < 0 ? 0 : value > 1 ? 1 : value;
 }
 
-/** How well the map fits what the player wants to farm: the chosen types, or jump maps by default. */
-export function typeFit(scores: StyleScores, wantedTypes: readonly ConcreteStyle[], purity: number | null = null): number {
+/**
+ * How well the map fits what the player wants to farm: the chosen types, or jump maps by
+ * default, and stream maps as the pp rise (from 550 pp, fully at 700), so that both show.
+ */
+export function typeFit(scores: StyleScores, wantedTypes: readonly ConcreteStyle[], purity: number | null = null, pp = 0): number {
   const wanted = effectiveStyles(wantedTypes);
   if (wanted.length > 0) {
     // Among stream maps, the ones that are only streams and bursts come first.
@@ -74,7 +83,7 @@ export function typeFit(scores: StyleScores, wantedTypes: readonly ConcreteStyle
     return Math.max(...wanted.map((style) => fit(style) * (style === "stream" || style === "speed" ? pure : 1)));
   }
   const against = Math.max(scores.stream, scores.speed, scores.tech, scores.fingercontrol);
-  return 0.15 + 0.85 * clamp(scores.jump - 0.4 * against);
+  return Math.max(0.15 + 0.85 * clamp(scores.jump - 0.4 * against), 0.8 * clamp((pp - 550) / 150) * scores.stream);
 }
 
 export interface FarmCandidate {
@@ -114,12 +123,14 @@ export function farmScores(maps: readonly FarmCandidate[], wanted: readonly Conc
   const spread = Math.max(0.02, 1.4826 * deviations[Math.floor(deviations.length / 2)]!);
   return maps.map((map, index) => {
     const efficiency = 1 / (1 + Math.exp(-(values[index]! - median) / spread));
-    // Type first, then cheap pp, then how cheap a retry is, then the hints.
+    // Without a type picked, a map is as long as its own type allows: five minutes are fine for streams.
+    const styles = wanted.length > 0 || map.known === false ? wanted : [primaryStyle(map.scores)];
+    // Cheap pp first, then the type, then how cheap a retry is, then the hints.
     const farm =
-      0.35 * (map.known === false ? UNREAD_TYPE_FIT : typeFit(map.scores, wanted, map.purity ?? null)) +
-      0.3 * efficiency +
-      0.2 * lengthScore(map.lengthSeconds, wanted) +
-      0.15 * map.hint;
+      0.4 * efficiency +
+      0.33 * (map.known === false ? UNREAD_TYPE_FIT : typeFit(map.scores, wanted, map.purity ?? null, map.pp)) +
+      0.17 * lengthScore(map.lengthSeconds, styles) +
+      0.1 * map.hint;
     // Play counts are left out: they mostly measure how old a map is.
     return Math.round(farm * 100);
   });
