@@ -254,7 +254,7 @@ export function ReplayStage(props: { replay: SavedReplay; skin: SkinChoice; sett
   return (
     <div className={`replay-stage${full ? " full" : ""}`} ref={box} data-testid="replay-stage" data-sure={state === "ready" ? String(player.current?.judged.sure) : undefined}>
       <div className="replay-screen" onClick={toggle} onDoubleClick={toggleFull}>
-        {settings.background && picture && <img className="replay-back" src={picture} alt="" style={{ opacity: 1 - settings.dim }} onError={() => setPlain(true)} />}
+        {settings.background && picture && <img className="replay-back" src={picture} alt="" style={{ opacity: ended && settings.results && file?.mode === "osu" ? Math.max(0.6, 1 - settings.dim) : 1 - settings.dim }} onError={() => setPlain(true)} />}
         <canvas ref={canvas} />
         {state === "loading" && (
           <div className="replay-over">

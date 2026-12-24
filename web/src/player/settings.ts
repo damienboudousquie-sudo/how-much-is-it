@@ -64,7 +64,7 @@ export const DEFAULTS: ReplaySettings = {
 };
 
 const KEY = "osu-pp-lookup:replay-look";
-const LIMITS: Partial<Record<keyof ReplaySettings, [number, number]>> = { cursorSize: [0.4, 2], dim: [0, 1], music: [0, 1], effects: [0, 1] };
+const LIMITS: Partial<Record<keyof ReplaySettings, [number, number]>> = { cursorSize: [0.5, 2], dim: [0, 1], music: [0, 1], effects: [0, 1] };
 
 export function loadSettings(): ReplaySettings {
   const saved = readJson<Record<string, unknown>>(KEY, {});
@@ -74,6 +74,8 @@ export function loadSettings(): ReplaySettings {
     if (typeof value !== typeof normal) continue;
     const limits = LIMITS[key as keyof ReplaySettings];
     out[key] = limits ? Math.max(limits[0], Math.min(limits[1], value as number)) : value;
+    // Kept in steps of 5 % before.
+    if (key === "cursorSize") out[key] = Math.round((out[key] as number) * 10) / 10;
   }
   return out as unknown as ReplaySettings;
 }

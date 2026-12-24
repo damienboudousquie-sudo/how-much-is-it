@@ -33,6 +33,12 @@ export interface Skin {
   cursorRotate: boolean;
   cursorExpand: boolean;
   tintBall: boolean;
+  /** The slider ball is mirrored on the way back. */
+  ballFlip: boolean;
+  /** Colour laid on the slider ball when it does not take the combo colour. */
+  ballColour: string | null;
+  /** Colour laid on the background of old-style spinners. */
+  spinnerColour: string;
   /** Pictures per second of the animations; null: osu!'s own pace. */
   framerate: number | null;
   /** Below 2, some pictures of the results screen sit lower. */
@@ -54,12 +60,10 @@ const OWN: Record<string, string> = {
   "sliderb0@2x": "sliderb",
   "sliderfollowcircle@2x": "sliderfollowcircle",
   sliderscorepoint: "sliderscorepoint",
-  sliderstartcircleoverlay: "sliderstartcircleoverlay",
   "spinner-circle": "spinner-circle",
   "spinner-approachcircle": "spinner-approachcircle",
   "spinner-background": "spinner-background",
   "spinner-glow": "spinner-glow",
-  "score-x": "combo-x",
   ...Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`default-${i}`, `default-${i}`])),
   ...Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`berlin-${i}`, `combo-${i}`])),
 };
@@ -98,13 +102,23 @@ export function loadSkin(): Promise<Skin> {
         }
       }),
     ]);
-    // This skin shows nothing on a 300, like most.
-    sprites.hit300 = drawn(1, () => undefined);
-    // Its × is drawn far bigger than its digits.
-    for (const sprite of sprites["combo-x"] ?? []) {
-      sprite.w *= 0.68;
-      sprite.h *= 0.68;
-    }
+    // Its digits are outlines: the signs that go with them too.
+    sprites["combo-x"] = sign("x", 17, 24);
+    sprites["score-dot"] = sign(".", 9, 27);
+    sprites["score-comma"] = sign(",", 9, 27);
+    sprites["score-percent"] = sign("%", 27, 22);
+    // One font for the score, the combo and the results.
+    for (let i = 0; i < 10; i++) if (sprites[`combo-${i}`]) sprites[`score-${i}`] = sprites[`combo-${i}`]!;
+    sprites["score-x"] = sprites["combo-x"];
+    // Nothing on a 300 and no circle at the end of sliders, like most skins of this kind.
+    for (const name of ["hit300", "hit300g", "hit300k", "sliderendcircle"]) sprites[name] = nothing();
+    sprites.hit100 = small("100", "#8ff07a");
+    sprites.hit50 = small("50", "#ffd56b");
+    sprites.hit0 = cross();
+    sprites.hit100k = sprites.hit100;
+    // The results screen names every count, and halves the pictures.
+    for (const [name, text, style] of [["hit300", "300", "#7fd4ff"], ["hit300g", "300", "#ffd84d"], ["hit100", "100", "#8ff07a"], ["hit100k", "100", "#4fd8c0"], ["hit50", "50", "#ffd56b"]] as const) sprites[`still-${name}`] = small(text, style, 2.4);
+    sprites["still-hit0"] = cross(2.2);
     return complete({
       name: "vv_idke_trail",
       author: "[Garin] + Aristia + Various",
@@ -121,9 +135,12 @@ export function loadSkin(): Promise<Skin> {
       cursorRotate: false,
       cursorExpand: false,
       tintBall: true,
+      ballFlip: true,
+      ballColour: null,
+      spinnerColour: "rgb(100,100,100)",
       framerate: null,
       keyText: "#1a1417",
-      version: 2,
+      version: 2.4,
     });
   })();
   return loading;
@@ -137,6 +154,10 @@ const WANTED: [string, boolean][] = [
   ["hitcircleoverlay", true],
   ["sliderstartcircle", false],
   ["sliderstartcircleoverlay", true],
+  ["sliderendcircle", false],
+  ["sliderendcircleoverlay", true],
+  ["sliderb-nd", false],
+  ["sliderb-spec", false],
   ["approachcircle", false],
   ["reversearrow", false],
   ["sliderfollowcircle", true],
@@ -149,7 +170,9 @@ const WANTED: [string, boolean][] = [
   ["hit50", true],
   ["hit100", true],
   ["hit300", true],
+  ["hit300k", true],
   ["spinner-circle", false],
+  ["spinner-metre", false],
   ["spinner-background", false],
   ["spinner-approachcircle", false],
   ["spinner-glow", false],
@@ -185,6 +208,8 @@ const WANTED: [string, boolean][] = [
   ...["XH", "X", "SH", "S", "A", "B", "C", "D"].map((grade): [string, boolean] => [`ranking-${grade}`, false]),
 ];
 
+/** Judgements shown on the results screen. */
+const STILL = ["hit300", "hit100", "hit50", "hit0", "hit300g", "hit100k"];
 const MAX_FRAMES = 60;
 const MAX_SIDE = 4096;
 
@@ -267,8 +292,16 @@ export async function skinFromOsk(bytes: ArrayBuffer, name: string, author = "")
     single("score-dot", `${scoreFont}-dot`),
     single("score-comma", `${scoreFont}-comma`),
     single("score-percent", `${scoreFont}-percent`),
+    single("score-x", `${scoreFont}-x`),
     single("combo-x", `${comboFont}-x`),
+    // On the results screen osu! shows the still picture, even when the skin animates it.
+    ...STILL.map((name) => single(`still-${name}`, name)),
   ]);
+  for (const name of STILL) sprites[`still-${name}`] ??= sprites[name]?.slice(0, 1) ?? [];
+  // A font of its own that leaves a sign out: osu! writes nothing there.
+  for (const [key, file, plain] of [["score", scoreFont, "score"], ["combo", comboFont, "score"]] as const) {
+    if (file !== plain && sprites[`${key}-0`]) for (const sign of ["x", "dot", "comma", "percent"]) if (sign === "x" || key === "score") sprites[`${key}-${sign}`] ??= nothing();
+  }
 
   const own = await loadSkin();
   // A sound the skin leaves out is taken from the site's skin; an empty file means "no sound".
@@ -307,6 +340,9 @@ export async function skinFromOsk(bytes: ArrayBuffer, name: string, author = "")
     cursorRotate: ini["general.cursorrotate"] !== "0",
     cursorExpand: ini["general.cursorexpand"] !== "0",
     tintBall: ini["general.allowsliderballtint"] === "1",
+    ballFlip: ini["general.sliderballflip"] !== "0",
+    ballColour: colour(ini["colours.sliderball"]),
+    spinnerColour: colour(ini["colours.spinnerbackground"]) ?? "rgb(100,100,100)",
     framerate: number("general.animationframerate", -1) > 0 ? number("general.animationframerate", -1) : null,
     // No skin.ini: the newest rules. A skin.ini that says nothing: the oldest.
     version: !iniFile || ini["general.version"] === "latest" ? 2.7 : number("general.version", 1),
@@ -356,6 +392,77 @@ const letter = (text: string, size: number, wide: number, style = "#fff", weight
     wide,
   );
 
+/** A picture that shows nothing. */
+const nothing = (): Sprite[] => [{ image: drawn(1, () => undefined)[0]!.image, w: 0, h: 0 }];
+
+/** Small figures with a soft shadow, for the judgements of the site's skin. */
+const small = (text: string, style: string, k = 1) =>
+  drawn(
+    40 * k,
+    (g) => {
+      g.scale(k, k);
+      g.font = "700 25px Inter, system-ui, sans-serif";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.shadowColor = "rgba(0,0,0,.75)";
+      g.shadowBlur = 8;
+      g.fillStyle = style;
+      g.fillText(text, 36, 21);
+    },
+    72 * k,
+  );
+
+/** A sign drawn as an outline, on the line of 35-pixel digits. */
+const sign = (text: string, wide: number, size: number) =>
+  drawn(
+    35,
+    (g) => {
+      g.font = `700 ${size}px Inter, system-ui, sans-serif`;
+      g.textAlign = "center";
+      g.textBaseline = "alphabetic";
+      g.lineJoin = "round";
+      g.lineWidth = 3.4;
+      g.strokeStyle = "#fff";
+      g.strokeText(text, wide / 2, 31.5);
+      g.fillStyle = "#1c1c1c";
+      g.fillText(text, wide / 2, 31.5);
+    },
+    wide,
+  );
+
+const cross = (k = 1) =>
+  drawn(56 * k, (g) => {
+    const m = 28;
+    g.scale(k, k);
+    g.shadowColor = "rgba(0,0,0,.75)";
+    g.shadowBlur = 8;
+    g.strokeStyle = "#ff5262";
+    g.lineWidth = 5;
+    g.lineCap = "round";
+    g.beginPath();
+    g.moveTo(m - 11, m - 11);
+    g.lineTo(m + 11, m + 11);
+    g.moveTo(m + 11, m - 11);
+    g.lineTo(m - 11, m + 11);
+    g.stroke();
+  });
+
+/** Dots that light up one after the other between two notes. */
+const steps = (): Sprite[] =>
+  Array.from({ length: 10 }, (_, i) =>
+    drawn(
+      16,
+      (g) => {
+        g.globalAlpha = Math.min(1, i / 4) * (i > 7 ? 0.6 : 1);
+        g.fillStyle = "rgba(255,255,255,.8)";
+        g.beginPath();
+        g.roundRect(4, 6.8, 20, 2.4, 1.2);
+        g.fill();
+      },
+      28,
+    ),
+  ).flat();
+
 /** Plain shapes for the pictures a skin does not have (osu! would take them from its default skin). */
 function complete(skin: Skin): Skin {
   const { sprites } = skin;
@@ -363,6 +470,7 @@ function complete(skin: Skin): Skin {
     if (!sprites[name]?.length) sprites[name] = make();
   };
   if (!sprites.hitcircle) sprites.hitcircleoverlay ??= drawn(128, (g, m) => ring(g, m, 56, 5, "#fff"));
+  need("followpoint", steps);
   need("hitcircle", () => drawn(128, (g, m) => disc(g, m, 57, "#e9e9e9")));
   need("hitcircleoverlay", () => drawn(128, () => undefined));
   need("approachcircle", () => drawn(128, (g, m) => ring(g, m, 60, 4, "#fff")));
@@ -417,6 +525,8 @@ function complete(skin: Skin): Skin {
   need("score-comma", () => letter(",", 46, 14));
   need("score-percent", () => letter("%", 46, 42));
   need("combo-x", () => letter("x", 46, 28));
+  need("score-x", () => sprites["combo-x"]!);
+  for (const name of STILL) if (!sprites[`still-${name}`]?.length) sprites[`still-${name}`] = sprites[name]?.slice(-1) ?? nothing();
   return skin;
 }
 
@@ -439,11 +549,17 @@ export function tinted(skin: Skin, name: string, tint: string, frame = 0): Sprit
   const g = canvas.getContext("2d");
   if (!g) return source;
   g.drawImage(source.image, 0, 0);
-  g.globalCompositeOperation = "multiply";
-  g.fillStyle = tint;
-  g.fillRect(0, 0, width, height);
-  g.globalCompositeOperation = "destination-in";
-  g.drawImage(source.image, 0, 0);
+  // Pixel by pixel: the canvas's own "multiply" paints the plain colour wherever the picture is
+  // see-through, which makes the dark, half-transparent circles of many skins bright.
+  const [r, green, b] = (tint.match(/\d+/g) ?? ["255", "255", "255"]).map((part) => Number(part) / 255) as [number, number, number];
+  const pixels = g.getImageData(0, 0, width, height);
+  const { data } = pixels;
+  for (let i = 0; i < data.length; i += 4) {
+    data[i] = data[i]! * r;
+    data[i + 1] = data[i + 1]! * green;
+    data[i + 2] = data[i + 2]! * b;
+  }
+  g.putImageData(pixels, 0, 0);
   const made = { image: canvas, w: source.w, h: source.h };
   known.set(key, made);
   return made;

@@ -2807,30 +2807,6 @@ button:disabled {
   line-height: 1.5;
 }
 
-/* A title in its own column, and what changed beside it. */
-.changelog-entry li.has-title {
-  display: grid;
-  grid-template-columns: 170px minmax(0, 1fr);
-  gap: 2px 18px;
-  margin-left: -20px;
-  padding: 9px 0;
-}
-
-.changelog-entry li.has-title + li.has-title {
-  margin-top: -8px;
-  border-top: 1px solid var(--line);
-}
-
-.changelog-entry li.has-title span {
-  color: var(--light);
-}
-
-@media (max-width: 560px) {
-  .changelog-entry li.has-title {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 .top-feedback {
   display: inline-flex;
   align-items: center;

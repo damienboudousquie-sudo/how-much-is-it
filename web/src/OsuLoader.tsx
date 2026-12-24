@@ -6,8 +6,8 @@ import { useId } from "react";
  * and are left alone by "reduce motion", so the loop stays smooth and even for everyone.
  */
 
-/** Seconds for one turn: a circle every 0.8 s, its approach just under a second, the pace of a normal map. */
-const LOOP = 3.2;
+/** Seconds for one turn: a circle every 0.7 s, the pace of a normal map. */
+const LOOP = 2.8;
 /** Share of its own turn at which a circle is hit. */
 const HIT = 0.4;
 /** The loop, with no corner anywhere, and where the circles sit on it (share of the way). */

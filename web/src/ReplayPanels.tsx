@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { Mode, SkinEntry } from "@osu-pp/shared";
 import { fetchSkins } from "./api";
 import { useI18n, type Copy } from "./i18n";
@@ -86,7 +86,7 @@ type Slide = { [K in keyof ReplaySettings]: ReplaySettings[K] extends number ? K
 const STANDARD = new Set<keyof ReplaySettings>(["score", "pp", "errorBar", "ur", "aimError", "hits300", "numbers", "followPoints", "snakeIn", "snakeOut", "cursorSize", "cursorCs", "trail"]);
 
 export function SettingsPanel(props: { settings: ReplaySettings; mode: Mode; onChange: (patch: Partial<ReplaySettings>) => void }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { settings } = props;
   const shown = (key: keyof ReplaySettings) => props.mode === "osu" || !STANDARD.has(key);
   const switches = (keys: [Switch, keyof Copy][]) => (
@@ -98,12 +98,15 @@ export function SettingsPanel(props: { settings: ReplaySettings; mode: Mode; onC
       ))}
     </div>
   );
-  const slide = (key: Slide, label: string, min: number, max: number) =>
+  const percent = (value: number) => `${Math.round(value * 100)} %`;
+  /** As in the game's own options: x1, x1.5… */
+  const times = (value: number) => `x${value.toLocaleString(lang, { maximumFractionDigits: 1 })}`;
+  const slide = (key: Slide, label: string, min: number, max: number, step = 0.05, text = percent) =>
     shown(key) && (
-      <label key={key} className="setting-slide">
+      <label key={key} className="setting-slide" style={{ "--at": (settings[key] - min) / (max - min) } as CSSProperties}>
         <span>{label}</span>
-        <input type="range" min={min} max={max} step={0.05} value={settings[key]} onChange={(event) => props.onChange({ [key]: Number(event.target.value) })} />
-        <output>{Math.round(settings[key] * 100)} %</output>
+        <output>{text(settings[key])}</output>
+        <input type="range" min={min} max={max} step={step} value={settings[key]} aria-valuetext={text(settings[key])} onChange={(event) => props.onChange({ [key]: Number(event.target.value) })} />
       </label>
     );
   return (
@@ -118,7 +121,7 @@ export function SettingsPanel(props: { settings: ReplaySettings; mode: Mode; onC
       )}
       <h3>{t.setSkin}</h3>
       {switches([["skinSounds", "setSkinSounds"], ["mapColours", "setMapColours"], ["trail", "setTrail"], ["cursorCs", "setCursorCs"]])}
-      {slide("cursorSize", t.setCursorSize, 0.4, 2)}
+      {slide("cursorSize", t.setCursorSize, 0.5, 2, 0.1, times)}
       <h3>{t.setPicture}</h3>
       {switches([["background", "setBackground"]])}
       {slide("dim", t.setDim, 0, 1)}

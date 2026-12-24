@@ -1,8 +1,8 @@
 import type { Frame } from "../osr";
-import { AutoPlayer, type PlayerMods, type PlayerStatus } from "./engine";
+import { AutoPlayer, easeOut, HIT_FADE, type Played, type PlayerMods, type PlayerStatus } from "./engine";
 import { drawCombo, drawHealth, drawKeys, drawMods, drawProgress, drawResults, put, write, type Hud, type Key } from "./gameHud";
 import { lifeOf } from "./health";
-import { ballAt, cursorIn, indexAt, judge, keysOf, type Judged, type Moment, type NoteResult } from "./judge";
+import { cursorIn, indexAt, judge, keysOf, type Judged, type Moment, type NoteResult } from "./judge";
 import { judgeOther } from "./judgeModes";
 import { drawCatch, drawMania, drawTaiko } from "./modes";
 import type { HitObject, OsuMap, Point } from "./osuFile";
@@ -24,8 +24,8 @@ export interface ReplaySource {
   totals: { n300: number; n100: number; n50: number; geki: number; katu: number; misses: number; combo: number; score: number };
 }
 
-const FADE = 240;
-const BURST = 700;
+/** A judgement shows for half a second, then fades. */
+const BURST = 1100;
 const COLOURS = { 300: "#66ccff", 100: "#7be36b", 50: "#ffcc4d", 0: "#ff4d5e" } as const;
 /** osu!'s own colours on the error bar. */
 const BAR = { 300: "rgb(50,188,231)", 100: "rgb(87,227,19)", 50: "rgb(218,174,70)" } as const;
@@ -35,6 +35,8 @@ export class ReplayPlayer extends AutoPlayer {
   judged: Judged;
   private readonly frames: Frame[];
   private readonly noteOf = new Map<HitObject, NoteResult>();
+  /** What each note shows when it is judged: combos played well end on pictures of their own. */
+  private readonly burstOf = new Map<HitObject, string>();
   private errors: { time: number; error: number; mark: number; aim: Point }[] = [];
   private live: { step: number; pp: number[]; final: number } | null = null;
   private ended = false;
@@ -57,11 +59,29 @@ export class ReplayPlayer extends AutoPlayer {
     super.setMods(mods);
     this.judged = this.judgeAll();
     map.objects.forEach((o, i) => this.noteOf.set(o, this.judged.notes[i]!));
+    if (map.mode === 0) this.nameBursts();
     for (const note of this.judged.notes) if (note.error != null && note.hitAt != null && note.aim) this.errors.push({ time: note.hitAt, error: note.error, mark: note.mark, aim: note.aim });
     this.errors.sort((a, b) => a.time - b.time);
     this.life = source.life.length > 1 ? source.life : map.mode === 0 ? lifeOf(map, this.judged, Math.min(10, map.hp * (mods.hr ? 1.4 : mods.ez ? 0.5 : 1))) : [];
     this.sounds = this.playedSounds();
     this.setSettings(settings);
+  }
+
+  /** The last note of a combo with nothing but 300s, or nothing under a 100, says so. */
+  private nameBursts(): void {
+    const { objects } = this.map;
+    let first = 0;
+    objects.forEach((o, i) => {
+      const mark = this.noteOf.get(o)!.mark;
+      let name = `hit${mark}`;
+      if (i + 1 === objects.length || objects[i + 1]!.newCombo) {
+        const marks = objects.slice(first, i + 1).map((item) => this.noteOf.get(item)!.mark);
+        if (marks.every((item) => item === 300)) name = "hit300g";
+        else if (marks.every((item) => item >= 100)) name = mark === 300 ? "hit300k" : "hit100k";
+        first = i + 1;
+      }
+      this.burstOf.set(o, name);
+    });
   }
 
   private judgeAll(): Judged {
@@ -210,165 +230,187 @@ export class ReplayPlayer extends AutoPlayer {
     const visible: HitObject[] = [];
     for (const o of objects) {
       if (o.time - this.preempt > t) break;
-      if (Math.max(o.endTime, this.noteOf.get(o)!.at) + BURST < t) continue;
+      if (Math.max(o.endTime + HIT_FADE + 60, this.noteOf.get(o)!.at + BURST) < t) continue;
       visible.push(o);
     }
     if (this.settings.followPoints) this.drawFollowPoints(t);
-    // Judgements lie under the notes, except misses.
-    for (const o of visible) this.drawBurst(o, t);
     for (let i = visible.length - 1; i >= 0; i--) this.drawNote(visible[i]!, t);
+    for (const o of visible) this.drawBurst(o, t);
+    for (let i = visible.length - 1; i >= 0; i--) this.drawApproach(visible[i]!, t, this.playedOf(visible[i]!));
     this.drawHud(t);
     this.drawPlayedCursor(t);
   }
 
-  private drawNote(o: HitObject, t: number): void {
+  /** What the replay says of a note, for the drawing it shares with the auto player. */
+  private playedOf(o: HitObject): Played {
     const note = this.noteOf.get(o)!;
-    const p = this.startPos(o);
-    if (o.kind === "spinner") {
-      if (t > o.endTime) return;
-      const share = Math.max(0, Math.min(1, (t - o.time) / (o.endTime - o.time || 1)));
-      this.drawSpinner(o, t, note.turns * 2 * Math.PI * share, share);
-      this.drawSpinnerText(o, note, t, share);
-      return;
-    }
-    const hit = o.kind === "circle" ? note.mark > 0 : note.head;
-    // Gone once clicked; a missed note stays until its time is up.
-    const gone = note.hitAt ?? Math.min(note.at, o.time + 200);
-    const alpha = this.fadeOf(o, t, gone);
-    if (o.kind === "slider") {
-      const over = t > o.endTime ? 1 - (t - o.endTime) / FADE : 1;
-      const body = this.mods.hd && t > o.time - this.preempt * 0.6 ? 1 - (t - (o.time - this.preempt * 0.6)) / (o.endTime - (o.time - this.preempt * 0.6) || 1) : Math.min(this.fadeIn_(o, t), over);
-      const grown = this.settings.snakeIn ? Math.max(0, Math.min(1, (t - (o.time - this.preempt)) / (this.preempt / 3))) : 1;
-      let from = 0;
-      let to = grown;
-      if (this.settings.snakeOut && t > o.endTime - o.slideTime) {
-        const k = Math.max(0, Math.min(1, (t - (o.endTime - o.slideTime)) / (o.slideTime || 1)));
-        if (o.slides % 2) from = Math.min(k, 0.999);
-        else to = Math.max(1 - k, 0.001);
-      }
-      this.drawSliderBody(o, Math.max(0, body), from, to);
-      this.drawTicks(o, t, t > o.endTime ? 0 : Math.max(0, body));
-    }
-    if (t < gone) this.drawHitCircle(o, p, alpha, o.kind === "slider", 1, this.settings.numbers);
-    else if (t < gone + FADE && !this.mods.hd) {
-      const k = (t - gone) / FADE;
-      if (hit) this.drawHitCircle(o, p, 1 - k, o.kind === "slider", 1 + 0.4 * k, false);
-      else if (k < 0.4) this.drawHitCircle(o, p, 1 - k / 0.4, o.kind === "slider", 1, this.settings.numbers);
-    }
-    if (o.kind === "slider") {
-      this.drawReverseArrows(o, t, this.fadeIn_(o, t));
-      if (t >= o.time && t <= o.endTime) {
-        const ball = ballAt(o, t);
-        const at = { x: ball.x - this.offset(o), y: ball.y - this.offsetY(o) };
-        this.drawBall(o, t, at);
-        const follow = note.follow.find(([from, to]) => t >= from && t <= to);
-        if (follow) {
-          const grow = Math.min(1, (t - follow[0]) / 100);
-          this.sprite(this.image("sliderfollowcircle", t - follow[0]), at.x, at.y, (this.radius / 64) * (0.5 + 0.5 * grow), grow);
-        }
-      }
-    }
-    if (t < o.time && t < gone && !this.mods.hd) {
-      const k = (o.time - t) / this.preempt;
-      this.sprite(tinted(this.skin, "approachcircle", this.colour(o)), p.x, p.y, (this.radius / 64) * (1 + 3 * k), Math.min(0.9, alpha * 1.2));
-    }
+    const { snakeIn, snakeOut, numbers } = this.settings;
+    return {
+      at: note.hitAt,
+      // Not clicked: it stays until its time is up.
+      gone: Math.min(note.at, o.time + 200),
+      hit: o.kind === "circle" ? note.mark > 0 : note.head,
+      follow: note.follow,
+      got: (kind, time) => note.parts.some((part) => part.kind === kind && part.hit && (kind === "end" || Math.abs(part.time - time) < 2)),
+      snakeIn,
+      snakeOut,
+      numbers,
+    };
+  }
+
+  private drawNote(o: HitObject, t: number): void {
+    if (o.kind !== "spinner") return this.drawObject(o, t, this.playedOf(o));
+    if (t > o.endTime) return;
+    const note = this.noteOf.get(o)!;
+    const share = Math.max(0, Math.min(1, (t - o.time) / (o.endTime - o.time || 1)));
+    this.drawSpinner(o, t, note.turns * 2 * Math.PI * share, share);
+    this.drawSpinnerText(o, note, t);
+  }
+
+  /** The size the skin's author drew it for: it fills the height of the screen. */
+  protected override spinnerSize(): number {
+    return 0.625;
   }
 
   /** "Spin!", "Clear!" and the turns per minute. */
-  private drawSpinnerText(o: HitObject, note: NoteResult, t: number, share: number): void {
+  private drawSpinnerText(o: HitObject, note: NoteResult, t: number): void {
     const hud = this.hud();
     const middle = hud.width / 2;
-    if (t < o.time + 500) put(hud, hud.image("spinner-spin"), middle, 590, 1, 0.5, 0.5, Math.min(1, (t - o.time + 300) / 200) * (t > o.time + 250 ? 1 - (t - o.time - 250) / 250 : 1));
-    if (note.mark > 0 && share > 0.55) put(hud, hud.image("spinner-clear"), middle, 235, 1, 0.5, 0.5, Math.min(1, (share - 0.55) / 0.08));
+    const length = o.endTime - o.time;
+    // "Spin!" goes once the first turn is made.
+    const turned = o.time + (note.turns >= 1 ? length / note.turns : length);
+    const shown = Math.min((t - o.time) / (this.fadeIn / 2) + 1, 1 - (t - Math.min(turned, o.endTime - 400)) / 300);
+    put(hud, hud.image("spinner-spin"), middle, 582, 1, 0.5, 0.5, Math.max(0, shown));
+    const cleared = Math.min(o.time + length * 0.55, o.endTime - 400);
+    if (note.mark > 0 && t > cleared) {
+      const age = t - cleared;
+      const size = age < 240 ? 2 - 1.2 * easeOut(age / 240) : Math.min(1, 0.8 + 0.2 * ((age - 240) / 160));
+      put(hud, hud.image("spinner-clear"), middle, 230, size, 0.5, 0.5, Math.min(easeOut(Math.min(1, age / 400)), (o.endTime - t) / 50));
+    }
     const plate = hud.image("spinner-rpm");
-    if (!plate || t < o.time) return;
-    put(hud, plate, middle, 768, 1, 0.5, 1);
-    const minutes = (o.endTime - o.time) / this.mods.rate / 60_000 || 1;
-    hud.digits(String(Math.round(note.turns / minutes)), "score", middle + 128, 768 - 48, 0.85, true);
-  }
-
-  private fadeIn_(o: HitObject, t: number): number {
-    return Math.max(0, Math.min(1, (t - (o.time - this.preempt)) / this.fadeIn));
-  }
-
-  private fadeOf(o: HitObject, t: number, gone: number): number {
-    if (!this.mods.hd) return this.fadeIn_(o, t);
-    const appear = o.time - this.preempt;
-    const fadeIn = this.preempt * 0.4;
-    const out = 1 - Math.max(0, (t - appear - fadeIn) / (this.preempt * 0.3));
-    return t > gone ? 0 : Math.max(0, Math.min(1, (t - appear) / fadeIn, out));
+    if (!plate) return;
+    const rise = 80 * (1 - easeOut(Math.max(0, Math.min(1, (t - o.time + this.fadeIn) / this.fadeIn))));
+    put(hud, plate, middle - 139, 712 + rise);
+    const minutes = length / this.mods.rate / 60_000 || 1;
+    if (t >= o.time) hud.digits(String(Math.round(note.turns / minutes)), "score", middle + 128, 717 + rise, 0.9, { align: "right" });
   }
 
   private drawBurst(o: HitObject, t: number): void {
     const note = this.noteOf.get(o)!;
     const age = t - note.at;
     if (age < 0 || age > BURST || (note.mark === 300 && !this.settings.hits300)) return;
-    const name = `hit${note.mark}`;
+    const base = `hit${note.mark}`;
+    const named = this.burstOf.get(o) ?? base;
+    const name = this.skin.sprites[named] ? named : base;
     const sprite = this.image(name, age, true);
     if (!sprite) return;
-    const animated = (this.skin.sprites[name]?.length ?? 0) > 1;
     const p = o.kind === "slider" ? this.endPos(o) : this.startPos(o);
-    const alpha = Math.min(1, age / 100) * (age > 450 ? 1 - (age - 450) / (BURST - 450) : 1);
-    const pop = animated ? 1 : age < 120 ? 0.6 + 0.5 * (age / 120) : age < 180 ? 1.1 - 0.1 * ((age - 120) / 60) : 1;
-    const fall = note.mark === 0 && !animated ? (age / BURST) ** 2 * 26 * (this.mods.hr ? -1 : 1) : 0;
-    this.sprite(sprite, p.x, p.y + fall, (this.radius / 64) * pop, alpha, note.mark === 0 && !animated ? (((o.time % 7) - 3) / 3) * 0.14 : 0);
+    const k = this.radius / 64;
+    const alpha = Math.min(1, age / 120) * (age > 500 ? 1 - (age - 500) / 600 : 1);
+    // An animated judgement moves by itself.
+    if ((this.skin.sprites[name]?.length ?? 0) > 1) return this.sprite(sprite, p.x, p.y, k, alpha);
+    if (note.mark === 0) {
+      // A miss lands, tilts a little, then falls.
+      const lands = Math.min(1, age / 100);
+      const tilt = ((((o.time * 7.31) % 17.2) - 8.6) * Math.PI) / 180;
+      const later = Math.max(0, (age - 120) / (BURST - 120));
+      const fall = this.skin.version > 1 ? (-5 + 80 * (age / BURST) ** 2) * k * (this.mods.hr ? -1 : 1) : 0;
+      return this.sprite(sprite, p.x, p.y + fall, k * (1.6 - 0.6 * lands * lands), alpha, tilt * (Math.min(1, age / 120) + later * later));
+    }
+    const pop = age < 96 ? 0.6 + 0.5 * (age / 96) : age < 120 ? 1.1 : age < 144 ? 1.1 - 0.2 * ((age - 120) / 24) : age < 168 ? 0.95 + 0.05 * ((age - 144) / 24) : 1;
+    this.sprite(sprite, p.x, p.y, k * pop, alpha);
   }
 
   private drawFollowPoints(t: number): void {
-    if (!this.skin.sprites.followpoint) return;
     const objects = this.map.objects;
     const lead = 800 * Math.min(1, this.preempt / 450);
+    const fade = 400;
     for (let i = 0; i < objects.length - 1; i++) {
       const a = objects[i]!;
       const b = objects[i + 1]!;
       if (a.endTime - lead > t) break;
-      if (b.time + 200 < t || b.newCombo || a.kind === "spinner" || b.kind === "spinner") continue;
+      if (b.time + fade < t || b.newCombo || a.kind === "spinner" || b.kind === "spinner") continue;
       const from = this.endPos(a);
       const to = this.startPos(b);
-      const length = Math.hypot(to.x - from.x, to.y - from.y);
+      const length = Math.floor(Math.hypot(to.x - from.x, to.y - from.y));
       const angle = Math.atan2((to.y - from.y) * (this.mods.hr ? -1 : 1), to.x - from.x);
       for (let d = 48; d < length - 32; d += 32) {
         const f = d / length;
         const out = a.endTime + f * (b.time - a.endTime);
         const start = out - lead;
-        if (t < start || t > out + 200) continue;
-        const alpha = Math.min(1, (t - start) / 200) * (t > out ? 1 - (t - out) / 200 : 1);
-        this.sprite(this.image("followpoint", t - start, true), from.x + (to.x - from.x) * f, from.y + (to.y - from.y) * f, 0.625, alpha, angle);
+        if (t < start || t > out + fade) continue;
+        const alpha = Math.min(1, (t - start) / fade) * (t > out ? 1 - (t - out) / fade : 1);
+        this.sprite(this.image("followpoint", t - start), from.x + (to.x - from.x) * f, from.y + (to.y - from.y) * f, this.radius / 64, alpha, angle);
       }
     }
   }
 
+  /** How long ago the first key went down, or the last one came up, in real time. */
+  private pressAt(t: number): { down: boolean; since: number } {
+    const { frames } = this;
+    let i = indexAt(frames, t);
+    const down = ((frames[i]?.keys ?? 0) & 15) !== 0;
+    // A press shows for 100 ms: no need to look further back.
+    const until = t - 150 * this.mods.rate;
+    while (i > 0 && frames[i]!.time > until && ((frames[i - 1]!.keys & 15) !== 0) === down) i--;
+    return { down, since: (t - (frames[i]?.time ?? t)) / this.mods.rate };
+  }
+
   private drawPlayedCursor(t: number): void {
+    const { rate } = this.mods;
+    // The game's own scale: 1 is a skin's cursor at its natural size on a screen 768 units high.
     const k = 0.625 * this.settings.cursorSize * (this.settings.cursorCs ? this.radius / 36.48 : 1);
-    const long = this.skin.sprites.cursormiddle != null;
+    const centre = this.skin.cursorCentre;
+    const flip = this.mods.hr ? -1 : 1;
+    const off = (sprite: Sprite | undefined) => (centre || !sprite ? 0 : (sprite.w * k) / 2);
     const trail = this.image("cursortrail");
     if (trail && this.settings.trail && trail.w > 1) {
-      // Skins with a cursormiddle have a long smooth trail, the others drop a picture 60 times a second.
-      const span = (long ? 260 : 150) * this.mods.rate;
-      const step = (long ? 6 : 1000 / 60) * this.mods.rate;
-      const base = Math.floor(t / step) * step;
-      let last: Point | null = null;
-      for (let at = base - Math.floor(span / step) * step; at <= t; at += step) {
-        const p = this.cursorAt(at);
-        const life = Math.max(0, 1 - (t - at) / span);
-        if (long && last) {
-          const gap = Math.hypot(p.x - last.x, p.y - last.y);
-          const n = Math.min(40, Math.max(1, Math.ceil(gap / Math.max(1.5, (trail.w * k) / 6))));
-          for (let j = 1; j <= n; j++) this.sprite(trail, last.x + ((p.x - last.x) * j) / n, last.y + ((p.y - last.y) * j) / n, k, life);
-        } else if (!long) this.sprite(trail, p.x, p.y, k, life * 0.9);
-        last = p;
+      if (this.skin.sprites.cursormiddle) this.drawLongTrail(trail, t, k);
+      else {
+        // Without a cursormiddle, a picture is dropped 60 times a second and fades at once.
+        const step = (1000 / 60) * rate;
+        for (let at = Math.floor(t / step) * step, n = 0; n < 9; n++, at -= step) {
+          const life = 1 - (t - at) / rate / 150;
+          if (life <= 0) break;
+          const p = this.cursorAt(at);
+          this.sprite(trail, p.x + off(trail), p.y + off(trail) * flip, k, life);
+        }
       }
     }
-    const frame = this.frameAt(t);
-    const down = frame != null && (frame.keys & 15) !== 0;
     const p = this.cursorAt(t);
     const cursor = this.image("cursor");
-    const turn = this.skin.cursorRotate ? ((t / this.mods.rate / 10_000) % 1) * Math.PI * 2 : 0;
-    const grow = this.skin.cursorExpand && down ? 1.15 : 1;
-    const off = (sprite: Sprite | undefined) => (this.skin.cursorCentre || !sprite ? 0 : (sprite.w * k) / 2);
-    this.sprite(cursor, p.x + off(cursor), p.y + off(cursor) * (this.mods.hr ? -1 : 1), k * grow, 1, turn);
+    const turn = this.skin.cursorRotate ? ((t / rate / 10_000) % 1) * Math.PI * 2 : 0;
+    let grow = 1;
+    if (this.skin.cursorExpand) {
+      const { down, since } = this.pressAt(t);
+      const eased = easeOut(Math.min(1, since / 100));
+      grow = down ? 1 + 0.3 * eased : 1.3 - 0.3 * eased;
+    }
+    this.sprite(cursor, p.x + off(cursor), p.y + off(cursor) * flip, k * grow, 1, turn);
     const middle = this.image("cursormiddle");
-    this.sprite(middle, p.x + off(middle), p.y + off(middle) * (this.mods.hr ? -1 : 1), k, 1);
+    this.sprite(middle, p.x + off(middle), p.y + off(middle) * flip, k, 1);
+  }
+
+  /** The smooth trail of skins with a cursormiddle: half a second of light, evenly spaced along the way. */
+  private drawLongTrail(trail: Sprite, t: number, k: number): void {
+    const { rate } = this.mods;
+    const gap = Math.max(0.6, (trail.w * k) / 2.5 / Math.max(1, this.settings.cursorSize));
+    const step = 4 * rate;
+    let last = this.cursorAt(t);
+    let room = gap;
+    let count = 0;
+    for (let at = t - step; at > t - 500 * rate && count < 1200; at -= step) {
+      const p = this.cursorAt(at);
+      const length = Math.hypot(p.x - last.x, p.y - last.y);
+      let d = room;
+      for (; d <= length; d += gap, count++) {
+        const f = d / length;
+        const life = 1 - (t - (at + step * (1 - f))) / rate / 500;
+        if (life > 0) this.sprite(trail, last.x + (p.x - last.x) * f, last.y + (p.y - last.y) * f, k, life, 0, true);
+      }
+      room = d - length;
+      last = p;
+    }
   }
 
   // ---------- the interface of the game ----------
@@ -381,7 +423,13 @@ export class ReplayPlayer extends AutoPlayer {
       s,
       width: this.canvas.width / s,
       image: (name, age, once) => this.image(name, age, once),
-      digits: (text, font, x, y, scale, right, alpha) => this.drawDigits(text, font, x * s, y * s, (this.image(`${font}-0`)?.h ?? 46) * scale * s, right, alpha) / s,
+      digits: (text, font, x, y, scale, how = {}) => {
+        const height = (this.image(`${font}-0`)?.h ?? 46) * scale * s;
+        const draw = (at: number, right = false, alpha = how.alpha) => this.drawDigits(text, font, at, y * s, height, right, alpha, how.even, how.overlap);
+        // The middle: measured first, out of sight.
+        if (how.align === "middle") return draw(x * s - draw(-1e5, false, 0) / 2) / s;
+        return draw(x * s, how.align === "right") / s;
+      },
     };
   }
 
@@ -408,11 +456,11 @@ export class ReplayPlayer extends AutoPlayer {
     const digit = hud.image("score-0")?.h ?? 46;
     let y = 10;
     if (set.score && map.mode === 0) {
-      hud.digits(String(Math.round(now.score)).padStart(this.source.lazer ? 6 : 8, "0"), "score", width - 10, y, 0.96, true);
+      hud.digits(String(Math.round(now.score)).padStart(this.source.lazer ? 6 : 8, "0"), "score", width - 10, y, 0.96, { align: "right", even: true });
       y += digit * 0.96 + 8;
     }
     if (set.accuracy && sure) {
-      const wide = hud.digits(`${now.accuracy.toFixed(2)}%`, "score", width - 10, y, 0.576, true);
+      const wide = hud.digits(`${now.accuracy.toFixed(2)}%`, "score", width - 10, y, 0.576, { align: "right", even: true });
       const intro = t < first;
       drawProgress(hud, width - 10 - wide - 28, y + (digit * 0.576) / 2, intro ? Math.max(0, Math.min(1, (t - map.start) / (first - map.start || 1))) : Math.min(1, (t - first) / (last - first || 1)), intro);
       y += digit * 0.576 + 12;

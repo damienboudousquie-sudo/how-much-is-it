@@ -202,7 +202,7 @@ export function ForYou(props: { onOpen(hit: DiscoverHit): void }) {
             <button type="button" className={`mod-filter mod-NM${combo === "&with=NM" ? " on" : ""}`} aria-pressed={combo === "&with=NM"} onClick={() => choose(emptyFilters())}>
               <strong>NM</strong>
             </button>
-            <ModFilters choices={choices} onChange={choose} />
+            <ModFilters choices={choices} used={data?.mods.flatMap((item) => item.mods)} onChange={choose} />
           </div>
         )}
         {data && data.results.length > 0 && (

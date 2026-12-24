@@ -15,7 +15,17 @@ export interface Hud {
   width: number;
   image: (name: string, age?: number, once?: boolean) => Sprite | undefined;
   /** Digits in a font of the skin, natural size × `scale`. Positions in units; returns the width in units. */
-  digits: (text: string, font: "combo" | "score", x: number, y: number, scale: number, right?: boolean, alpha?: number) => number;
+  digits: (text: string, font: "combo" | "score", x: number, y: number, scale: number, how?: DigitStyle) => number;
+}
+
+export interface DigitStyle {
+  /** `x` is the right edge, or the middle, rather than the left edge. */
+  align?: "right" | "middle";
+  alpha?: number;
+  /** Every digit takes the room of a 5. */
+  even?: boolean;
+  /** Pixels between digits, in place of the skin's. */
+  overlap?: number;
 }
 
 const HEIGHT = 768;
@@ -100,39 +110,50 @@ export function drawProgress(hud: Hud, x: number, y: number, share: number, intr
 
 const REDUCES = new Set(["EZ", "NF", "HT", "DC"]);
 
-/** Mods from right to left, `x` being the right edge. Returns how low they go. */
-export function drawMods(hud: Hud, mods: readonly string[], x: number, y: number, k = 1): number {
+/** Not in the skin: a hexagon like the game's, in the colour of the kind of mod. `x`, `y`: its middle. */
+function hexagon(hud: Hud, mod: string, x: number, y: number): void {
   const { ctx, s } = hud;
+  const [w, h] = [58, 44];
+  ctx.save();
+  ctx.translate(x * s, y * s);
+  ctx.beginPath();
+  for (const [i, [px, py]] of ([[-0.5, 0], [-0.32, -0.5], [0.32, -0.5], [0.5, 0], [0.32, 0.5], [-0.32, 0.5]] as const).entries()) ctx[i ? "lineTo" : "moveTo"](px * w * s, py * h * s);
+  ctx.closePath();
+  ctx.fillStyle = REDUCES.has(mod) ? "#88b300" : /^(HR|SD|PF|DT|NC|HD|FL)$/.test(mod) ? "#e0455a" : "#6f63c9";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = 3 * s;
+  ctx.strokeStyle = "rgba(255,255,255,.9)";
+  ctx.stroke();
+  ctx.fill();
+  ctx.restore();
+  write(hud, mod, x, y + 8, 22, "#fff", "center", 800, false);
+}
+
+const shownMods = (mods: readonly string[]) => mods.filter((mod) => mod !== "CL");
+
+/** Mods from right to left, `x` being the right edge and `y` the top. */
+export function drawMods(hud: Hud, mods: readonly string[], x: number, y: number): void {
   let right = x;
-  let low = y;
-  for (const mod of [...mods].filter((item) => item !== "CL").reverse()) {
+  for (const mod of shownMods(mods).reverse()) {
     const icon = hud.image(modIcon(mod));
-    if (icon && icon.w > 4) {
-      put(hud, icon, right, y, k, 1, 0);
-      right -= icon.w * k * 0.92;
-      low = Math.max(low, y + icon.h * k);
-      continue;
-    }
-    // Not in the skin: a hexagon like the game's, in the colour of the kind of mod.
-    const w = 58 * k;
-    const h = 44 * k;
-    ctx.save();
-    ctx.translate((right - w / 2) * s, (y + h / 2) * s);
-    ctx.beginPath();
-    for (const [i, [px, py]] of ([[-0.5, 0], [-0.32, -0.5], [0.32, -0.5], [0.5, 0], [0.32, 0.5], [-0.32, 0.5]] as const).entries()) ctx[i ? "lineTo" : "moveTo"](px * w * s, py * h * s);
-    ctx.closePath();
-    ctx.fillStyle = REDUCES.has(mod) ? "#88b300" : /^(HR|SD|PF|DT|NC|HD|FL)$/.test(mod) ? "#e0455a" : "#6f63c9";
-    ctx.lineJoin = "round";
-    ctx.lineWidth = 3 * s * k;
-    ctx.strokeStyle = "rgba(255,255,255,.9)";
-    ctx.stroke();
-    ctx.fill();
-    ctx.restore();
-    write(hud, mod, right - w / 2, y + h * 0.68, 22 * k, "#fff", "center", 800, false);
-    right -= w * 1.08;
-    low = Math.max(low, y + h);
+    if (icon) put(hud, icon, right, y, 1, 1, 0);
+    else hexagon(hud, mod, right - 29, y + 22);
+    right -= icon ? icon.w * 0.92 : 62;
   }
-  return low;
+}
+
+/** On the results screen they lie half over each other. */
+function drawResultMods(hud: Hud, mods: readonly string[]): void {
+  let x = hud.width - 64;
+  const list = shownMods(mods);
+  // Side by side, they are read from left to right.
+  if (!list.some((mod) => hud.image(modIcon(mod)))) list.reverse();
+  for (const mod of list) {
+    const icon = hud.image(modIcon(mod));
+    if (icon) put(hud, icon, x, 416, 1, 0.5, 0.5);
+    else hexagon(hud, mod, x, 416);
+    x -= icon ? 32 : 62;
+  }
 }
 
 export interface Key {
@@ -181,8 +202,13 @@ export function drawCombo(hud: Hud, combo: number, since: number): void {
   const zero = hud.image("combo-0");
   if (!zero) return;
   const text = `${combo}x`;
-  const at = (scale: number, alpha: number) => hud.digits(text, "combo", 10, HEIGHT - 10 - zero.h * scale, scale, false, alpha);
-  if (combo > 0 && since < 200) at(1.28 * (1.57 - 0.57 * (since / 200)), 0.45 * (1 - since / 200));
+  const at = (scale: number, alpha: number) => hud.digits(text, "combo", 10, HEIGHT - 10 - zero.h * scale, scale, { alpha });
+  if (combo > 0 && since < 200) {
+    hud.ctx.save();
+    hud.ctx.globalCompositeOperation = "lighter";
+    at(1.28 * (1.57 - 0.57 * (since / 200)), 0.45 * (1 - since / 200));
+    hud.ctx.restore();
+  }
   at(1.28 * (combo > 0 && since < 100 ? 1 + 0.1 * (1 - since / 100) : 1), 1);
 }
 
@@ -209,112 +235,151 @@ export interface Results {
 
 const GRADES: Record<string, string> = { X: "#ffd84d", XH: "#dfe6ee", S: "#ffd84d", SH: "#dfe6ee", A: "#7be36b", B: "#66a6ff", C: "#c77dff", D: "#ff5d6c" };
 
-/** The results screen. `age`: ms since it opened. */
+/**
+ * The results screen. Skins paint their frame for exact places on a screen 768 units high: the
+ * figures go where osu! puts them, at the size the skin's digits have, which is what makes them
+ * fall inside. Skins of version 1 have the whole frame higher. `age`: ms since it opened.
+ */
 export function drawResults(hud: Hud, r: Results, age: number): void {
-  const { ctx, s, width } = hud;
-  const show = Math.min(1, age / 350);
+  const { ctx, s, width, skin } = hud;
+  const old = skin.version < 2;
   ctx.save();
-  ctx.globalAlpha = show;
-  ctx.fillStyle = "rgba(0,0,0,.55)";
-  ctx.fillRect(0, 0, width * s, HEIGHT * s);
+  ctx.globalAlpha = Math.min(1, age / 350);
   const panel = hud.image("ranking-panel");
-  if (panel && panel.w > 4) put(hud, panel, 0, 102);
+  if (panel) put(hud, panel, 0, old ? 74 : 102);
   else {
-    ctx.fillStyle = "rgba(20,16,20,.78)";
-    for (const [y, h] of [[112, 70], [197, 400]] as const) {
+    ctx.fillStyle = "rgba(20,16,20,.82)";
+    for (const [y, h] of [[108, 86], [204, 392]] as const) {
       ctx.beginPath();
-      ctx.roundRect(10 * s, y * s, 602 * s, h * s, 8 * s);
+      ctx.roundRect(8 * s, y * s, 616 * s, h * s, 10 * s);
       ctx.fill();
     }
   }
-  ctx.fillStyle = "rgba(0,0,0,.8)";
-  ctx.fillRect(0, 0, width * s, 96 * s);
-  put(hud, hud.image("ranking-title"), width - 32, 0, 1, 1, 0);
-  write(hud, r.title, 8, 32, 30, "#fff", "left", 500, false);
-  write(hud, r.creator, 8, 59, 21, "#fff", "left", 500, false);
-  write(hud, `${r.player}${r.date ? ` · ${r.date}` : ""}`, 8, 84, 21, "#fff", "left", 500, false);
+  const graph = hud.image("ranking-graph");
+  const graphTop = old ? 576 : 608;
+  if (graph) put(hud, graph, 256, graphTop);
+  else {
+    ctx.fillStyle = "rgba(20,16,20,.82)";
+    ctx.beginPath();
+    ctx.roundRect(260 * s, (graphTop + 4) * s, 308 * s, 148 * s, 8 * s);
+    ctx.fill();
+  }
 
   const zero = hud.image("score-0");
   const high = zero?.h ?? 46;
   // The score rolls up to its value.
-  const roll = Math.min(1, age / 900);
-  const score = String(Math.round(Number(r.score) * (1 - (1 - roll) ** 3))).padStart(r.score.length, "0");
-  const big = 60 / high;
-  const scoreWidth = hud.digits(score, "score", -9999, 0, big);
-  hud.digits(score, "score", 392 - scoreWidth / 2, (hud.skin.version < 2 ? 175 : 147) - 30, big);
+  const roll = 1 - (1 - Math.min(1, age / 900)) ** 3;
+  const score = String(Math.round(Number(r.score) * roll)).padStart(r.score.length, "0");
+  hud.digits(score, "score", 352, 150.4 - (high * 1.3) / 2, 1.3, { align: "middle", even: true, overlap: -2 });
 
-  const row = (index: number) => 256 + index * 88;
-  const mark = (name: string, column: number, line: number, value: number, fallback: string, colour: string) => {
-    const x = column ? 384 : 64;
-    const sprite = hud.image(name, 1e6, true);
-    if (sprite && sprite.w > 4) put(hud, sprite, x, row(line), Math.min(1, 108 / sprite.w, 66 / sprite.h), 0.5, 0.5);
-    else write(hud, fallback, x, row(line) + 12, 34, colour, "center", 800);
-    hud.digits(`${value}x`, "score", x + 64, row(line) - 25, 50 / high);
+  const SCALE = 1.12;
+  const lift = old ? 40 : 25.6;
+  const count = (name: string, x: number, y: number, value: number, fallback: string, colour: string) => {
+    const sprite = hud.image(`still-${name}`);
+    if (sprite) put(hud, sprite, x, y, 0.5, 0.5, 0.5);
+    else if (fallback) write(hud, fallback, x, y + 11, 32, colour, "center", 800);
+    hud.digits(`${value}x`, "score", x + 64, y - lift, SCALE);
   };
-  mark("hit300", 0, 0, r.n300, "300", "#66ccff");
-  mark("hit100", 0, 1, r.n100, "100", "#7be36b");
-  mark("hit50", 0, 2, r.n50, "50", "#ffcc4d");
-  if (hud.skin.sprites.hit300g) mark("hit300g", 1, 0, r.geki, "", "");
-  if (hud.skin.sprites.hit100k) mark("hit100k", 1, 1, r.katu, "", "");
-  mark("hit0", 1, 2, r.misses, "miss", "#ff4d5e");
+  count("hit300", 64, 256, r.n300, "300", "#66ccff");
+  count("hit100", 64, 352, r.n100, "100", "#7be36b");
+  count("hit50", 64, 448, r.n50, "50", "#ffcc4d");
+  if (hud.image("still-hit300g")) count("hit300g", 384, 256, r.geki, "", "");
+  if (hud.image("still-hit100k")) count("hit100k", 384, 352, r.katu, "", "");
+  count("hit0", 384, 448, r.misses, "miss", "#ff4d5e");
   const label = (name: string, text: string, x: number) => {
     const sprite = hud.image(name);
-    if (sprite && sprite.w > 4) put(hud, sprite, x, 478);
-    else write(hud, text, x + 12, 512, 24, "rgba(255,255,255,.8)", "left", 600);
+    if (sprite) put(hud, sprite, x, old ? 500 : 480);
+    else write(hud, text, x + 8, old ? 522 : 510, 22, "rgba(255,255,255,.8)", "left", 600);
   };
-  label("ranking-maxcombo", "Combo", 12);
-  label("ranking-accuracy", "Accuracy", 290);
-  hud.digits(`${r.combo}x`, "score", 24, 530, 50 / high);
-  hud.digits(`${r.accuracy.toFixed(2)}%`, "score", 306, 530, 50 / high);
+  label("ranking-maxcombo", "Combo", 8);
+  label("ranking-accuracy", "Accuracy", 291);
+  hud.digits(`${r.combo}x`, "score", 24, 528, SCALE);
+  hud.digits(`${r.accuracy.toFixed(2)}%`, "score", 310.4, 528, SCALE);
 
-  // Health along the play, in the box under the panel.
-  const graph = hud.image("ranking-graph");
-  if (graph && graph.w > 4) put(hud, graph, 256, 608);
-  if (r.life.length > 2) {
-    const [x, y, w, h] = [265, 617, 301, 134];
-    const from = r.life[0]![0];
-    const span = r.life[r.life.length - 1]![0] - from || 1;
-    const until = Math.min(1, age / 1200);
-    ctx.lineWidth = 3 * s;
-    ctx.lineJoin = "round";
-    let before: [number, number] | null = null;
-    const every = Math.max(1, Math.floor(r.life.length / 300));
-    for (let i = 0; i < r.life.length; i += every) {
-      const [time, value] = r.life[i]!;
-      const share = (time - from) / span;
-      if (share > until) break;
-      const point: [number, number] = [(x + 6 + share * (w - 12)) * s, (y + 8 + (1 - value) * (h - 16)) * s];
-      if (before) {
-        ctx.strokeStyle = value > 0.5 ? "#9acd32" : "#ff3b4e";
-        ctx.beginPath();
-        ctx.moveTo(...before);
-        ctx.lineTo(...point);
-        ctx.stroke();
-      }
-      before = point;
-    }
-  }
+  drawLife(hud, r.life, 264, graphTop + (old ? 16 : 8), Math.min(1, age / 1200));
 
-  // The letter drops in, then the pp and the mods.
+  // The letter drops in, then the mods and the pp.
+  const middle = width - 192;
   if (r.grade) {
     const drop = Math.max(0, Math.min(1, (age - 500) / 260));
     const sprite = hud.image(`ranking-${r.grade}`);
-    const x = width - 215;
     if (drop > 0) {
       ctx.globalAlpha = drop;
-      if (sprite && sprite.w > 4) put(hud, sprite, x, 330, (1.35 - 0.35 * drop) * Math.min(1, 430 / sprite.h), 0.5, 0.5);
-      else write(hud, r.grade.replace("H", "").replace("X", "SS"), x, 420, 260 * (1.35 - 0.35 * drop), GRADES[r.grade] ?? "#fff", "center", 900);
+      const k = 1.35 - 0.35 * drop;
+      if (sprite) put(hud, sprite, middle, old ? 272 : 320, k, 0.5, 0.5);
+      else drawGrade(hud, r.grade, middle, 320, k);
     }
   }
   ctx.globalAlpha = Math.max(0, Math.min(1, (age - 750) / 250));
   if (ctx.globalAlpha > 0) {
-    if (r.perfect) put(hud, hud.image("ranking-perfect"), 320, 688, 1, 0.5, 0.5);
+    if (r.perfect) put(hud, hud.image("ranking-perfect"), old ? 320 : 416, 688, 1, 0.5, 0.5);
+    drawResultMods(hud, r.mods);
     const pp = String(Math.round(r.pp));
-    const wide = hud.digits(pp, "score", -9999, 0, 60 / high);
-    hud.digits(pp, "score", width - 215 - wide / 2 - 22, 590, 60 / high);
-    write(hud, "pp", width - 215 + wide / 2 - 16, 640, 34, "#ff8ec4", "left", 800);
-    const shown = r.mods.filter((mod) => mod !== "CL");
-    drawMods(hud, shown, width - 215 + shown.length * 31, 535);
+    // Big digits are brought down so that the pp never touch the letter or the button.
+    const k = Math.min(SCALE, 58 / high);
+    const wide = hud.digits(pp, "score", -9999, 0, k);
+    const left = middle - (wide + 46) / 2;
+    hud.digits(pp, "score", left, 578, k);
+    write(hud, "pp", left + wide + 6, 578 + high * k * 0.84, 32, "#ff8ec4", "left", 800);
+  }
+
+  // The band at the top lies over everything.
+  ctx.globalAlpha = Math.min(1, age / 350);
+  ctx.fillStyle = "rgba(0,0,0,.8)";
+  ctx.fillRect(0, 0, width * s, 96 * s);
+  put(hud, hud.image("ranking-title"), width - 32, 0, 1, 1, 0);
+  write(hud, r.title, 6, 31, 28, "#fff", "left", 500, false);
+  write(hud, r.creator, 6, 57, 20, "#fff", "left", 500, false);
+  write(hud, `${r.player}${r.date ? ` · ${r.date}` : ""}`, 6, 82, 20, "#fff", "left", 500, false);
+  ctx.restore();
+}
+
+/** The letter, for a skin without one: its colour fades to white at the top, over a soft light. */
+function drawGrade(hud: Hud, grade: string, x: number, y: number, k: number): void {
+  const { ctx, s } = hud;
+  const colour = GRADES[grade] ?? "#ffffff";
+  const text = grade.replace("H", "").replace("X", "SS");
+  const size = 270 * k * s;
+  ctx.save();
+  ctx.font = `800 ${size}px Aller, Inter, system-ui, sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const fill = ctx.createLinearGradient(0, y * s - size * 0.36, 0, y * s + size * 0.36);
+  fill.addColorStop(0, "#ffffff");
+  fill.addColorStop(0.75, colour);
+  ctx.shadowColor = colour;
+  ctx.shadowBlur = 34 * s;
+  ctx.fillStyle = fill;
+  ctx.fillText(text, x * s, y * s);
+  ctx.restore();
+}
+
+/** Health along the play, in the box of the graph: green above half, red below. */
+function drawLife(hud: Hud, life: readonly [number, number][], left: number, top: number, until: number): void {
+  if (life.length < 3) return;
+  const { ctx, s } = hud;
+  const [w, h] = [298, 137.6];
+  const from = life[0]![0];
+  const span = life[life.length - 1]![0] - from || 1;
+  // About a hundred points, like the game: the lowest of each stretch, so that no dip is lost.
+  const size = Math.max(1, Math.ceil(life.length / 100));
+  const points: [number, number][] = [];
+  for (let i = 0; i < life.length; i += size) {
+    const part = life.slice(i, i + size);
+    const lowest = part.reduce((low, point) => (point[1] < low[1] ? point : low));
+    points.push([(lowest[0] - from) / span, Math.max(0, Math.min(1, lowest[1]))]);
+  }
+  points.push([1, Math.max(0, Math.min(1, life[life.length - 1]![1]))]);
+  ctx.save();
+  ctx.lineWidth = 2.5 * s;
+  ctx.lineCap = "round";
+  for (let i = 1; i < points.length && points[i]![0] <= until; i++) {
+    const [a, b] = [points[i - 1]!, points[i]!];
+    ctx.strokeStyle = (a[1] + b[1]) / 2 > 0.5 ? "rgb(51,255,51)" : "rgb(255,51,51)";
+    ctx.beginPath();
+    ctx.moveTo((left + a[0] * w) * s, (top + 2 + (1 - a[1]) * (h - 4)) * s);
+    ctx.lineTo((left + b[0] * w) * s, (top + 2 + (1 - b[1]) * (h - 4)) * s);
+    ctx.stroke();
   }
   ctx.restore();
 }
