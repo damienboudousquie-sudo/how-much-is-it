@@ -1,8 +1,6 @@
 import { CREATOR_PROFILE } from "./Feedback";
 import { useI18n } from "./i18n";
 
-const UPDATED = "2026-11-10";
-
 /**
  * Legal notice (French LCEN, non-professional publisher who stays anonymous: only the host is
  * named, the host has the publisher's identity) and privacy notice. French for French, English
@@ -20,11 +18,19 @@ function Host() {
       <br />
       Emmy-Noether-Straße 10, 76131 Karlsruhe, Allemagne / Germany
       <br />
-      +49 721 7540755-0 · mail@netcup.de ·{" "}
+      +49 721 7540755-0 · impressum@netcup.com ·{" "}
       <a href="https://www.netcup.com" target="_blank" rel="noreferrer">
         netcup.com
       </a>
     </address>
+  );
+}
+
+function Out({ href, children }: { href: string; children: string }) {
+  return (
+    <a href={href} target="_blank" rel="noreferrer">
+      {children}
+    </a>
   );
 }
 
@@ -40,38 +46,52 @@ function French() {
   return (
     <>
       <h2>Mentions légales et confidentialité</h2>
-      <p className="legal-updated">Mis à jour le 10 novembre 2026</p>
+      <p className="legal-updated">Mis à jour le 24 décembre 2026</p>
+
+      <h3>En bref</h3>
+      <ul>
+        <li>Pas de publicité, pas de pistage, aucune donnée vendue ni louée.</li>
+        <li>Sans connexion, le site ne sait pas qui tu es et ne garde pas ton adresse IP.</li>
+        <li>
+          Tu peux effacer toutes tes données toi-même, tout de suite : menu de ton compte, « Supprimer mes données ».
+        </li>
+      </ul>
 
       <h3>Éditeur</h3>
       <p>
         how-much-is-it.com est un site personnel, gratuit et sans publicité, édité à titre non professionnel par TYROOOO (pseudo osu!). Comme le permet l'article 1-1, II de la loi
-        n° 2004-575 du 21 juin 2004 (LCEN), l'éditeur a choisi de rester anonyme ; ses coordonnées ont été communiquées à l'hébergeur.
+        n° 2004-575 du 21 juin 2004 (LCEN), l'éditeur a choisi de rester anonyme ; ses coordonnées ont été communiquées à l'hébergeur. Il est aussi responsable du traitement des
+        données décrites ici.
       </p>
       <p>
-        Contact : <Profile label="profil osu! de TYROOOO" /> ou le bouton « Donne ton avis » du site.
+        Contact : <Profile label="profil osu! de TYROOOO" /> ou le bouton « Avis » en haut du site.
       </p>
 
       <h3>Hébergeur</h3>
       <Host />
-      <p>Le trafic passe par Cloudflare, Inc. (réseau de diffusion et protection), qui indique aussi le pays du visiteur.</p>
+      <p>
+        Le trafic passe par Cloudflare, Inc. (États-Unis), qui protège le site, voit donc ton adresse IP et indique le pays du visiteur (
+        <Out href="https://www.cloudflare.com/privacypolicy/">sa politique de confidentialité</Out>).
+      </p>
 
       <h3>Site non officiel</h3>
       <p>
         Site non officiel, sans lien avec osu! ni ppy Pty Ltd. « osu! » est une marque de ppy Pty Ltd. Les maps, images, musiques et aperçus restent la propriété de leurs
-        artistes et mappeurs ; les données viennent de l'API publique osu!. Les valeurs de pp sont calculées avec rosu-pp et sont des estimations.
+        artistes et mappeurs ; les données viennent de l'API publique d'osu!. Les valeurs de pp sont calculées avec rosu-pp et sont des estimations.
       </p>
       <p>Un ayant droit qui souhaite le retrait d'un contenu peut écrire via le contact ci-dessus : il sera retiré rapidement.</p>
 
-      <h3>Cookies</h3>
+      <h3>Cookies et réglages</h3>
       <ul>
-        <li>Aucun cookie publicitaire, de pistage ou de mesure d'audience.</li>
+        <li>Aucun cookie publicitaire, de pistage ou de mesure d'audience. Sans connexion, le site n'en pose aucun (Cloudflare peut en ajouter un, technique, contre les robots).</li>
         <li>
-          Un seul cookie, <code>hmi_session</code>, et seulement si tu te connectes avec osu! : il te garde connecté (60 jours au plus) et est supprimé à la déconnexion. Il est
-          nécessaire au service, donc sans bandeau de consentement.
+          Si tu te connectes avec osu! : <code>hmi_login</code> protège la connexion pendant qu'elle se fait (10 minutes), <code>hmi_session</code> te garde connecté (60 jours au
+          plus, effacé à la déconnexion), et <code>hmi_login_error</code> affiche le message si la connexion échoue (2 minutes). Ils sont nécessaires au service, donc sans
+          bandeau de consentement.
         </li>
         <li>
-          Le navigateur garde aussi tes réglages (langue, volume, taille du lecteur, filtres, recherches récentes, maps épinglées hors connexion). Ils restent sur ton
-          appareil et ne sont jamais envoyés pour des statistiques.
+          Ton navigateur garde tes réglages : langue, volume, taille du lecteur, filtres, objectif de pp, maps et joueurs vus récemment, maps épinglées hors connexion. Ils
+          restent sur ton appareil et ne servent à aucune statistique.
         </li>
       </ul>
 
@@ -83,32 +103,85 @@ function French() {
           non réversible) ; la clé de la veille est effacée, donc personne ne peut être suivi d'un jour à l'autre.
         </li>
         <li>
-          Ce qui est compté : pages vues, durée de visite, pays (donné par Cloudflare), langue, type d'appareil, navigateur, système, largeur d'écran, site d'où tu viens et
-          fonctions utilisées (recherche, aperçu audio, lecteur…). Seulement des totaux par jour.
+          Ce qui est compté : pages vues, durée de visite, pays (donné par Cloudflare), langue, type d'appareil, navigateur, système, largeur d'écran, site d'où tu viens,
+          maps ouvertes et fonctions utilisées. Seulement des totaux par jour. Les pages de joueurs sont comptées ensemble : le site ne note pas quel joueur a été regardé.
         </li>
-        <li>Le serveur ne garde pas de journal d'accès avec les adresses IP.</li>
+        <li>
+          Le serveur ne garde pas de journal d'accès. Ton adresse IP reste une ou deux minutes en mémoire, dix pour les avis, pour bloquer les robots qui envoient trop de
+          requêtes, puis disparaît.
+        </li>
       </ul>
 
       <h3>Connexion avec osu!</h3>
       <ul>
         <li>La connexion passe par osu! (OAuth) : le site ne voit jamais ton mot de passe et ne demande que la lecture de ton profil public.</li>
         <li>
-          Sont conservés : ton id et ton pseudo osu!, ton profil public et tes meilleurs scores (pour « Maps for you »), tes maps épinglées ou marquées, et les jetons de
-          connexion fournis par osu!.
+          Sont conservés : ton id et ton pseudo osu!, ton profil public et tes meilleurs scores (suggestions, objectif, carte de profil), tes maps épinglées ou marquées, tes pp
+          et ton rang relevés une fois par jour pour la courbe d'évolution (deux ans au plus), et les jetons de connexion fournis par osu!.
         </li>
-        <li>Les jetons sont supprimés à la déconnexion ; tu peux aussi révoquer l'accès à tout moment dans les paramètres de ton compte osu! (OAuth).</li>
+        <li>
+          Les jetons sont supprimés à la déconnexion ou après 60 jours ; tu peux aussi révoquer l'accès à tout moment dans les paramètres de ton compte osu! (OAuth). Le reste est
+          gardé jusqu'à ce que tu le supprimes, ou jusqu'à deux ans sans visite.
+        </li>
       </ul>
 
+      <h3>Données publiques des joueurs osu!</h3>
+      <ul>
+        <li>
+          Pour savoir ce que jouent les joueurs de ton niveau, le site relève par l'API publique d'osu! les meilleurs scores d'environ 21 000 joueurs, qu'ils utilisent le site ou
+          non : leur id osu!, les maps de leur top, les mods et les pp. Ni pseudo, ni pays, ni profil. Chaque relevé est remplacé par un nouveau après une semaine.
+        </li>
+        <li>
+          Les pages de joueurs et les comparaisons montrent ce que tout le monde voit déjà sur osu! (pseudo, pays, avatar, rang, pp, meilleurs scores). Elles sont faites à la
+          demande, gardées en mémoire quelques minutes, jamais enregistrées, et les moteurs de recherche ont pour consigne de ne pas les afficher.
+        </li>
+        <li>
+          Tu ne veux pas y figurer ? Connecte-toi puis choisis « Supprimer mes données », ou écris via le contact : ton id est mis sur une liste d'exclusion, ta page n'est plus
+          affichée et tes scores ne sont plus relevés. Seul cet id est gardé, pour respecter ton choix, et te reconnecter l'enlève de la liste.
+        </li>
+      </ul>
+
+      <h3>Replays, collections, Discord</h3>
+      <ul>
+        <li>
+          Un replay (.osr) est lu par ton navigateur : seuls l'empreinte de la map, le mode, les mods, les 300, 100, 50 et miss et le combo sont envoyés pour le calcul, sans être
+          gardés.
+        </li>
+        <li>
+          Ton fichier <code>collection.db</code> ne quitte pas ton appareil. Pour l'export, seuls les ids des maps choisies sont envoyés.
+        </li>
+        <li>
+          Avec le bot Discord, Discord envoie au site ta commande et ta langue avec les informations de ton compte Discord. Le site ne lit que la commande et la langue, répond, et
+          ne garde rien.
+        </li>
+      </ul>
+
+      <h3>Images et sons chargés chez osu!</h3>
+      <p>
+        Les images de maps, les avatars et les extraits audio viennent directement des serveurs d'osu! (ppy.sh), qui voient donc ton adresse IP, comme quand tu visites osu!.
+      </p>
+
       <h3>Avis envoyés</h3>
-      <p>Le message, le contact si tu en donnes un, la page, la langue et ton pseudo si tu es connecté. Seul l'éditeur peut les lire.</p>
+      <p>
+        Le message, le contact si tu en donnes un, la page, la langue et ton pseudo si tu es connecté. Seul l'éditeur peut les lire. Ils sont gardés deux ans au plus.
+      </p>
+
+      <h3>Pourquoi le site a le droit de faire tout ça</h3>
+      <ul>
+        <li>Compte et fonctions liées : pour te rendre le service que tu demandes en te connectant (RGPD, article 6-1-b).</li>
+        <li>
+          Statistiques, protection contre les robots, avis et scores publics des joueurs : intérêt légitime à faire fonctionner et améliorer un site gratuit, avec le minimum de
+          données (article 6-1-f).
+        </li>
+      </ul>
 
       <h3>Tes droits</h3>
       <p>
-        Tu peux demander l'accès à tes données ou leur suppression via le contact ci-dessus. Tu peux aussi saisir la CNIL (
-        <a href="https://www.cnil.fr" target="_blank" rel="noreferrer">
-          cnil.fr
-        </a>
-        ). Aucune donnée n'est vendue ni partagée.
+        Tu peux demander l'accès à tes données, leur correction, leur copie ou leur suppression, en limiter l'usage, ou t'y opposer, via le contact ci-dessus. La suppression faite
+        depuis ton compte est immédiate ; les sauvegardes de sécurité du serveur, gardées 14 jours, s'effacent ensuite d'elles-mêmes. Tes avis restent, sans ton pseudo.
+      </p>
+      <p>
+        Tu peux aussi saisir la CNIL (<Out href="https://www.cnil.fr">cnil.fr</Out>).
       </p>
     </>
   );
@@ -118,20 +191,30 @@ function English() {
   return (
     <>
       <h2>Legal notice & privacy</h2>
-      <p className="legal-updated">Updated {UPDATED}</p>
+      <p className="legal-updated">Updated 24 December 2026</p>
+
+      <h3>In short</h3>
+      <ul>
+        <li>No ads, no tracking, no data sold or rented.</li>
+        <li>Signed out, the site does not know who you are and does not keep your IP address.</li>
+        <li>You can erase all your data yourself, right away: account menu, "Delete my data".</li>
+      </ul>
 
       <h3>Publisher</h3>
       <p>
         how-much-is-it.com is a free, ad-free personal site run on a non-professional basis by TYROOOO (osu! username). As French law allows (LCEN, article 1-1, II), the
-        publisher stays anonymous; their identity has been given to the host.
+        publisher stays anonymous; their identity has been given to the host. They are also the controller of the data described here.
       </p>
       <p>
-        Contact: <Profile label="TYROOOO's osu! profile" /> or the site's "Give feedback" button.
+        Contact: <Profile label="TYROOOO's osu! profile" /> or the "Feedback" button at the top of the site.
       </p>
 
       <h3>Host</h3>
       <Host />
-      <p>Traffic goes through Cloudflare, Inc. (delivery network and protection), which also tells the visitor's country.</p>
+      <p>
+        Traffic goes through Cloudflare, Inc. (United States), which protects the site, therefore sees your IP address, and tells the visitor's country (
+        <Out href="https://www.cloudflare.com/privacypolicy/">its privacy policy</Out>).
+      </p>
 
       <h3>Unofficial site</h3>
       <p>
@@ -140,16 +223,16 @@ function English() {
       </p>
       <p>Rights holders who want content removed can write through the contact above: it will be taken down quickly.</p>
 
-      <h3>Cookies</h3>
+      <h3>Cookies and settings</h3>
       <ul>
-        <li>No advertising, tracking or analytics cookies.</li>
+        <li>No advertising, tracking or analytics cookies. Signed out, the site sets none (Cloudflare may add a technical one against robots).</li>
         <li>
-          One cookie only, <code>hmi_session</code>, and only if you sign in with osu!: it keeps you signed in (60 days at most) and is removed when you sign out. It is
-          needed for the service, so no consent banner.
+          If you sign in with osu!: <code>hmi_login</code> protects the sign-in while it happens (10 minutes), <code>hmi_session</code> keeps you signed in (60 days at most,
+          removed when you sign out), and <code>hmi_login_error</code> shows the message if the sign-in fails (2 minutes). They are needed for the service, so no consent banner.
         </li>
         <li>
-          Your browser also keeps your settings (language, volume, player size, filters, recent searches, maps pinned while signed out). They stay on your device and are
-          never sent for statistics.
+          Your browser keeps your settings: language, volume, player size, filters, pp goal, maps and players seen recently, maps pinned while signed out. They stay on your
+          device and are not used for any statistics.
         </li>
       </ul>
 
@@ -161,29 +244,82 @@ function English() {
           deleted, so nobody can be followed from one day to the next.
         </li>
         <li>
-          Counted: page views, visit length, country (from Cloudflare), language, device type, browser, system, screen width, the site you came from, and features used
-          (search, audio preview, player…). Daily totals only.
+          Counted: page views, visit length, country (from Cloudflare), language, device type, browser, system, screen width, the site you came from, maps opened and features
+          used. Daily totals only. Player pages are counted together: the site does not note which player was looked at.
         </li>
-        <li>The server keeps no access log with IP addresses.</li>
+        <li>
+          The server keeps no access log. Your IP address stays in memory for a minute or two, ten for feedback, to stop robots that send too many requests, then disappears.
+        </li>
       </ul>
 
       <h3>Signing in with osu!</h3>
       <ul>
         <li>Sign-in goes through osu! (OAuth): the site never sees your password and only asks to read your public profile.</li>
-        <li>Kept: your osu! id and username, your public profile and top plays (for "Maps for you"), your pinned or marked maps, and the sign-in tokens osu! provides.</li>
-        <li>Tokens are deleted when you sign out; you can also revoke access at any time in your osu! account settings (OAuth).</li>
+        <li>
+          Kept: your osu! id and username, your public profile and top plays (suggestions, goal, profile card), your pinned or marked maps, your pp and rank read once a day for
+          the progress chart (two years at most), and the sign-in tokens osu! provides.
+        </li>
+        <li>
+          Tokens are deleted when you sign out or after 60 days; you can also revoke access at any time in your osu! account settings (OAuth). The rest is kept until you delete
+          it, or until two years without a visit.
+        </li>
       </ul>
 
+      <h3>Public data of osu! players</h3>
+      <ul>
+        <li>
+          To know what players at your level play, the site reads the top plays of about 21,000 players through the public osu! API, whether or not they use the site: their osu!
+          id, the maps in their top, the mods and the pp. No username, no country, no profile. Each reading is replaced by a new one after a week.
+        </li>
+        <li>
+          Player pages and comparisons show what everyone can already see on osu! (username, country, avatar, rank, pp, top plays). They are made on request, kept in memory for a
+          few minutes, never saved, and search engines are told not to list them.
+        </li>
+        <li>
+          Don't want to be in there? Sign in and choose "Delete my data", or write through the contact: your id goes on an exclusion list, your page is no longer shown and your
+          scores are no longer read. Only that id is kept, to respect your choice, and signing in again takes it off the list.
+        </li>
+      </ul>
+
+      <h3>Replays, collections, Discord</h3>
+      <ul>
+        <li>
+          A replay (.osr) is read by your browser: only the map's fingerprint, the mode, the mods, the 300s, 100s, 50s and misses and the combo are sent for the calculation, and
+          none of it is kept.
+        </li>
+        <li>
+          Your <code>collection.db</code> file never leaves your device. For the export, only the ids of the chosen maps are sent.
+        </li>
+        <li>
+          With the Discord bot, Discord sends the site your command and language along with your Discord account information. The site only reads the command and the language,
+          answers, and keeps nothing.
+        </li>
+      </ul>
+
+      <h3>Pictures and sounds loaded from osu!</h3>
+      <p>Map pictures, avatars and audio previews come straight from osu!'s servers (ppy.sh), which therefore see your IP address, as when you visit osu!.</p>
+
       <h3>Feedback</h3>
-      <p>The message, your contact if you give one, the page, the language and your username if signed in. Only the publisher can read it.</p>
+      <p>
+        The message, your contact if you give one, the page, the language and your username if signed in. Only the publisher can read it. It is kept two years at most.
+      </p>
+
+      <h3>Why the site is allowed to do this</h3>
+      <ul>
+        <li>Account and its features: to provide the service you ask for by signing in (GDPR, article 6(1)(b)).</li>
+        <li>
+          Statistics, protection against robots, feedback and players' public scores: legitimate interest in running and improving a free site, with as little data as possible
+          (article 6(1)(f)).
+        </li>
+      </ul>
 
       <h3>Your rights</h3>
       <p>
-        You can ask for access to your data or its deletion through the contact above, or complain to the French data protection authority (
-        <a href="https://www.cnil.fr" target="_blank" rel="noreferrer">
-          cnil.fr
-        </a>
-        ). No data is sold or shared.
+        You can ask for access to your data, its correction, a copy or its deletion, limit its use, or object to it, through the contact above. Deleting from your account is
+        immediate; the server's safety backups, kept 14 days, then expire on their own. Your feedback messages stay, without your username.
+      </p>
+      <p>
+        You can also complain to the French data protection authority (<Out href="https://www.cnil.fr">cnil.fr</Out>).
       </p>
     </>
   );

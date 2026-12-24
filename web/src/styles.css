@@ -2758,7 +2758,7 @@ button:disabled {
 
 .changelog-page {
   max-width: 760px;
-  margin: 0 auto 48px;
+  margin: 22px auto 48px;
   padding: 24px 28px 28px;
 }
 
@@ -3869,7 +3869,7 @@ a.stats-key:hover {
 
 .legal-page {
   max-width: 760px;
-  margin: 18px auto 40px;
+  margin: 22px auto 40px;
   padding: 22px 26px;
   line-height: 1.6;
 }

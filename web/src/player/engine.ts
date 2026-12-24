@@ -45,6 +45,10 @@ export class AutoPlayer {
   hitsounds = true;
   /** Overall volume, music and hitsounds together (0–1). */
   private volume = 0.6;
+  /** Practice speed, on top of the mods: 0.5 plays everything at half speed. */
+  private speed = 1;
+  /** Part of the map played over and over, in map time. */
+  private loop: { from: number; to: number } | null = null;
   private mods: PlayerMods = { rate: 1, hr: false, ez: false, hd: false, nc: false };
   private frame = 0;
   private scale = 1;
@@ -97,7 +101,7 @@ export class AutoPlayer {
   setMods(mods: PlayerMods): void {
     this.mods = mods;
     if (this.music) {
-      this.music.playbackRate = mods.rate;
+      this.music.playbackRate = mods.rate * this.speed;
       this.music.preservesPitch = !mods.nc;
     }
     this.applyMods();
@@ -122,6 +126,22 @@ export class AutoPlayer {
         })
         .catch(() => undefined);
     }
+  }
+
+  setSpeed(speed: number): void {
+    this.speed = speed;
+    if (this.music) this.music.playbackRate = this.mods.rate * speed;
+  }
+
+  /** Repeats a part of the map (null: the whole map again). Needs the whole song, like seeking. */
+  setLoop(loop: { from: number; to: number } | null): void {
+    this.loop = loop && loop.to - loop.from >= 200 ? loop : null;
+    if (this.loop && this.fullSong && this.music && (this.time < this.loop.from || this.time >= this.loop.to)) this.jump(this.loop.from);
+  }
+
+  private jump(time: number): void {
+    this.time = time;
+    if (this.music) this.music.currentTime = Math.max(0, time / 1000);
   }
 
   setVolume(volume: number): void {
@@ -149,8 +169,7 @@ export class AutoPlayer {
   /** Seeking needs the whole song (the 10 s clip only covers its own part of the map). */
   seek(fraction: number): void {
     if (!this.music || !this.fullSong) return;
-    this.time = this.map.start + Math.max(0, Math.min(1, fraction)) * (this.map.duration - this.map.start);
-    this.music.currentTime = Math.max(0, this.time / 1000);
+    this.jump(this.map.start + Math.max(0, Math.min(1, fraction)) * (this.map.duration - this.map.start));
   }
 
   /**
@@ -161,7 +180,7 @@ export class AutoPlayer {
     this.stopMusic();
     const audio = new Audio(url);
     audio.preservesPitch = !this.mods.nc;
-    audio.playbackRate = this.mods.rate;
+    audio.playbackRate = this.mods.rate * this.speed;
     audio.volume = this.volume;
     this.fullSong = fullSong;
     if (fullSong) {
@@ -212,7 +231,8 @@ export class AutoPlayer {
       const before = this.time;
       // The map follows the music clock only: while the song loads or buffers, it waits.
       if (this.music && !this.music.paused) this.time = this.musicBase + this.music.currentTime * 1000;
-      if (this.time > this.map.duration) {
+      if (this.loop && this.fullSong && this.music && this.time >= this.loop.to) this.jump(this.loop.from);
+      else if (this.time > this.map.duration) {
         this.time = this.map.start;
         if (this.music && this.fullSong) this.music.currentTime = Math.max(0, this.map.start / 1000);
       } else this.playSounds(before, this.time);

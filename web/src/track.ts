@@ -31,7 +31,9 @@ export function trackView(path: string): void {
   const first = !sentFirst;
   sentFirst = true;
   const send = () => {
-    const payload: Record<string, unknown> = { path, w: window.screen?.width ?? window.innerWidth, bl: navigator.language };
+    // Which player is looked at is nobody's business: only that a player page was.
+    const shown = path.startsWith("/u/") ? "/u/" : path.startsWith("/compare/") ? "/compare/" : path;
+    const payload: Record<string, unknown> = { path: shown, w: window.screen?.width ?? window.innerWidth, bl: navigator.language };
     // The map's name, once its page has set the title.
     if (/\/b\/\d+/.test(path)) payload.title = document.title.replace(/\s*·\s*how much is it \?\s*$/, "");
     if (first) {

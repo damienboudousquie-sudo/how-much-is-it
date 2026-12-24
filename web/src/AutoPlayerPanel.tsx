@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as Reac
 import { createPortal } from "react-dom";
 import { previewUrl, stopPreview } from "./audioPreview";
 import { useI18n } from "./i18n";
+import { trackEvent } from "./track";
 import { AutoPlayer, type PlayerStatus } from "./player/engine";
 import { parseOsu } from "./player/osuFile";
 import { loadSkin } from "./player/skin";
@@ -32,8 +33,8 @@ function savedSize(): { width: number; height: number } | null {
     const raw = JSON.parse(localStorage.getItem(SIZE_KEY) ?? "null") as { width?: unknown; height?: unknown } | null;
     if (!raw || typeof raw.width !== "number" || typeof raw.height !== "number") return null;
     return {
-      width: Math.max(360, Math.min(window.innerWidth - 24, raw.width)),
-      height: Math.max(320, Math.min(window.innerHeight - 24, raw.height)),
+      width: Math.min(window.innerWidth - 24, Math.max(360, raw.width)),
+      height: Math.min(window.innerHeight - 24, Math.max(320, raw.height)),
     };
   } catch {
     return null;
@@ -119,6 +120,29 @@ export function AutoPlayerPopup(props: {
     setPlace({ left, top });
   }, [props.anchor]);
 
+  // The loop buttons can take a second line, and the page can be resized: stay on the screen.
+  useEffect(() => {
+    const element = box.current;
+    if (!element) return;
+    const inside = () => {
+      if (document.fullscreenElement) return;
+      const { offsetWidth: width, offsetHeight: height } = element;
+      setPlace((at) => {
+        if (!at) return at;
+        const left = Math.max(0, Math.min(at.left, Math.max(12, window.innerWidth - width - 12)));
+        const top = Math.max(0, Math.min(at.top, Math.max(12, window.innerHeight - height - 12)));
+        return left === at.left && top === at.top ? at : { left, top };
+      });
+    };
+    const watch = new ResizeObserver(inside);
+    watch.observe(element);
+    window.addEventListener("resize", inside);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener("resize", inside);
+    };
+  }, []);
+
   useEffect(() => {
     // In full screen, Escape only leaves full screen (the browser handles it).
     const onKey = (event: KeyboardEvent) => event.key === "Escape" && !document.fullscreenElement && props.onClose();
@@ -156,7 +180,8 @@ export function AutoPlayerPopup(props: {
       role="dialog"
       aria-label={t.watchAuto}
       style={{
-        width: size?.width ?? Math.min(WIDTH, window.innerWidth - 24),
+        width: size?.width ?? WIDTH,
+        maxWidth: "calc(100vw - 24px)",
         ...(size ? { height: size.height } : {}),
         ...(place ? { left: place.left, top: place.top } : { left: 0, top: 0, visibility: "hidden" }),
       }}
@@ -197,6 +222,10 @@ function AutoPlayerPanel(props: { beatmapId: number; setId: number | null; mods:
   const [playing, setPlaying] = useState(false);
   const [musicState, setMusicState] = useState<"idle" | "loading" | "clip">("idle");
   const [volume, setVolume] = useState(savedVolume);
+  const [speed, setSpeed] = useState(1);
+  // Loop marks in map time: the first alone waits for the second.
+  const [marks, setMarks] = useState<{ from: number | null; to: number | null }>({ from: null, to: null });
+  const [span, setSpan] = useState({ start: 0, end: 1 });
 
   const mods = {
     rate: props.rate,
@@ -254,6 +283,9 @@ function AutoPlayerPanel(props: { beatmapId: number; setId: number | null; mods:
         player.current = new AutoPlayer(canvas.current, map, skin, onStatus);
         player.current.setMods(mods);
         player.current.setVolume(volume);
+        player.current.setSpeed(speed);
+        setMarks({ from: null, to: null });
+        setSpan({ start: map.start, end: map.duration });
         setState("ready");
         // Opened by a click: start the whole song right away.
         void startSong();
@@ -271,6 +303,30 @@ function AutoPlayerPanel(props: { beatmapId: number; setId: number | null; mods:
   useEffect(() => {
     player.current?.setMods(mods);
   }, [mods.rate, mods.hr, mods.ez, mods.hd, mods.nc, state]);
+
+  const changeSpeed = (value: number) => {
+    setSpeed(value);
+    player.current?.setSpeed(value);
+    trackEvent("auto_speed");
+  };
+
+  /** Puts a loop mark where the map is now. Marks set the wrong way round are swapped. */
+  const mark = (side: "from" | "to") => {
+    const p = player.current;
+    if (!p) return;
+    let next = { ...marks, [side]: p.time };
+    if (next.from != null && next.to != null && next.from > next.to) next = { from: next.to, to: next.from };
+    setMarks(next);
+    p.setLoop(next.from != null && next.to != null ? { from: next.from, to: next.to } : null);
+    if (next.from != null && next.to != null) trackEvent("auto_loop");
+  };
+  const clearLoop = () => {
+    setMarks({ from: null, to: null });
+    player.current?.setLoop(null);
+  };
+  const looping = marks.from != null && marks.to != null;
+  const place = (time: number) => ((time - span.start) / (span.end - span.start || 1)) * 100;
+  const canLoop = state === "ready" && musicState === "idle";
 
   const changeVolume = (value: number) => {
     setVolume(value);
@@ -325,11 +381,38 @@ function AutoPlayerPanel(props: { beatmapId: number; setId: number | null; mods:
         </button>
         <div className={musicState === "clip" ? "auto-bar no-seek" : "auto-bar"} ref={bar} onPointerDown={seek}>
           <div className="auto-fill" ref={fill} />
+          {looping && <div className="auto-loop" style={{ left: `${place(marks.from!)}%`, width: `${place(marks.to!) - place(marks.from!)}%` }} />}
+          {!looping && marks.from != null && <div className="auto-mark" style={{ left: `${place(marks.from)}%` }} />}
+          {!looping && marks.to != null && <div className="auto-mark" style={{ left: `${place(marks.to)}%` }} />}
         </div>
         <span className="auto-clock" ref={clock}>
           0:00 / 0:00
         </span>
         <VolumeSlider value={volume} onChange={changeVolume} />
+      </div>
+      <div className="auto-practice">
+        <span className="auto-speeds" role="group" aria-label={t.playerSpeed}>
+          <span>{t.playerSpeed}</span>
+          {[0.25, 0.5, 0.75, 1, 1.25].map((value) => (
+            <button key={value} type="button" aria-pressed={speed === value} className={speed === value ? "on" : undefined} disabled={state !== "ready"} onClick={() => changeSpeed(value)}>
+              {value}×
+            </button>
+          ))}
+        </span>
+        <span className="auto-loops" role="group" aria-label={t.playerLoop}>
+          <span>{t.playerLoop}</span>
+          <button type="button" className={marks.from != null ? "on" : undefined} disabled={!canLoop} title={t.playerLoopFrom} aria-label={t.playerLoopFrom} onClick={() => mark("from")}>
+            A{marks.from != null ? ` ${fmt(marks.from)}` : ""}
+          </button>
+          <button type="button" className={marks.to != null ? "on" : undefined} disabled={!canLoop} title={t.playerLoopTo} aria-label={t.playerLoopTo} onClick={() => mark("to")}>
+            B{marks.to != null ? ` ${fmt(marks.to)}` : ""}
+          </button>
+          {(marks.from != null || marks.to != null) && (
+            <button type="button" title={t.playerLoopOff} aria-label={t.playerLoopOff} onClick={clearLoop}>
+              ×
+            </button>
+          )}
+        </span>
       </div>
       <p className="auto-note">
         {musicState === "clip" ? `${t.playerClipOnly} · ` : ""}

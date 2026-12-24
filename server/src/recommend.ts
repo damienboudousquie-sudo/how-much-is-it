@@ -9,11 +9,12 @@ import {
   type DiscoverHit,
   type DiscoverRequest,
   type Mode,
+  type PinInfo,
   type RecommendHit,
   type RecommendResponse,
   type TopPlay,
 } from "@osu-pp/shared";
-import { playerData } from "./account";
+import { playerData, type PlayerAccount } from "./account";
 import { isPermanent } from "./errors";
 import { getProfile } from "./patternStore";
 import { calculatePlay } from "./pp";
@@ -78,7 +79,7 @@ async function ssPp(beatmapId: number, mods: readonly string[], mode: Mode = "os
 /** pp of a full combo at the given accuracy (no miss), cached like ssPp. */
 const fcCache = new Map<string, number | null>();
 
-async function fcPp(beatmapId: number, mods: readonly string[], accuracy: number, mode: Mode = "osu"): Promise<number | null> {
+export async function fcPp(beatmapId: number, mods: readonly string[], accuracy: number, mode: Mode = "osu"): Promise<number | null> {
   const key = `${mode}:${beatmapId}:${[...mods].sort().join("")}:${accuracy.toFixed(2)}`;
   if (fcCache.has(key)) return fcCache.get(key)!;
   let value: number | null = null;
@@ -150,10 +151,34 @@ function sample<T extends { score: number }>(list: T[], count: number): T[] {
   return out;
 }
 
-const RESULTS = 40;
-
 export async function recommend(sessionId: string | undefined, skip: ReadonlySet<number> = new Set(), askedMode?: Mode): Promise<RecommendResponse> {
-  const { top, marks, mode, profile: player } = await playerData(sessionId, askedMode);
+  return recommendFor(await playerData(sessionId, askedMode), skip);
+}
+
+/**
+ * How much less a map is worth showing because of the ones the player waved away ("not for
+ * me"): the same mapper, or the same kind of map (type, BPM and length close together).
+ */
+function dislikeFactor(hit: DiscoverHit, no: readonly PinInfo[]): number {
+  let factor = 1;
+  for (const pin of no) {
+    if (pin.creator && pin.creator.toLowerCase() === hit.creator.toLowerCase()) factor *= 0.75;
+    const sameStyle = pin.style != null && pin.style === hit.style;
+    const sameBpm = pin.bpm != null && hit.bpm != null && Math.abs(pin.bpm - hit.bpm) <= 12;
+    const sameLength = pin.lengthSeconds != null && hit.lengthSeconds != null && Math.abs(Math.log(pin.lengthSeconds / hit.lengthSeconds)) <= 0.2;
+    if (sameStyle && sameBpm && sameLength) factor *= 0.8;
+  }
+  return Math.max(0.25, factor);
+}
+
+/** The same for any player (Discord bot, pp goal). `count`: how many maps to return. */
+export async function recommendFor(account: PlayerAccount, skip: ReadonlySet<number> = new Set(), count = 40): Promise<RecommendResponse> {
+  const RESULTS = count;
+  const { top, marks, mode, profile: player } = account;
+  const disliked = Object.entries(marks)
+    .filter(([, mark]) => mark === "no")
+    .map(([id]) => account.pins?.[id])
+    .filter((pin): pin is PinInfo => pin != null);
   // What players with a top like this one play (Tillerino-style), 0 to 1 per map + mods.
   const neighbours = neighbourScores(mode, player.id, top);
   const neighbourOf = (hit: DiscoverHit) => neighbours.get(`${hit.beatmapId}:${comboKey(hit.mods)}`) ?? 0;
@@ -317,13 +342,14 @@ export async function recommend(sessionId: string | undefined, skip: ReadonlySet
   }
 
   function consider(hit: DiscoverHit, comboShare: number, slice: number, target: (typeof plan)[number]): void {
-    if (played.has(hit.beatmapId) || marks[String(hit.beatmapId)] === "done" || hit.pp < ssMin) return;
+    const mark = marks[String(hit.beatmapId)];
+    if (played.has(hit.beatmapId) || mark === "done" || mark === "no" || hit.pp < ssMin) return;
     // What the player would really get, at their usual share of the SS pp.
     const gain = ppGain(plays, hit.beatmapId, hit.pp * ratio);
     if (gain <= 0) return;
     const sim = similarity(hit, target);
     // Maps that close players have in their top count up to three times as much.
-    const score = gain * (0.5 + hit.farm / 200) * (0.6 + 0.4 * comboShare) * (0.2 + 0.8 * sim) * (1 + 2 * neighbourOf(hit));
+    const score = gain * (0.5 + hit.farm / 200) * (0.6 + 0.4 * comboShare) * (0.2 + 0.8 * sim) * (1 + 2 * neighbourOf(hit)) * dislikeFactor(hit, disliked);
     const previous = picked.get(hit.beatmapId);
     if (!previous || previous.score < score) picked.set(hit.beatmapId, { ...hit, gain, score, slice, group: target.group, sim });
   }

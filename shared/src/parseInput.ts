@@ -3,6 +3,7 @@ import type { Mode } from "./types";
 export type ParsedInput =
   | { kind: "beatmap"; beatmapId: number; beatmapsetId?: number; modeHint?: Mode }
   | { kind: "beatmapset"; beatmapsetId: number }
+  | { kind: "user"; user: string; modeHint?: Mode }
   | { kind: "query"; query: string };
 
 const MODE_HINT: Record<string, Mode> = {
@@ -14,6 +15,19 @@ const MODE_HINT: Record<string, Mode> = {
 
 export function validId(id: number): boolean {
   return Number.isInteger(id) && id > 0 && id <= 2_147_483_647;
+}
+
+/** A player id or name as it stands in an address. osu! names: letters, digits, spaces, - _ [ ]. */
+export function readUser(raw: string | undefined): string | null {
+  if (!raw) return null;
+  let name = raw;
+  try {
+    name = decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+  name = name.trim().replace(/^@/, "");
+  return /^[A-Za-z0-9 _[\]-]{1,20}$/.test(name) ? name : null;
 }
 
 export function parseInput(raw: string): ParsedInput {
@@ -37,9 +51,11 @@ export function parseInput(raw: string): ParsedInput {
   const host = url.hostname.toLowerCase();
   if (host === "how-much-is-it.com" || host === "www.how-much-is-it.com") {
     // A link to a map of this site.
-    const own = url.hash.match(/^#\/?(osu|taiko|catch|mania)\/b\/(\d+)$/);
-    const beatmapId = Number(own?.[2]);
-    if (own && validId(beatmapId)) return { kind: "beatmap", beatmapId, modeHint: own[1] as Mode };
+    const own = url.pathname.match(/^\/b\/(\d+)\/?$/) ?? url.hash.match(/^#\/?(?:osu|taiko|catch|mania)\/b\/(\d+)$/);
+    const beatmapId = Number(own?.[1]);
+    if (own && validId(beatmapId)) return { kind: "beatmap", beatmapId };
+    const player = readUser(url.pathname.match(/^\/u\/([^/]+)\/?$/)?.[1]);
+    if (player) return { kind: "user", user: player };
   }
   if (host !== "osu.ppy.sh" && !host.endsWith(".ppy.sh")) {
     return { kind: "query", query: text.slice(0, 100) };
@@ -51,6 +67,10 @@ export function parseInput(raw: string): ParsedInput {
     if (!validId(beatmapId)) return { kind: "query", query: text.slice(0, 100) };
     return { kind: "beatmap", beatmapId };
   }
+
+  const userPath = url.pathname.match(/^\/(?:users|u)\/([^/]+)(?:\/(osu|taiko|fruits|mania))?\/?$/);
+  const user = readUser(userPath?.[1]);
+  if (user) return { kind: "user", user, modeHint: userPath?.[2] ? MODE_HINT[userPath[2]] : undefined };
 
   const setPath = url.pathname.match(/^\/(?:beatmapsets|s)\/(\d+)/);
   if (!setPath) return { kind: "query", query: text.slice(0, 100) };

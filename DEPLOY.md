@@ -142,6 +142,45 @@ Au démarrage, le serveur lit en tâche de fond **toutes** les maps ranked osu! 
 
 La même clé sert aussi à la recherche par nom, qui passe alors par l'API officielle d'osu! (plus fiable que les miroirs).
 
+## Bot Discord (facultatif)
+
+Trois commandes : `/pp` (pp d'une map), `/farm` (maps faciles dans une fourchette de pp) et `/recommend` (maps choisies d'après le top d'un joueur). Le bot tourne dans le site : rien d'autre à installer. Tant que les clés ne sont pas dans `.env`, il reste éteint.
+
+1. Va sur https://discord.com/developers/applications, **New Application**, nom `how much is it ?`.
+2. Page **General Information** : copie **Application ID** et **Public Key**.
+3. Page **Bot** : **Reset Token**, puis copie le token. Il ne s'affiche qu'une fois. Ne le donne à personne.
+4. Page **Installation** : coche **User Install** et **Guild Install**, et laisse **Discord Provided Link**.
+5. Sur le serveur :
+   ```bash
+   cd /opt/how-much-is-it
+   nano .env
+   ```
+   Ajoute ces trois lignes avec tes valeurs, puis enregistre (`Ctrl+O`, `Entrée`, `Ctrl+X`) :
+   ```
+   DISCORD_APP_ID=
+   DISCORD_PUBLIC_KEY=
+   DISCORD_BOT_TOKEN=
+   ```
+6. `docker compose up -d`, puis `docker compose logs app | grep -i discord` : tu dois lire `Discord commands declared.`
+7. Retourne sur **General Information** et mets `https://how-much-is-it.com/api/discord` dans **Interactions Endpoint URL**, puis **Save Changes**. Discord vérifie l'adresse tout de suite : si elle est refusée, la Public Key du `.env` n'est pas la bonne.
+
+Le lien « Ajouter le bot Discord » apparaît alors en bas du site. Si un token a fuité : **Reset Token**, remplace la ligne dans `.env`, `docker compose up -d`.
+
+## Google et les autres moteurs
+
+Chaque map connue a sa page (`/b/123`), et le site en donne la liste dans `https://how-much-is-it.com/sitemap.xml`. Pour que Google la lise vite : https://search.google.com/search-console, ajoute le site, puis **Sitemaps** et `sitemap.xml`.
+
+## Un joueur ne veut pas être sur le site
+
+Il peut le faire seul (se connecter, menu du compte, **Supprimer mes données**). S'il t'écrit, prends son id osu! (le nombre dans l'adresse de son profil) :
+
+```bash
+cd /opt/how-much-is-it
+docker compose stop app
+docker compose run --rm --no-deps app node -e 'const f="cache/opted-out.json",fs=require("fs");const s=new Set(fs.existsSync(f)?JSON.parse(fs.readFileSync(f)):[]);s.add(Number(process.argv[1]));fs.writeFileSync(f,JSON.stringify([...s]))' ID_OSU
+docker compose start app
+```
+
 ## Sauvegardes et surveillance
 
 `install.sh` et `update.sh` installent deux tâches automatiques (`deploy/setup-jobs.sh`) :

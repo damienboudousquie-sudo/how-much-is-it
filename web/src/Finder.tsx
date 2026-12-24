@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { trackEvent } from "./track";
 import {
   DISCOVER_SORTS,
@@ -35,7 +35,9 @@ import { togglePreview, usePreviewPlaying } from "./audioPreview";
 import { ModBadges, StarPill } from "./Badges";
 import { formatBpm, formatCount, formatLength, formatPp, formatStat, plainClick } from "./format";
 import { fill, useI18n } from "./i18n";
+import { CopyLink } from "./CopyLink";
 import { beatmapPath } from "./route";
+import { fromQuery, toQuery } from "./share";
 import { readJson, writeJson } from "./storage";
 
 const SETTINGS_KEY = "osu-pp-lookup:finder";
@@ -80,6 +82,9 @@ function emptyRangeText(): RangeText {
 }
 
 function readSettings(): Settings {
+  // A shared link wins over the filters of last time.
+  const shared = fromQuery(window.location.search);
+  if (shared) return shared;
   const saved = readJson<Partial<Settings> & { sort?: unknown }>(SETTINGS_KEY, {});
   const filters = emptyFilters();
   for (const mod of FINDER_MODS) {
@@ -189,6 +194,13 @@ export function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen
 
   const { ppMin, ppMax, query, styles, sort, filters } = settings;
   const mode = props.mode;
+
+  // The link has been read: a clean address, so that it does not lie once a filter changes.
+  useEffect(() => {
+    if (!fromQuery(window.location.search)) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    trackEvent("search_shared");
+  }, []);
   const parsedRanges = useMemo(() => parseRanges(settings.ranges), [settings.ranges]);
 
   const stylesKey = styles.join(",");
@@ -574,6 +586,7 @@ export function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen
               <strong>{fill(t.resultsCount, { total: formatCount(meta.total) })}</strong>
               <span className="muted"> · {t.ssNote}</span>
             </p>
+            <CopyLink className="link-button share-search" path={`/maps/${mode}?${toQuery(settings)}`} label={t.shareSearch} />
             {meta.catalog && (
               <p className="analyzing">
                 <span className="spinner" aria-hidden="true" />{" "}
@@ -663,7 +676,19 @@ function PreviewButton(props: { hit: DiscoverHit }) {
   );
 }
 
-export function MapCard(props: { hit: DiscoverHit; rank: number; showRank: boolean; hideFarm?: boolean; onOpen: (hit: DiscoverHit) => void }) {
+export function MapCard(props: {
+  hit: DiscoverHit;
+  rank: number;
+  showRank: boolean;
+  hideFarm?: boolean;
+  onOpen: (hit: DiscoverHit) => void;
+  /** One more label among the tags. */
+  badge?: ReactNode;
+  /** Shown in place of the farm score. */
+  note?: ReactNode;
+  /** Adds a "not for me" button. */
+  onDrop?: (hit: DiscoverHit) => void;
+}) {
   const { t } = useI18n();
   const { hit } = props;
   const account = useAccount();
@@ -693,7 +718,7 @@ export function MapCard(props: { hit: DiscoverHit; rank: number; showRank: boole
     <a
       ref={cardRef}
       className={`map${tier ? ` farm-${tier}` : ""}${mark ? ` marked-${mark}` : ""}`}
-      href={beatmapPath(hit.mode, hit.beatmapId)}
+      href={beatmapPath(hit.beatmapId)}
       onPointerEnter={() => prefetchMap(hit.beatmapId, hit.beatmapsetId)}
       onFocus={() => prefetchMap(hit.beatmapId, hit.beatmapsetId)}
       onTouchStart={() => prefetchMap(hit.beatmapId, hit.beatmapsetId)}
@@ -729,6 +754,7 @@ export function MapCard(props: { hit: DiscoverHit; rank: number; showRank: boole
                 {t.styles[tag]}
               </span>
             ))}
+          {props.badge}
           <PlayerBadges beatmapId={hit.beatmapId} mode={hit.mode} pp={hit.expectedPp ?? hit.pp} gain={hit.gain} />
         </span>
         <span className="map-stats">
@@ -742,11 +768,31 @@ export function MapCard(props: { hit: DiscoverHit; rank: number; showRank: boole
         </span>
       </span>
       <span className="map-side">
+        <span className="map-tools">
+        {props.onDrop && (
+          <button
+            type="button"
+            className="drop-btn"
+            title={t.markNoHelp}
+            aria-label={`${t.markNo}: ${hit.title}`}
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              props.onDrop!(hit);
+            }}
+          >
+            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+              <path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+            </svg>
+          </button>
+        )}
         <PinButton beatmapId={hit.beatmapId} map={pinSource(hit)} />
+        </span>
         <span className="map-pp">
           {formatPp(hit.pp)}
           <small>pp</small>
         </span>
+        {props.note}
         {!props.hideFarm && (
           <span className="farm" title={t.farmHelp}>
             <span className="farm-bar">

@@ -2,6 +2,17 @@ export const LANGS = ["en", "fr", "es", "de", "pt", "pl", "ru", "ko", "ja", "zh"
 export type Lang = (typeof LANGS)[number];
 
 const en: Record<string, string> = {
+  "request.goal": "Enter a pp goal above zero.",
+  "request.tooMany": "Too many requests at once. Wait a minute and try again.",
+  "player.missing": "Player not found on osu!.",
+  "player.same": "Pick two different players.",
+  "replay.unreadable": "This file is not a readable osu! replay.",
+  "replay.unknownMap": "This replay was played on a map osu! does not know (unsubmitted, or an older version of it).",
+  "discord.fullCombo": "Full combo",
+  "discord.map": "Map",
+  "discord.noMaps": "No map found. Widen the range or change the mods.",
+  "discord.farmTitle": "Maps to farm: {range}",
+  "discord.recommendTitle": "Maps picked from the top plays",
   "mods.invalid": "Invalid mod.",
   "mods.unavailable": "The {mod} mod is not available in {mode}.",
   "mods.ezhr": "EZ and HR cannot be used together.",
@@ -48,6 +59,17 @@ const en: Record<string, string> = {
 };
 
 const fr: Record<string, string> = {
+  "request.goal": "Indique un objectif de pp supérieur à zéro.",
+  "request.tooMany": "Trop de requêtes d'un coup. Attends une minute et réessaie.",
+  "player.missing": "Joueur introuvable sur osu!.",
+  "player.same": "Choisis deux joueurs différents.",
+  "replay.unreadable": "Ce fichier n'est pas un replay osu! lisible.",
+  "replay.unknownMap": "Ce replay a été joué sur une map inconnue d'osu! (non envoyée, ou une ancienne version).",
+  "discord.fullCombo": "Full combo",
+  "discord.map": "Map",
+  "discord.noMaps": "Aucune map trouvée. Élargis la fourchette ou change les mods.",
+  "discord.farmTitle": "Maps à farm : {range}",
+  "discord.recommendTitle": "Maps choisies d'après le top",
   "mods.invalid": "Mod invalide.",
   "mods.unavailable": "Le mod {mod} n'est pas disponible en {mode}.",
   "mods.ezhr": "EZ et HR ne peuvent pas être actifs ensemble.",
@@ -94,6 +116,17 @@ const fr: Record<string, string> = {
 };
 
 const es: Record<string, string> = {
+  "request.goal": "Escribe un objetivo de pp mayor que cero.",
+  "request.tooMany": "Demasiadas peticiones a la vez. Espera un minuto e inténtalo de nuevo.",
+  "player.missing": "Jugador no encontrado en osu!.",
+  "player.same": "Elige dos jugadores distintos.",
+  "replay.unreadable": "Este archivo no es un replay de osu! legible.",
+  "replay.unknownMap": "Este replay se jugó en un mapa que osu! no conoce (sin subir, o una versión antigua).",
+  "discord.fullCombo": "Full combo",
+  "discord.map": "Mapa",
+  "discord.noMaps": "No se encontró ningún mapa. Amplía el rango o cambia los mods.",
+  "discord.farmTitle": "Mapas para farmear: {range}",
+  "discord.recommendTitle": "Mapas elegidos según el top",
   "mods.invalid": "Mod no válido.",
   "mods.unavailable": "El mod {mod} no está disponible en {mode}.",
   "mods.ezhr": "EZ y HR no pueden usarse juntos.",
@@ -140,6 +173,17 @@ const es: Record<string, string> = {
 };
 
 const de: Record<string, string> = {
+  "request.goal": "Gib ein pp-Ziel über null ein.",
+  "request.tooMany": "Zu viele Anfragen auf einmal. Warte eine Minute und versuche es erneut.",
+  "player.missing": "Spieler auf osu! nicht gefunden.",
+  "player.same": "Wähle zwei verschiedene Spieler.",
+  "replay.unreadable": "Diese Datei ist kein lesbares osu!-Replay.",
+  "replay.unknownMap": "Dieses Replay wurde auf einer Map gespielt, die osu! nicht kennt (nicht hochgeladen oder ältere Version).",
+  "discord.fullCombo": "Full Combo",
+  "discord.map": "Map",
+  "discord.noMaps": "Keine Map gefunden. Erweitere den Bereich oder ändere die Mods.",
+  "discord.farmTitle": "Maps zum Farmen: {range}",
+  "discord.recommendTitle": "Maps passend zu den Top-Plays",
   "mods.invalid": "Ungültiger Mod.",
   "mods.unavailable": "Der Mod {mod} ist in {mode} nicht verfügbar.",
   "mods.ezhr": "EZ und HR können nicht zusammen genutzt werden.",
@@ -186,6 +230,17 @@ const de: Record<string, string> = {
 };
 
 const pt: Record<string, string> = {
+  "request.goal": "Digite uma meta de pp maior que zero.",
+  "request.tooMany": "Muitos pedidos de uma vez. Espere um minuto e tente de novo.",
+  "player.missing": "Jogador não encontrado no osu!.",
+  "player.same": "Escolha dois jogadores diferentes.",
+  "replay.unreadable": "Este arquivo não é um replay do osu! legível.",
+  "replay.unknownMap": "Este replay foi jogado em um mapa que o osu! não conhece (não enviado ou versão antiga).",
+  "discord.fullCombo": "Full combo",
+  "discord.map": "Mapa",
+  "discord.noMaps": "Nenhum mapa encontrado. Aumente a faixa ou mude os mods.",
+  "discord.farmTitle": "Mapas para farmar: {range}",
+  "discord.recommendTitle": "Mapas escolhidos a partir do top",
   "mods.invalid": "Mod inválido.",
   "mods.unavailable": "O mod {mod} não está disponível em {mode}.",
   "mods.ezhr": "EZ e HR não podem ser usados juntos.",
@@ -232,6 +287,17 @@ const pt: Record<string, string> = {
 };
 
 const pl: Record<string, string> = {
+  "request.goal": "Podaj cel pp większy od zera.",
+  "request.tooMany": "Za dużo zapytań naraz. Odczekaj minutę i spróbuj ponownie.",
+  "player.missing": "Nie znaleziono gracza w osu!.",
+  "player.same": "Wybierz dwóch różnych graczy.",
+  "replay.unreadable": "Ten plik nie jest czytelnym replayem osu!.",
+  "replay.unknownMap": "Ten replay zagrano na mapie, której osu! nie zna (niewysłana lub starsza wersja).",
+  "discord.fullCombo": "Full combo",
+  "discord.map": "Mapa",
+  "discord.noMaps": "Nie znaleziono mapy. Poszerz zakres lub zmień mody.",
+  "discord.farmTitle": "Mapy do farmienia: {range}",
+  "discord.recommendTitle": "Mapy dobrane do najlepszych wyników",
   "mods.invalid": "Nieprawidłowy mod.",
   "mods.unavailable": "Mod {mod} nie jest dostępny w {mode}.",
   "mods.ezhr": "EZ i HR nie mogą być użyte razem.",
@@ -278,6 +344,17 @@ const pl: Record<string, string> = {
 };
 
 const ru: Record<string, string> = {
+  "request.goal": "Укажите цель по pp больше нуля.",
+  "request.tooMany": "Слишком много запросов сразу. Подождите минуту и попробуйте снова.",
+  "player.missing": "Игрок не найден в osu!.",
+  "player.same": "Выберите двух разных игроков.",
+  "replay.unreadable": "Этот файл не является читаемым реплеем osu!.",
+  "replay.unknownMap": "Этот реплей сыгран на карте, которую osu! не знает (не загружена или старая версия).",
+  "discord.fullCombo": "Фулл-комбо",
+  "discord.map": "Карта",
+  "discord.noMaps": "Карты не найдены. Расширьте диапазон или смените моды.",
+  "discord.farmTitle": "Карты для фарма: {range}",
+  "discord.recommendTitle": "Карты, подобранные по топу",
   "mods.invalid": "Неверный мод.",
   "mods.unavailable": "Мод {mod} недоступен в режиме {mode}.",
   "mods.ezhr": "EZ и HR нельзя использовать вместе.",
@@ -324,6 +401,17 @@ const ru: Record<string, string> = {
 };
 
 const ko: Record<string, string> = {
+  "request.goal": "0보다 큰 pp 목표를 입력하세요.",
+  "request.tooMany": "요청이 너무 많아요. 1분 뒤에 다시 시도하세요.",
+  "player.missing": "osu!에서 플레이어를 찾을 수 없어요.",
+  "player.same": "서로 다른 두 플레이어를 고르세요.",
+  "replay.unreadable": "읽을 수 있는 osu! 리플레이 파일이 아니에요.",
+  "replay.unknownMap": "osu!가 모르는 맵의 리플레이예요 (업로드되지 않았거나 이전 버전).",
+  "discord.fullCombo": "풀콤보",
+  "discord.map": "맵",
+  "discord.noMaps": "맵을 찾지 못했어요. 범위를 넓히거나 모드를 바꿔 보세요.",
+  "discord.farmTitle": "파밍용 맵: {range}",
+  "discord.recommendTitle": "탑 플레이로 고른 맵",
   "mods.invalid": "잘못된 모드입니다.",
   "mods.unavailable": "{mode}에서는 {mod} 모드를 쓸 수 없어요.",
   "mods.ezhr": "EZ와 HR은 함께 쓸 수 없어요.",
@@ -370,6 +458,17 @@ const ko: Record<string, string> = {
 };
 
 const ja: Record<string, string> = {
+  "request.goal": "0 より大きい pp の目標を入力してください。",
+  "request.tooMany": "リクエストが多すぎます。1 分待ってからもう一度お試しください。",
+  "player.missing": "osu! でプレイヤーが見つかりません。",
+  "player.same": "異なる 2 人のプレイヤーを選んでください。",
+  "replay.unreadable": "読み取れる osu! リプレイではありません。",
+  "replay.unknownMap": "osu! が知らない譜面のリプレイです（未提出、または古いバージョン）。",
+  "discord.fullCombo": "フルコンボ",
+  "discord.map": "譜面",
+  "discord.noMaps": "譜面が見つかりません。範囲を広げるか Mod を変えてください。",
+  "discord.farmTitle": "ファーム向けの譜面: {range}",
+  "discord.recommendTitle": "トッププレイから選んだ譜面",
   "mods.invalid": "無効な Mod です。",
   "mods.unavailable": "{mode} では {mod} は使えません。",
   "mods.ezhr": "EZ と HR は同時に使えません。",
@@ -416,6 +515,17 @@ const ja: Record<string, string> = {
 };
 
 const zh: Record<string, string> = {
+  "request.goal": "请输入大于零的 pp 目标。",
+  "request.tooMany": "请求过多，请等待一分钟后再试。",
+  "player.missing": "在 osu! 上找不到该玩家。",
+  "player.same": "请选择两名不同的玩家。",
+  "replay.unreadable": "该文件不是可读取的 osu! 回放。",
+  "replay.unknownMap": "该回放所用的谱面 osu! 不认识（未上传或是旧版本）。",
+  "discord.fullCombo": "全连",
+  "discord.map": "谱面",
+  "discord.noMaps": "没有找到谱面。请扩大范围或更换 Mod。",
+  "discord.farmTitle": "刷分谱面：{range}",
+  "discord.recommendTitle": "根据最佳成绩挑选的谱面",
   "mods.invalid": "无效的 Mod。",
   "mods.unavailable": "{mode} 中不能使用 {mod}。",
   "mods.ezhr": "EZ 和 HR 不能同时使用。",

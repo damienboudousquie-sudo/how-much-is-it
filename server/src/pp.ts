@@ -25,6 +25,15 @@ export interface PlayResult {
   clockRate: number;
 }
 
+/** Judgements of a real score, as a replay stores them (geki = perfect in mania). */
+export interface HitCounts {
+  n300: number;
+  n100: number;
+  n50: number;
+  nGeki?: number;
+  nKatu?: number;
+}
+
 interface PerfParts {
   pp: number;
   aim: number | null;
@@ -61,7 +70,7 @@ function runPerf(
   difficulty: DifficultyAttributes,
   mods: { acronym: string }[],
   clockRate: number | undefined,
-  play: { accuracy: number; combo: number | null; misses: number; sliderEndMisses?: number },
+  play: { accuracy: number; combo: number | null; misses: number; sliderEndMisses?: number; hits?: HitCounts },
 ): PerfParts {
   const lazer = !isClassic(mods.map((mod) => mod.acronym));
   // Missed slider ends lower a lazer score's accuracy but cost far less pp than 100s: told
@@ -73,7 +82,8 @@ function runPerf(
     clockRate,
     // CL = an osu!stable score; everything else is scored like osu!lazer.
     lazer,
-    accuracy: play.accuracy,
+    // With the real counts of a replay, nothing has to be guessed from the accuracy.
+    ...(play.hits ?? { accuracy: play.accuracy }),
     misses: play.misses,
     ...(play.combo != null ? { combo: play.combo } : {}),
     ...(endMisses > 0 ? { sliderEndHits: sliders - endMisses } : {}),
@@ -201,6 +211,32 @@ function compute(
       difficultyPp: custom.difficultyPp,
     },
   };
+}
+
+/** pp of a score whose judgements are all known. The map must be loaded. */
+export async function calculateHits(
+  beatmapId: number,
+  mode: Mode,
+  modList: string[],
+  play: { hits: HitCounts; combo: number; misses: number },
+): Promise<number> {
+  try {
+    await loadBeatmapFile(beatmapId);
+    const map = openBeatmap(beatmapId, mode);
+    const mods = sanitizeMods(modList, mode);
+    const arg = modArg(mods);
+    const difficulty = getDifficulty(beatmapId, `${mode}|${mods.join(".")}|mod`, () => {
+      const calculator = new Difficulty({ mods: arg, lazer: !isClassic(mods) });
+      try {
+        return calculator.calculate(map);
+      } finally {
+        calculator.free();
+      }
+    });
+    return runPerf(difficulty, arg, undefined, { accuracy: 100, combo: Math.min(play.combo, difficulty.maxCombo), misses: play.misses, hits: play.hits }).pp;
+  } catch (error) {
+    throw asError(error);
+  }
 }
 
 /** Used by tests. Parses a map, calculates, then frees it. */

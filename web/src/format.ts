@@ -27,6 +27,11 @@ export function formatPp(value: number, digits = 0): string {
   return value.toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
+/** "98,54 %" */
+export function formatAccuracy(value: number): string {
+  return `${formatPp(value, 2)} %`;
+}
+
 export function formatStat(value: number | null): string {
   if (value == null || !Number.isFinite(value)) return "—";
   return value.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });

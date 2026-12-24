@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { MapStyle, Mode, ProfileChoke, ProfileInsights } from "@osu-pp/shared";
 import { useAccount } from "./account";
+import { CopyLink } from "./CopyLink";
+import { Flag, countryName } from "./Flag";
+import { HistoryCharts } from "./History";
+import { playerPath } from "./route";
 import { fetchProfile } from "./api";
+import { formatAccuracy } from "./format";
 import { ModBadges, StarPill } from "./Badges";
 import { fill, useI18n } from "./i18n";
 import { ModeSwitch, usePlayerMode } from "./ModeSwitch";
@@ -101,7 +106,7 @@ interface CardText {
   ifFc: string;
 }
 
-async function drawCard(data: ProfileInsights, userId: number, text: CardText, lang: string): Promise<Blob | null> {
+async function drawCard(data: ProfileInsights, own: boolean, text: CardText, lang: string): Promise<Blob | null> {
   const W = 1200;
   const H = 630;
   const canvas = document.createElement("canvas");
@@ -118,7 +123,7 @@ async function drawCard(data: ProfileInsights, userId: number, text: CardText, l
 
   // Banner.
   const BANNER = 250;
-  const [cover, avatar] = await Promise.all([data.coverUrl ? loadImage("/api/profile/cover") : Promise.resolve(null), loadImage(`/api/avatar/${userId}`)]);
+  const [cover, avatar] = await Promise.all([data.coverUrl ? loadImage(own ? "/api/profile/cover" : `/api/cover/${data.id}?mode=${data.mode}`) : Promise.resolve(null), loadImage(`/api/avatar/${data.id}`)]);
   if (cover) drawCover(ctx, cover, 0, 0, W, BANNER);
   else {
     const g = ctx.createLinearGradient(0, 0, W, BANNER);
@@ -164,7 +169,7 @@ async function drawCard(data: ProfileInsights, userId: number, text: CardText, l
     [text.countryRank, data.countryRank ? `#${num(data.countryRank)}` : "—", "#fff"],
     ["pp", num(data.pp), "#fff"],
   ];
-  if (data.averageAccuracy != null) figures.push([text.acc, `${data.averageAccuracy.toFixed(2)} %`, "#fff"]);
+  if (data.averageAccuracy != null) figures.push([text.acc, formatAccuracy(data.averageAccuracy), "#fff"]);
   let fx = AX;
   for (const [label, value, color] of figures) {
     ctx.fillStyle = "#a3919a";
@@ -227,19 +232,12 @@ async function drawCard(data: ProfileInsights, userId: number, text: CardText, l
 
 /* ---------- page ---------- */
 
-function PlayerCard(props: { data: ProfileInsights; userId: number }) {
+export function PlayerCard(props: { data: ProfileInsights; own: boolean }) {
   const { t, lang } = useI18n();
   const { data } = props;
   const tierColor = TIER_COLOR[tierOf(data.rank)];
   const [saving, setSaving] = useState(false);
   const styleName = (style: string) => t.styles[style as MapStyle] ?? style;
-  const country = data.country?.toUpperCase() ?? null;
-  let countryName = country ?? "";
-  try {
-    if (country) countryName = new Intl.DisplayNames([lang], { type: "region" }).of(country) ?? country;
-  } catch {
-    // Keep the code.
-  }
   const number = (value: number) => Math.round(value).toLocaleString(lang);
 
   async function save() {
@@ -248,8 +246,8 @@ function PlayerCard(props: { data: ProfileInsights; userId: number }) {
     try {
       const blob = await drawCard(
         data,
-        props.userId,
-        { styles: styleName, globalRank: t.globalRank, countryRank: t.countryRank, acc: t.cardAcc, ifFc: t.ifFcTitle },
+        props.own,
+        { styles: styleName, globalRank: t.globalRank, countryRank: t.countryRank, acc: t.cardAcc, ifFc: props.own ? t.ifFcTitle : t.ifFcTitleOther },
         lang,
       );
       if (!blob) return;
@@ -269,22 +267,25 @@ function PlayerCard(props: { data: ProfileInsights; userId: number }) {
   return (
     <section className="pcard">
       <div className="pcard-banner" style={data.coverUrl ? { backgroundImage: `url(${data.coverUrl})` } : undefined}>
+        <span className="pcard-tools">
+        <CopyLink className="pcard-save" path={`${playerPath(data.username)}${data.mode === "osu" ? "" : `?mode=${data.mode}`}`} label={t.copyPageLink} />
         <button type="button" className="pcard-save" onClick={() => void save()} disabled={saving} title={t.cardDownload}>
           <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
             <path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
           {saving ? t.cardSaving : t.cardDownload}
         </button>
+        </span>
       </div>
       <div className="pcard-head">
         {data.avatarUrl && <img className="pcard-avatar" src={data.avatarUrl} alt="" width={104} height={104} />}
         <div className="pcard-who">
           <h1>{data.username}</h1>
-          {country && (
-            <span className="pcard-country">
-              <img src={`https://flagcdn.com/w40/${country.toLowerCase()}.png`} alt="" width={20} height={15} />
-              {countryName}
-            </span>
+          {data.country && (
+            <a className="pcard-country" href={`https://osu.ppy.sh/users/${data.id}`} target="_blank" rel="noreferrer">
+              <Flag code={data.country} />
+              {countryName(data.country, lang)} · osu! ↗
+            </a>
           )}
         </div>
       </div>
@@ -304,7 +305,7 @@ function PlayerCard(props: { data: ProfileInsights; userId: number }) {
         {data.averageAccuracy != null && (
           <div>
             <dt>{t.cardAcc}</dt>
-            <dd>{data.averageAccuracy.toFixed(2)} %</dd>
+            <dd>{formatAccuracy(data.averageAccuracy)}</dd>
           </div>
         )}
       </dl>
@@ -368,7 +369,7 @@ function ChokeRow(props: { choke: ProfileChoke; place: number; onOpen: (choke: P
           <span className="choke-tags">
             {choke.stars != null && <StarPill stars={choke.stars} />}
             <ModBadges mods={choke.mods} nm={t.nm} />
-            {choke.accuracy != null && <span>{choke.accuracy.toFixed(2)} %</span>}
+            {choke.accuracy != null && <span>{formatAccuracy(choke.accuracy)}</span>}
             {choke.misses > 0 && <span className="is-miss">{fill(t.chokeMisses, { n: choke.misses })}</span>}
             {choke.combo != null && choke.maxCombo != null && (
               <span>
@@ -390,13 +391,13 @@ function ChokeRow(props: { choke: ProfileChoke; place: number; onOpen: (choke: P
   );
 }
 
-function IfFc(props: { data: ProfileInsights; onOpen: (choke: ProfileChoke) => void }) {
+export function IfFc(props: { data: ProfileInsights; own: boolean; onOpen: (choke: ProfileChoke) => void }) {
   const { t, lang } = useI18n();
   const { data } = props;
   if (!data.ifFc) {
     return (
       <section className="iffc">
-        <h2>{t.ifFcTitle}</h2>
+        <h2>{props.own ? t.ifFcTitle : t.ifFcTitleOther}</h2>
         <p className="iffc-lead">{fill(t.stdOnly, { mode: modeName(data.mode ?? "osu") })}</p>
       </section>
     );
@@ -406,8 +407,8 @@ function IfFc(props: { data: ProfileInsights; onOpen: (choke: ProfileChoke) => v
   const fcRank = data.ifFc.rank;
   return (
     <section className="iffc">
-      <h2>{t.ifFcTitle}</h2>
-      <p className="iffc-lead">{t.ifFcLead}</p>
+      <h2>{props.own ? t.ifFcTitle : t.ifFcTitleOther}</h2>
+      <p className="iffc-lead">{props.own ? t.ifFcLead : t.ifFcLeadOther}</p>
       {chokes.length === 0 ? (
         <p className="iffc-none">{t.ifFcNone}</p>
       ) : (
@@ -502,8 +503,9 @@ export function ProfilePage(props: { onOpen: (choke: ProfileChoke, mode: Mode) =
       <ModeSwitch value={mode} disabled={!data && !error} onChange={(next) => { trackEvent("profile_mode"); setMode(next); }} />
       {data ? (
         <>
-          <PlayerCard data={data} userId={player} />
-          <IfFc data={data} onOpen={(choke) => props.onOpen(choke, data.mode ?? mode)} />
+          <PlayerCard data={data} own />
+          {data.history && <HistoryCharts history={data.history} own />}
+          <IfFc data={data} own onOpen={(choke) => props.onOpen(choke, data.mode ?? mode)} />
         </>
       ) : error ? (
         <p className="profile-error">{error}</p>

@@ -33,6 +33,17 @@ const EVENTS = new Set([
   "profile_mode",
   "profile_card_download",
   "changelog_open",
+  "pin_no",
+  "search_shared",
+  "goal_set",
+  "compare",
+  "player_open",
+  "replay_read",
+  "collection_export",
+  "auto_speed",
+  "auto_loop",
+  "discord_click",
+  "account_deleted",
   "mode_change",
   "style_filter",
   "mod_filter",
@@ -159,18 +170,20 @@ const bump = (record: Record<string, number>, key: string, by = 1) => {
 
 const text = (value: unknown, max: number) => (typeof value === "string" ? value.replace(/[\u0000-\u001f]/g, "").trim().slice(0, max) : "");
 
-/** Short page kind from the hash route: maps:osu, beatmap, pinned, foryou… */
-function pageOf(path: string): string {
-  const hash = path.replace(/^.*#\/?/, "");
-  const parts = hash.split("/").filter(Boolean);
-  if (parts[1] === "b" || parts[0] === "b") return "beatmap";
-  if (parts[1] === "maps") return `maps:${parts[0]}`;
-  return (parts[0] ?? "maps").slice(0, 20) || "maps";
+const PAGES = new Set(["new", "popular", "players", "compare", "foryou", "goal", "profile", "pinned", "changelog", "legal", "feedback"]);
+
+/** Short page kind from the address: maps:osu, beatmap, player, pinned, foryou… Never which player. */
+export function pageOf(path: string): string {
+  const parts = path.replace(/[?#].*$/, "").split("/").filter(Boolean);
+  if (parts.length === 0) return "maps:osu";
+  if (parts[0] === "b") return "beatmap";
+  if (parts[0] === "u") return "player";
+  if (parts[0] === "maps") return /^(osu|taiko|catch|mania)$/.test(parts[1] ?? "") ? `maps:${parts[1]}` : "maps:osu";
+  return PAGES.has(parts[0]!) ? parts[0]! : "other";
 }
 
 function beatmapOf(path: string): string | null {
-  const match = path.match(/#\/?\w+\/b\/(\d{1,10})/);
-  return match ? match[1] : null;
+  return path.match(/^\/b\/(\d{1,10})/)?.[1] ?? null;
 }
 
 function sourceOf(referrer: string, ownHost: string): { host: string; page: string } | null {

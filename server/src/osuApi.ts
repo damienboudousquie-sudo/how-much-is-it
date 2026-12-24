@@ -9,6 +9,7 @@ import {
 import { AppError } from "./errors";
 import { tr } from "./locale";
 import { Lru } from "./lru";
+import { API_VERSION } from "./osuPlayer";
 
 const API = "https://osu.ppy.sh/api/v2";
 const TOKEN_URL = "https://osu.ppy.sh/oauth/token";
@@ -309,7 +310,7 @@ async function requestToken(): Promise<string> {
   return token.access;
 }
 
-async function apiGet(path: string, signal?: AbortSignal): Promise<unknown> {
+async function apiGet(path: string, signal?: AbortSignal, current = false): Promise<unknown> {
   if (Date.now() < limitedUntil) {
     const seconds = Math.max(1, Math.ceil((limitedUntil - Date.now()) / 1000));
     throw new AppError("rate_limited", tr("search.osuWait", { seconds }), 429);
@@ -324,6 +325,7 @@ async function apiGet(path: string, signal?: AbortSignal): Promise<unknown> {
       headers: {
         Accept: "application/json",
         Authorization: `Bearer ${access}`,
+        ...(current ? { "x-api-version": API_VERSION } : {}),
       },
       signal: signals,
     });
@@ -559,9 +561,9 @@ export async function rankForPp(pp: number, anchor?: { pp: number; rank: number 
   return { rank: Math.max(floor.rank + 1, Math.round(rank)), exact: false };
 }
 
-/** For background jobs (the "who plays what" crawler): a GET with the app token. */
-export function appGet(path: string, signal?: AbortSignal): Promise<unknown> {
-  return apiGet(path, signal);
+/** A GET with the site's own key. `current`: scores in the current format (see osuPlayer.ts). */
+export function appGet(path: string, signal?: AbortSignal, current = false): Promise<unknown> {
+  return apiGet(path, signal, current);
 }
 
 /** Whether osu! asked us to slow down right now (background jobs wait it out). */

@@ -65,10 +65,11 @@ export function PinButton(props: { beatmapId: number; map: PinSource; large?: bo
   const choose = (value: MapMark | null) => (event: MouseEvent) => {
     hold(event);
     account.setMark(props.beatmapId, value, props.map);
-    trackEvent(value === "farm" ? "pin_farm" : value === "done" ? "pin_done" : "pin_clear");
+    trackEvent(value === "farm" ? "pin_farm" : value === "done" ? "pin_done" : value === "no" ? "pin_no" : "pin_clear");
     setMenu(null);
   };
   const stop = (event: { stopPropagation(): void }) => event.stopPropagation();
+  const name = mark === "farm" ? t.markFarm : mark === "done" ? t.markDone : mark === "no" ? t.markNo : t.pin;
 
   return (
     <>
@@ -78,11 +79,11 @@ export function PinButton(props: { beatmapId: number; map: PinSource; large?: bo
         className={`pin-btn${mark ? ` pinned-${mark}` : ""}${props.large ? " large" : ""}`}
         aria-haspopup="menu"
         aria-expanded={menu != null}
-        title={mark === "farm" ? t.markFarm : mark === "done" ? t.markDone : t.pin}
+        title={name}
         onClick={open}
       >
         <PinIcon filled={mark != null} />
-        {props.large ? (mark === "farm" ? t.markFarm : mark === "done" ? t.markDone : t.pin) : null}
+        {props.large ? name : null}
       </button>
       {menu &&
         createPortal(
@@ -94,6 +95,10 @@ export function PinButton(props: { beatmapId: number; map: PinSource; large?: bo
             <button type="button" role="menuitemradio" aria-checked={mark === "done"} className="is-done" onClick={choose("done")}>
               <span className="pin-swatch" aria-hidden="true" />
               {t.markDone}
+            </button>
+            <button type="button" role="menuitemradio" aria-checked={mark === "no"} className="is-no" title={t.markNoHelp} onClick={choose("no")}>
+              <span className="pin-swatch" aria-hidden="true" />
+              {t.markNo}
             </button>
             {mark && (
               <button type="button" role="menuitem" className="clear" onClick={choose(null)}>
@@ -173,11 +178,56 @@ export function PlayerBadges(props: { beatmapId: number; mode: Mode; pp: number;
   );
 }
 
+/** Asks once more, then deletes everything the site keeps about the player. */
+function DeleteDialog(props: { onClose: () => void }) {
+  const { t } = useI18n();
+  const account = useAccount();
+  const [state, setState] = useState<"ask" | "busy" | "failed">("ask");
+  const { onClose } = props;
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [onClose]);
+  return createPortal(
+    <div className="modal-shade" onPointerDown={(event) => event.target === event.currentTarget && onClose()}>
+      <div className="feedback-dialog" role="alertdialog" aria-label={t.deleteAccount}>
+        <div className="feedback-head">
+          <h2>{t.deleteAccount}</h2>
+        </div>
+        <p className="help">{t.deleteText}</p>
+        {state === "failed" && <p className="feedback-error">{t.searchFailed}</p>}
+        <div className="dialog-actions">
+          <button type="button" className="button ghost" onClick={onClose}>
+            {t.cancel}
+          </button>
+          <button
+            type="button"
+            className="button danger"
+            disabled={state === "busy"}
+            onClick={() => {
+              setState("busy");
+              void account.deleteAll().then((ok) => {
+                if (ok) trackEvent("account_deleted");
+                else setState("failed");
+              });
+            }}
+          >
+            {t.deleteYes}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 /** Sign in with osu!, or the signed-in player with a small menu. */
-export function AccountButton(props: { onPinned(): void; onFeedback(): void; onForYou(): void; onStats(): void; onProfile(): void }) {
+export function AccountButton(props: { onPinned(): void; onFeedback(): void; onForYou(): void; onGoal(): void; onStats(): void; onProfile(): void }) {
   const { t } = useI18n();
   const account = useAccount();
   const [open, setOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -197,7 +247,7 @@ export function AccountButton(props: { onPinned(): void; onFeedback(): void; onF
   if (!account.ready) return null;
   if (account.profile) {
     const profile = account.profile;
-    const count = Object.keys(account.marks).length;
+    const count = Object.values(account.marks).filter((mark) => mark !== "no").length;
     return (
       <div className="account" ref={box}>
         <button type="button" className="account-who" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
@@ -230,6 +280,16 @@ export function AccountButton(props: { onPinned(): void; onFeedback(): void; onF
             >
               {t.forYou}
               <span className="beta-badge">{t.experimental}</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                props.onGoal();
+              }}
+            >
+              {t.navGoal}
             </button>
             <button
               type="button"
@@ -277,8 +337,20 @@ export function AccountButton(props: { onPinned(): void; onFeedback(): void; onF
             >
               {t.logout}
             </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="out"
+              onClick={() => {
+                setOpen(false);
+                setDeleting(true);
+              }}
+            >
+              {t.deleteAccount}
+            </button>
           </div>
         )}
+        {deleting && <DeleteDialog onClose={() => setDeleting(false)} />}
       </div>
     );
   }

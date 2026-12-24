@@ -72,6 +72,36 @@ export function prefetchMap(beatmapId: number, beatmapsetId: number | null): voi
   }).catch(() => prefetched.delete(beatmapId));
 }
 
+const enc = encodeURIComponent;
+
+export function fetchUser(name: string, mode: string | null, signal?: AbortSignal): Promise<import("@osu-pp/shared").ProfileInsights> {
+  return request(`/api/user/${enc(name)}${mode ? `?mode=${mode}` : ""}`, { signal });
+}
+
+export function fetchCompare(a: string, b: string, mode: string | null, signal?: AbortSignal): Promise<import("@osu-pp/shared").CompareResponse> {
+  return request(`/api/compare?a=${enc(a)}&b=${enc(b)}${mode ? `&mode=${mode}` : ""}`, { signal });
+}
+
+export function fetchGoal(pp: number, mode: string, signal?: AbortSignal): Promise<import("@osu-pp/shared").GoalResponse> {
+  return request(`/api/goal?pp=${pp}&mode=${mode}`, { signal });
+}
+
+export function fetchNew(mode: string, mods: string, days: number, signal?: AbortSignal): Promise<import("@osu-pp/shared").NewMapsResponse> {
+  return request(`/api/new?mode=${mode}&mods=${mods}&days=${days}`, { signal });
+}
+
+export function fetchPopular(mode: string, pp: number, signal?: AbortSignal): Promise<import("@osu-pp/shared").PopularResponse> {
+  return request(`/api/popular?mode=${mode}&pp=${pp}`, { signal });
+}
+
+export function sendReplay(replay: import("@osu-pp/shared").ReplayRequest): Promise<import("@osu-pp/shared").ReplayResponse> {
+  return request("/api/replay", { method: "POST", body: JSON.stringify(replay) });
+}
+
+export function fetchChecksums(ids: number[]): Promise<import("@osu-pp/shared").CollectionResponse> {
+  return request("/api/collection", { method: "POST", body: JSON.stringify({ ids }) });
+}
+
 export function fetchProfile(mode: string, signal?: AbortSignal): Promise<import("@osu-pp/shared").ProfileInsights> {
   return request(`/api/profile?mode=${encodeURIComponent(mode)}`, { signal });
 }

@@ -16,6 +16,7 @@ export function SearchBox(props: {
   compact: boolean;
   onOpen: (target: OpenTarget) => void;
   onOpenSet: (setId: number) => void;
+  onOpenUser: (name: string, mode?: Mode) => void;
   busy: boolean;
 }) {
   const { t } = useI18n();
@@ -109,6 +110,11 @@ export function SearchBox(props: {
 
   function submit() {
     if (parsed.kind === "beatmap") return choose({ id: parsed.beatmapId, mode: parsed.modeHint ?? "osu", setId: parsed.beatmapsetId });
+    if (parsed.kind === "user") {
+      setOpen(false);
+      inputRef.current?.blur();
+      return props.onOpenUser(parsed.user, parsed.modeHint);
+    }
     if (parsed.kind === "beatmapset") {
       setOpen(false);
       return props.onOpenSet(parsed.beatmapsetId);

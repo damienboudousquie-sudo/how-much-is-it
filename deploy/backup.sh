@@ -10,6 +10,6 @@ VOLUME=$(docker volume ls -q --filter label=com.docker.compose.volume=app-cache 
 [ -n "$VOLUME" ] || { echo "no app-cache volume"; exit 1; }
 STAMP=$(date +%Y-%m-%d)
 docker run --rm -v "$VOLUME":/data:ro -v "$DEST":/backup alpine:3 \
-  sh -c "cd /data && tar czf /backup/how-much-is-it-$STAMP.tar.gz \$(ls -d patterns-v*.json.gz accounts feedback stats who-plays scan-state.json 2>/dev/null)"
+  sh -c "cd /data && tar czf /backup/how-much-is-it-$STAMP.tar.gz \$(ls -d patterns-v*.json.gz accounts history opted-out.json feedback stats who-plays scan-state.json 2>/dev/null)"
 ls -1t "$DEST"/how-much-is-it-*.tar.gz | tail -n +$((KEEP + 1)) | xargs -r rm -f
 echo "backup: $DEST/how-much-is-it-$STAMP.tar.gz"

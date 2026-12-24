@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { StatsResponse } from "@osu-pp/shared";
 import { useAccount } from "./account";
+import { Flag as SiteFlag } from "./Flag";
 import { useI18n } from "./i18n";
 
 /** A small flag picture: Windows draws no flag emoji, so emoji would show as two letters. */
 function Flag(props: { code: string }) {
   if (!/^[A-Z]{2}$/.test(props.code)) return <span className="stats-flag unknown" aria-hidden="true" />;
-  return <img className="stats-flag" src={`https://flagcdn.com/w40/${props.code.toLowerCase()}.png`} alt="" width={20} height={15} loading="lazy" />;
+  return <SiteFlag className="stats-flag" code={props.code} />;
 }
 
 const SPANS = [1, 7, 30, 90] as const;
@@ -85,7 +86,7 @@ export function StatsPage() {
 
   const number = (value: number) => Math.round(value).toLocaleString(lang);
   const percent = (value: number) => `${Math.round(value * 100)} %`;
-  const named: Record<string, string> = { beatmap: t.statsMapPage, foryou: t.forYou, pinned: t.pinnedMaps, feedback: t.feedbackInbox, stats: t.stats, profile: t.myProfile, changelog: t.changelogTitle, legal: t.legalLink };
+  const named: Record<string, string> = { beatmap: t.statsMapPage, foryou: t.forYou, pinned: t.pinnedMaps, feedback: t.feedbackInbox, stats: t.stats, profile: t.myProfile, changelog: t.changelogTitle, legal: t.legalLink, new: t.navNew, popular: t.navPopular, players: t.navPlayers, player: t.playersTitle, compare: t.compareTitle, goal: t.navGoal };
   const pageName = (key: string) => (key.startsWith("maps:") ? `${t.statsMapsList} (${key.slice(5)})` : (named[key] ?? key));
   const deviceName: Record<string, string> = { desktop: t.statsDesktop, mobile: t.statsMobile, tablet: t.statsTablet };
   const eventName: Record<string, string> = {
@@ -105,6 +106,17 @@ export function StatsPage() {
     profile_mode: `${t.myProfile} · ${t.modeSwitch}`,
     profile_card_download: `${t.myProfile} · PNG`,
     changelog_open: t.changelogTitle,
+    pin_no: t.markNo,
+    search_shared: t.shareSearch,
+    goal_set: t.navGoal,
+    compare: t.compareTitle,
+    player_open: t.navPlayers,
+    replay_read: t.replayButton,
+    collection_export: t.collectionButton,
+    auto_speed: `${t.watchAuto} · ${t.playerSpeed}`,
+    auto_loop: `${t.watchAuto} · ${t.playerLoop}`,
+    discord_click: t.discordAdd,
+    account_deleted: t.deleteAccount,
     mode_change: t.statsEvMode,
   };
 

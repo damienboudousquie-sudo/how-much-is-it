@@ -33,6 +33,8 @@ interface AccountState {
   setMark(beatmapId: number, mark: MapMark | null, map?: PinSource): void;
   gainFor(beatmapId: number, pp: number): number;
   logout(): void;
+  /** Deletes the account and everything kept with it. False when it did not work. */
+  deleteAll(): Promise<boolean>;
 }
 
 const AccountContext = createContext<AccountState | null>(null);
@@ -161,6 +163,17 @@ export function AccountProvider(props: { children: ReactNode }) {
     });
   }, []);
 
+  const deleteAll = useCallback(async () => {
+    try {
+      const response = await fetch("/api/me", { method: "DELETE", credentials: "same-origin" });
+      if (!response.ok) return false;
+    } catch {
+      return false;
+    }
+    setMe((current) => (current ? { ...current, signedIn: false, profile: null, marks: {}, pins: {}, top: [], admin: false } : current));
+    return true;
+  }, []);
+
   const value = useMemo<AccountState>(
     () => ({
       ready: me != null,
@@ -177,8 +190,9 @@ export function AccountProvider(props: { children: ReactNode }) {
       setMark,
       gainFor: (beatmapId, pp) => ppGain(top, beatmapId, pp),
       logout,
+      deleteAll,
     }),
-    [me, signedIn, marks, pins, top, topById, setMark, logout, loginError],
+    [me, signedIn, marks, pins, top, topById, setMark, logout, deleteAll, loginError],
   );
 
   return <AccountContext.Provider value={value}>{props.children}</AccountContext.Provider>;

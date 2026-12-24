@@ -12,6 +12,18 @@ import { host, port, repoRoot } from "./env";
 import { AppError } from "./errors";
 import { currentUser, isAdmin } from "./account";
 import { addFeedback, deleteFeedback, listFeedback, updateFeedback } from "./feedback";
+import { visitorOf, rateKey } from "./cloudflare";
+import { comparePlayers } from "./compare";
+import { discordInvite, registerCommands, registerDiscord } from "./discord";
+import { goal } from "./goal";
+import { allowed, foreignPage, tooMany, weightOf } from "./limits";
+import { mapInfos } from "./mapMeta";
+import { newMaps, startNewMapsJob } from "./newMaps";
+import { registerPages } from "./pages";
+import { publicPlayer } from "./players";
+import { popularMaps } from "./popular";
+import { parseReplay, replayPp } from "./replay";
+import { deleteAccount, startHistoryJob } from "./account";
 import { completeLogin, loginErrorCookie, loginRedirect, logout, me, publicUrl, SESSION_MAX_AGE, sessionCookie, sessionFromCookie, setMarks, stateCookie, stateFromCookie } from "./account";
 import { handleShutdown } from "./shutdown";
 import { bindLang, tr } from "./locale";
@@ -20,7 +32,7 @@ import { fetchBeatmapText } from "./beatmapCache";
 import { mapAudio } from "./audio";
 import { recommend } from "./recommend";
 import { neighbourStats, startNeighbourCrawler } from "./neighbors";
-import { avatarBytes, coverBytes, profileInsights } from "./profile";
+import { avatarBytes, coverBytes, flagBytes, profileInsights, publicInsights } from "./profile";
 import { readStats, recordEvent, recordHit, recordLeave } from "./stats";
 import { catalogHealth, startCatalogueWarmer, warmerStatus } from "./ppDb";
 import { scanStatus, startFullScan } from "./scan";
@@ -37,10 +49,47 @@ const siteHost = (() => {
   }
 })();
 
+/**
+ * What the page may load and where it may be shown. Scripts only come from the site itself,
+ * so text written by someone else (a map title, a player name) can never run as code.
+ */
+const SECURITY_HEADERS: [string, string][] = [
+  [
+    "content-security-policy",
+    [
+      "default-src 'self'",
+      "script-src 'self'",
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: blob: https://assets.ppy.sh https://a.ppy.sh https://i.ppy.sh https://osu.ppy.sh",
+      "media-src 'self' blob: https://b.ppy.sh",
+      "font-src 'self'",
+      "connect-src 'self' blob:",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      "frame-ancestors 'none'",
+    ].join("; "),
+  ],
+  ["x-content-type-options", "nosniff"],
+  ["x-frame-options", "DENY"],
+  ["referrer-policy", "strict-origin-when-cross-origin"],
+  ["permissions-policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()"],
+  ["cross-origin-opener-policy", "same-origin"],
+  ...(publicUrl().startsWith("https://") ? ([["strict-transport-security", "max-age=31536000"]] as [string, string][]) : []),
+];
+
+app.addHook("onRequest", async (request, reply) => {
+  const weight = weightOf(request.url);
+  if (weight && !allowed(rateKey(visitorOf(request).ip), weight)) {
+    bindLang(request.headers["x-lang"]);
+    reply.header("retry-after", "60");
+    return sendError(reply, tooMany());
+  }
+});
+
 app.addHook("onRequest", (request, reply, done) => {
   bindLang(request.headers["x-lang"]);
-  reply.header("x-content-type-options", "nosniff");
-  reply.header("x-frame-options", "SAMEORIGIN");
+  for (const [name, value] of SECURITY_HEADERS) reply.header(name, value);
   // One address for the site: a sign-in made on the bare domain is not seen on www.
   if (siteHost && request.method === "GET" && request.headers.host === `www.${siteHost}` && !request.url.startsWith("/api/")) {
     reply.redirect(`${publicUrl()}${request.url}`, 301);
@@ -49,12 +98,19 @@ app.addHook("onRequest", (request, reply, done) => {
   done();
 });
 
+/** Another site's page may not act for a visitor: changes only come from pages of this site. */
+app.addHook("onRequest", async (request, reply) => {
+  if (request.method === "GET" || request.method === "HEAD" || request.url.startsWith("/api/discord")) return;
+  if (foreignPage(request.headers)) return sendError(reply, new AppError("invalid", "Bad request.", 403));
+});
+
 /** JSON answers (a page of maps is ~30 KB) are compressed; files are served pre-compressed. */
 app.addHook("onSend", async (request, reply, payload) => {
   if (typeof payload !== "string" || payload.length < 1024) return payload;
-  if (!String(reply.getHeader("content-type") ?? "").includes("application/json")) return payload;
+  if (!/application\/(json|xml)|text\/html/.test(String(reply.getHeader("content-type") ?? ""))) return payload;
   const accepts = String(request.headers["accept-encoding"] ?? "");
-  reply.header("vary", "accept-encoding");
+  const vary = reply.getHeader("vary");
+  reply.header("vary", vary ? `${String(vary)}, accept-encoding` : "accept-encoding");
   if (/\bbr\b/.test(accepts)) {
     reply.header("content-encoding", "br");
     return brotliCompressSync(payload, { params: { [constants.BROTLI_PARAM_QUALITY]: 4 } });
@@ -91,7 +147,7 @@ function abortOnClose(reply: FastifyReply): AbortController {
   return controller;
 }
 
-app.get("/api/health", async () => ({ ok: true as const, apiKeyConfigured: apiKeyConfigured() }));
+app.get("/api/health", async () => ({ ok: true as const, apiKeyConfigured: apiKeyConfigured(), discordInvite: discordInvite() }));
 
 /** Requests to the pp catalogue mirror, for troubleshooting. */
 app.get("/api/health/catalog", async () => ({ ...catalogHealth(), warmer: warmerStatus(), whoPlays: neighbourStats() }));
@@ -292,6 +348,102 @@ app.get("/api/profile/cover", async (request, reply) => {
   }
 });
 
+/** The banner of a public player page, for its PNG card. Read from the page's own data, never from an address given here. */
+app.get("/api/cover/:id", async (request, reply) => {
+  const id = String((request.params as { id: string }).id);
+  if (!/^\d{1,10}$/.test(id)) return reply.code(400).send();
+  try {
+    const image = await coverBytes((await publicPlayer(id, askedMode(request.query))).profile.coverUrl);
+    if (!image) return reply.code(404).send();
+    return reply.header("cache-control", "public, max-age=3600").header("content-type", image.type).send(image.body);
+  } catch {
+    return reply.code(502).send();
+  }
+});
+
+/* ---------- any player ---------- */
+
+app.get("/api/user/:name", async (request, reply) => {
+  try {
+    reply.header("cache-control", "no-store");
+    return await publicInsights(String((request.params as { name?: string }).name ?? ""), askedMode(request.query));
+  } catch (error) {
+    return sendError(reply, error);
+  }
+});
+
+app.get("/api/compare", async (request, reply) => {
+  try {
+    reply.header("cache-control", "no-store");
+    const { a, b } = request.query as { a?: string; b?: string };
+    return await comparePlayers(String(a ?? ""), String(b ?? ""), askedMode(request.query));
+  } catch (error) {
+    return sendError(reply, error);
+  }
+});
+
+/** Maps and scores that lead the signed-in player to a pp total. */
+app.get("/api/goal", async (request, reply) => {
+  try {
+    reply.header("cache-control", "no-store");
+    return await goal(sessionFromCookie(request.headers.cookie), Number((request.query as { pp?: string }).pp), askedMode(request.query));
+  } catch (error) {
+    return sendError(reply, error);
+  }
+});
+
+/* ---------- lists ---------- */
+
+app.get("/api/new", async (request, reply) => {
+  try {
+    const query = request.query as { mods?: string; days?: string };
+    const days = Math.max(1, Math.min(31, Math.round(Number(query.days) || 7)));
+    return newMaps(askedMode(request.query) ?? "osu", String(query.mods ?? "NM"), days);
+  } catch (error) {
+    return sendError(reply, error);
+  }
+});
+
+app.get("/api/popular", async (request, reply) => {
+  try {
+    const pp = Number((request.query as { pp?: string }).pp);
+    if (!Number.isFinite(pp) || pp <= 0 || pp > 40_000) throw new InputError("request.goal");
+    return await popularMaps(askedMode(request.query) ?? "osu", pp);
+  } catch (error) {
+    return sendError(reply, error);
+  }
+});
+
+/** pp of a replay read in the browser: only its judgements arrive here, never the file. */
+app.post("/api/replay", async (request, reply) => {
+  try {
+    return await replayPp(parseReplay(request.body));
+  } catch (error) {
+    return sendError(reply, error);
+  }
+});
+
+/** Checksums of maps, to build an osu! collection in the browser. */
+app.post("/api/collection", async (request, reply) => {
+  try {
+    const raw = (request.body as { ids?: unknown } | null)?.ids;
+    const ids = (Array.isArray(raw) ? raw : []).filter((id): id is number => Number.isInteger(id) && id > 0 && id <= 2_147_483_647).slice(0, 1000);
+    const infos = await mapInfos(ids);
+    return { checksums: Object.fromEntries([...infos].filter(([, info]) => info.md5).map(([id, info]) => [id, info.md5])) };
+  } catch (error) {
+    return sendError(reply, error);
+  }
+});
+
+/** Country flags served from here, so that no other company sees who visits. */
+app.get("/api/flag/:code", async (request, reply) => {
+  const code = String((request.params as { code: string }).code).toLowerCase();
+  if (!/^[a-z]{2}$/.test(code)) return reply.code(404).send();
+  const image = await flagBytes(code).catch(() => null);
+  if (!image) return reply.code(404).send();
+  return reply.header("cache-control", "public, max-age=2592000").header("content-type", "image/png").send(image);
+});
+
 /** Avatars served from this origin, so the player card can be exported as a PNG. */
 app.get("/api/avatar/:id", async (request, reply) => {
   const id = Number((request.params as { id: string }).id);
@@ -310,12 +462,12 @@ app.get("/api/avatar/:id", async (request, reply) => {
 /* ---------- visit stats (owner only) ---------- */
 
 function hitInput(request: { body: unknown; headers: Record<string, string | string[] | undefined>; ip: string }) {
-  const country = request.headers["cf-ipcountry"];
+  const { ip, country } = visitorOf(request);
   return {
     body: request.body,
-    ip: clientIp(request),
+    ip,
     userAgent: String(request.headers["user-agent"] ?? ""),
-    country: typeof country === "string" ? country.toUpperCase() : undefined,
+    country,
     lang: String(request.headers["x-lang"] ?? ""),
     host: String(request.headers.host ?? ""),
     signedIn: currentUser(sessionFromCookie(request.headers.cookie as string | undefined)) != null,
@@ -349,12 +501,6 @@ app.get("/api/stats", async (request, reply) => {
 
 /* ---------- feedback ---------- */
 
-function clientIp(request: { headers: Record<string, string | string[] | undefined>; ip: string }): string {
-  const header = request.headers["cf-connecting-ip"] ?? request.headers["x-forwarded-for"];
-  const value = Array.isArray(header) ? header[0] : header;
-  return (value ?? request.ip).split(",")[0].trim();
-}
-
 function requireAdmin(cookie: string | undefined): void {
   const user = currentUser(sessionFromCookie(cookie));
   if (!user) throw new AppError("signed_out", "Sign in with osu! first.", 401);
@@ -365,7 +511,7 @@ app.post("/api/feedback", async (request, reply) => {
   try {
     const user = currentUser(sessionFromCookie(request.headers.cookie));
     const lang = String(request.headers["x-lang"] ?? "");
-    await addFeedback(request.body, clientIp(request), user ? { id: user.id, username: user.username } : null, lang);
+    await addFeedback(request.body, rateKey(visitorOf(request).ip), user ? { id: user.id, username: user.username } : null, lang);
     return { ok: true };
   } catch (error) {
     return sendError(reply, error);
@@ -418,6 +564,17 @@ app.get("/api/me", async (request, reply) => {
   }
 });
 
+/** Everything kept about the signed-in player, deleted for good. */
+app.delete("/api/me", async (request, reply) => {
+  try {
+    await deleteAccount(sessionFromCookie(request.headers.cookie));
+    reply.header("set-cookie", sessionCookie("", 0));
+    return { ok: true };
+  } catch (error) {
+    return sendError(reply, error);
+  }
+});
+
 app.put("/api/me/marks", async (request, reply) => {
   try {
     const body = (request.body ?? {}) as { marks?: unknown; pins?: unknown };
@@ -451,11 +608,16 @@ app.setErrorHandler((error, request, reply) => {
   reply.status(500).send({ error: { code: "unavailable", message: tr("internal") } });
 });
 
+registerDiscord(app);
+
 const webRoot = join(repoRoot, "web", "dist");
 if (existsSync(webRoot)) {
+  registerPages(app);
   await app.register(fastifyStatic, {
     root: webRoot,
     preCompressed: true,
+    // "/" is one of the pages (pages.ts), with the others.
+    index: false,
     // In @fastify/static 10 this receives the Fastify reply, not the raw Node response.
     setHeaders(reply: FastifyReply, path: string) {
       // Vite fingerprints everything under assets/, so it never changes under the same name.
@@ -474,3 +636,6 @@ warmFinderIndex();
 startNeighbourCrawler();
 startFullScan();
 startCatalogueWarmer();
+startNewMapsJob();
+if (apiKeyConfigured()) startHistoryJob();
+void registerCommands((message) => app.log.info(message));

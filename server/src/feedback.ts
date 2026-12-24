@@ -10,6 +10,8 @@ import { AppError } from "./errors";
 const DIR = join(repoRoot, "cache", "feedback");
 const FILE = join(DIR, "feedback.json");
 const MAX_ITEMS = 2000;
+/** Messages are kept two years at most (said on the legal page). */
+const KEEP_MS = 730 * 86_400_000;
 const KINDS = new Set<FeedbackKind>(["bug", "idea", "other"]);
 
 let items: FeedbackItem[] | null = null;
@@ -19,7 +21,8 @@ async function load(): Promise<FeedbackItem[]> {
   if (items) return items;
   try {
     const parsed = JSON.parse(await readFile(FILE, "utf8")) as unknown;
-    items = Array.isArray(parsed) ? (parsed as FeedbackItem[]) : [];
+    const oldest = Date.now() - KEEP_MS;
+    items = (Array.isArray(parsed) ? (parsed as FeedbackItem[]) : []).filter((item) => !(Date.parse(item.at) < oldest));
   } catch {
     items = [];
   }
@@ -81,6 +84,14 @@ export async function updateFeedback(id: string, done: boolean): Promise<void> {
   const item = (await load()).find((entry) => entry.id === id);
   if (!item) throw new AppError("not_found", "Not found.", 404);
   item.done = done;
+  await save();
+}
+
+/** A player deleted their data: their messages stay, without their name. */
+export async function forgetAuthor(userId: number): Promise<void> {
+  const mine = (await load()).filter((item) => item.user?.id === userId);
+  if (mine.length === 0) return;
+  for (const item of mine) item.user = null;
   await save();
 }
 

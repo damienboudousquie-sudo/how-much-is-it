@@ -1,4 +1,4 @@
-import { formatDay, LAST_UPDATE } from "./Changelog";
+import { formatDay, LAST_UPDATE } from "./day";
 import { CHANGELOG_PATH } from "./route";
 import { useEffect, useRef, useState } from "react";
 import { trackEvent } from "./track";

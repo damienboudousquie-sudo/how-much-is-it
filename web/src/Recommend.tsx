@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { trackEvent } from "./track";
 import type { DiscoverHit, MapStyle, Mode, RecommendResponse, UserProfile } from "@osu-pp/shared";
 import { useAccount } from "./account";
+import { Flag, countryName } from "./Flag";
+import { pinSource } from "./Marks";
 import { MapCard } from "./Finder";
 import { formatPp } from "./format";
 import { currentLang, fill, useI18n } from "./i18n";
@@ -35,23 +37,16 @@ function PlayerCard(props: { profile?: UserProfile | null }) {
   const account = useAccount();
   const profile = props.profile ?? account.profile;
   if (!profile) return null;
-  const country = profile.country?.toUpperCase() ?? null;
-  let countryName = country ?? "";
-  try {
-    if (country) countryName = new Intl.DisplayNames([lang], { type: "region" }).of(country) ?? country;
-  } catch {
-    // Keep the code.
-  }
   const number = (value: number) => value.toLocaleString(lang);
   return (
-    <a className="player-card" href={`https://osu.ppy.sh/users/${profile.id}`} target="_blank" rel="noreferrer">
+    <a className="player-card" href="/profile">
       {profile.avatarUrl && <img className="player-avatar" src={profile.avatarUrl} alt="" width={64} height={64} />}
       <span className="player-main">
         <span className="player-name">{profile.username}</span>
-        {country && (
+        {profile.country && (
           <span className="player-country">
-            <img src={`https://flagcdn.com/w40/${country.toLowerCase()}.png`} alt="" width={20} height={15} />
-            {countryName}
+            <Flag code={profile.country} />
+            {countryName(profile.country, lang)}
           </span>
         )}
       </span>
@@ -123,6 +118,15 @@ export function ForYou(props: { onOpen(hit: DiscoverHit): void }) {
       alive = false;
     };
   }, [signedIn, round, account.top.length, mode]);
+
+  // "Not for me": gone from the list at once, with a way back for a slip of the finger.
+  const [dropped, setDropped] = useState<DiscoverHit | null>(null);
+  const drop = (hit: DiscoverHit) => {
+    trackEvent("pin_no");
+    account.setMark(hit.beatmapId, "no", pinSource(hit));
+    setDropped(hit);
+  };
+  const results = data?.results.filter((hit) => account.markOf(hit.beatmapId) !== "no") ?? [];
 
   if (!account.ready) return null;
 
@@ -204,9 +208,26 @@ export function ForYou(props: { onOpen(hit: DiscoverHit): void }) {
       {data && data.results.length === 0 && !loading && <p className="empty">{t.forYouEmpty}</p>}
       {data && data.results.length > 0 && (
         <div className="map-list">
-          {data.results.map((hit, index) => (
-            <MapCard key={`${hit.beatmapId}:${hit.mods.join("")}`} hit={hit} rank={index + 1} showRank onOpen={props.onOpen} />
+          {results.map((hit, index) => (
+            <MapCard key={`${hit.beatmapId}:${hit.mods.join("")}`} hit={hit} rank={index + 1} showRank onOpen={props.onOpen} onDrop={drop} />
           ))}
+        </div>
+      )}
+      {dropped && account.markOf(dropped.beatmapId) === "no" && (
+        <div className="toast" role="status">
+          <span>{fill(t.dropped, { title: dropped.title })}</span>
+          <button
+            type="button"
+            onClick={() => {
+              account.setMark(dropped.beatmapId, null);
+              setDropped(null);
+            }}
+          >
+            {t.undo}
+          </button>
+          <button type="button" className="toast-close" aria-label="×" onClick={() => setDropped(null)}>
+            ×
+          </button>
         </div>
       )}
     </section>

@@ -129,6 +129,8 @@ export type RangeFilters = Record<RangeKey, NumRange>;
 export interface HealthResponse {
   ok: true;
   apiKeyConfigured: boolean;
+  /** Where to add the Discord bot; null while it is not set up. */
+  discordInvite: string | null;
 }
 
 export type DiscoverNotice = "preview" | "none" | "empty" | "too_many";
@@ -236,8 +238,8 @@ export interface ApiErrorBody {
 
 /* ---------- signed-in player ---------- */
 
-/** How a player marked a map: to farm later, or already done. */
-export type MapMark = "farm" | "done";
+/** How a player marked a map: to farm later, already done, or never to be suggested again. */
+export type MapMark = "farm" | "done" | "no";
 
 export interface UserProfile {
   id: number;
@@ -275,6 +277,8 @@ export interface TopPlay {
   version?: string;
   setId?: number;
   stars?: number;
+  /** When it was set (ISO date). */
+  at?: string;
 }
 
 /** What a pinned map looked like when it was pinned, to list it without a lookup. */
@@ -414,6 +418,7 @@ export interface ProfileChoke {
 }
 
 export interface ProfileInsights {
+  id: number;
   username: string;
   /** The player's main mode on osu!: the stats and top plays below are for it. */
   mode: Mode;
@@ -440,4 +445,150 @@ export interface ProfileInsights {
     chokes: ProfileChoke[];
     lost: number;
   } | null;
+  /** pp and rank over time (left out when nothing is known). */
+  history?: PlayerHistory;
+}
+
+/* ---------- players: history, comparison, goal ---------- */
+
+export interface PlayerHistory {
+  /** Total pp per day, recorded by this site. */
+  pp: { day: string; value: number }[];
+  /**
+   * Before the first recorded day: what today's top plays were already worth back then. A
+   * floor, not the real total (plays beaten since are gone).
+   */
+  estimate: { day: string; value: number }[];
+  /** Global rank per day (osu! gives the last 90 days, this site keeps them). */
+  rank: { day: string; value: number }[];
+}
+
+/** One side of a comparison. */
+export interface ComparedPlayer {
+  insights: ProfileInsights;
+}
+
+/** A map both players have in their top 100. */
+export interface CommonMap {
+  beatmapId: number;
+  setId: number | null;
+  title: string;
+  version: string;
+  stars: number | null;
+  a: { pp: number; accuracy: number | null; mods: string[]; misses: number };
+  b: { pp: number; accuracy: number | null; mods: string[]; misses: number };
+}
+
+/** A map only one of the two has. */
+export interface OnlyMap {
+  beatmapId: number;
+  setId: number | null;
+  title: string;
+  version: string;
+  stars: number | null;
+  mods: string[];
+  pp: number;
+  accuracy: number | null;
+}
+
+export interface CompareResponse {
+  mode: Mode;
+  a: ComparedPlayer;
+  b: ComparedPlayer;
+  common: CommonMap[];
+  onlyA: OnlyMap[];
+  onlyB: OnlyMap[];
+}
+
+/** One score to set on the way to a pp goal. */
+export interface GoalStep {
+  hit: DiscoverHit;
+  /** The score: a full combo at this accuracy, worth this much. */
+  accuracy: number;
+  pp: number;
+  /** What it adds to the total, and the total once it is set. */
+  gain: number;
+  total: number;
+}
+
+export interface GoalResponse {
+  profile: UserProfile;
+  mode: Mode;
+  current: number;
+  target: number;
+  /** Total after every step: the target, or as far as the suggestions go. */
+  reached: number;
+  /** Rank the target would give. */
+  rank: { rank: number; exact: boolean } | null;
+  steps: GoalStep[];
+  /** The same goal with equal plays: this many new plays worth this much each. */
+  equal: { pp: number; plays: number }[];
+}
+
+/* ---------- lists: newly ranked, most played ---------- */
+
+export interface NewMapHit extends DiscoverHit {
+  rankedAt: string;
+}
+
+export interface NewMapsResponse {
+  mode: Mode;
+  days: number;
+  /** Difficulties still being computed. */
+  pending: number;
+  results: NewMapHit[];
+}
+
+export interface PopularHit extends DiscoverHit {
+  /** Share of the players looked at who have it in their top 100 (0-1). */
+  share: number;
+  /** Middle pp of their plays on it. */
+  playedPp: number;
+}
+
+export interface PopularResponse {
+  mode: Mode;
+  pp: number;
+  /** pp range of the players looked at, and how many there are. */
+  ppMin: number;
+  ppMax: number;
+  players: number;
+  results: PopularHit[];
+}
+
+/* ---------- replays and collections ---------- */
+
+/** What the browser reads in a .osr file. The file itself never leaves the computer. */
+export interface ReplayRequest {
+  checksum: string;
+  mode: Mode;
+  /** Mods as acronyms. */
+  mods: string[];
+  /** Set on osu!lazer. */
+  lazer: boolean;
+  n300: number;
+  n100: number;
+  n50: number;
+  geki: number;
+  katu: number;
+  misses: number;
+  combo: number;
+}
+
+export interface ReplayResponse {
+  meta: MapMeta;
+  stats: MapStats;
+  mods: string[];
+  accuracy: number;
+  combo: number;
+  misses: number;
+  pp: number;
+  /** The same score with its misses hit and the combo kept. */
+  fc: { accuracy: number; pp: number };
+  ss: number;
+}
+
+export interface CollectionResponse {
+  /** MD5 of each .osu file: what osu! collections are made of. */
+  checksums: Record<string, string>;
 }

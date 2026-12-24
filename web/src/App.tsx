@@ -1,26 +1,37 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
-import type { DiscoverHit, LookupResponse, MapMeta, Mode } from "@osu-pp/shared";
-import { fetchLookup } from "./api";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
+import type { DiscoverHit, LookupResponse, MapMeta, Mode, ProfileChoke } from "@osu-pp/shared";
+import { fetchHealth, fetchLookup } from "./api";
 import { BeatmapView, type MapPreview, type PlayPreset } from "./BeatmapView";
 import { Finder } from "./Finder";
 import { plainClick } from "./format";
 import { useI18n } from "./i18n";
 import { LangMenu } from "./LangMenu";
 import { InfoButton } from "./InfoButton";
-import { LegalPage } from "./Legal";
 import { PreviewDock } from "./PreviewDock";
 import { FeedbackInbox, TopLinks } from "./Feedback";
-import { ForYou } from "./Recommend";
-import { ProfilePage } from "./Profile";
-import { ChangelogPage } from "./Changelog";
-import { StatsPage } from "./Stats";
-import { trackView } from "./track";
+import { trackEvent, trackView } from "./track";
 import { AccountButton, LoginError } from "./Marks";
-import { beatmapPath, FEEDBACK_PATH, FOR_YOU_PATH, CHANGELOG_PATH, LEGAL_PATH, PROFILE_PATH, STATS_PATH, mapsPath, parseRoute, PINNED_PATH, type AppRoute } from "./route";
-import { PinnedMaps } from "./Pinned";
+import { MainNav } from "./Nav";
+import { PageBoundary } from "./Safety";
+import { ReplayDrop } from "./Replay";
+import { beatmapPath, FEEDBACK_PATH, FOR_YOU_PATH, GOAL_PATH, LEGAL_PATH, mapsPath, navigate, onNavigate, parseRoute, pathOf, PINNED_PATH, playerPath, PROFILE_PATH, STATS_PATH, type AppRoute } from "./route";
 import { SearchBox, type OpenTarget } from "./SearchBox";
 import { Triangles } from "./Triangles";
 import { readJson, writeJson } from "./storage";
+
+// Pages other than the finder and the map sheet arrive when they are opened.
+const ForYou = lazy(() => import("./Recommend").then((module) => ({ default: module.ForYou })));
+const ProfilePage = lazy(() => import("./Profile").then((module) => ({ default: module.ProfilePage })));
+const PinnedMaps = lazy(() => import("./Pinned").then((module) => ({ default: module.PinnedMaps })));
+const GoalPage = lazy(() => import("./Goal").then((module) => ({ default: module.GoalPage })));
+const NewMapsPage = lazy(() => import("./Lists").then((module) => ({ default: module.NewMapsPage })));
+const PopularPage = lazy(() => import("./Lists").then((module) => ({ default: module.PopularPage })));
+const PlayersPage = lazy(() => import("./Players").then((module) => ({ default: module.PlayersPage })));
+const PlayerPage = lazy(() => import("./Players").then((module) => ({ default: module.PlayerPage })));
+const ComparePage = lazy(() => import("./Players").then((module) => ({ default: module.ComparePage })));
+const LegalPage = lazy(() => import("./Legal").then((module) => ({ default: module.LegalPage })));
+const ChangelogPage = lazy(() => import("./Changelog").then((module) => ({ default: module.ChangelogPage })));
+const StatsPage = lazy(() => import("./Stats").then((module) => ({ default: module.StatsPage })));
 
 interface RecentMap {
   id: number;
@@ -50,74 +61,113 @@ interface Navigation {
   prefetched: LookupResponse | null;
 }
 
-/** Also in index.html: what search engines and link previews show. */
+/** Also in index.html and server/src/pages.ts: what search engines and link previews show. */
 const HOME_TITLE = "how much is it ? · osu! pp calculator & farm map finder";
+
+/** Pages holding a list, found again where it was left. */
+const LISTS = new Set<AppRoute["page"]>(["maps", "pinned", "foryou", "profile", "new", "popular", "goal", "player", "compare"]);
 
 export function App() {
   const { t } = useI18n();
-  const [route, setRoute] = useState<AppRoute>(() => parseRoute(window.location.hash, window.location.search));
-  // One page view per page shown (the owner's own stats page is not counted).
-  const routeKey = route.page === "beatmap" ? `beatmap:${route.id}` : route.page === "maps" ? `maps:${route.mode}` : route.page;
-  useEffect(() => {
-    if (route.page !== "stats") trackView(window.location.hash || "#/");
-  }, [routeKey]);
+  const [route, setRoute] = useState<AppRoute>(() => parseRoute(window.location));
   const [recent, setRecent] = useState<RecentMap[]>(readRecent);
   const [resolving, setResolving] = useState(false);
   const [resolveError, setResolveError] = useState<string | null>(null);
   const [title, setTitle] = useState<string | null>(null);
+  const [discord, setDiscord] = useState<string | null>(null);
   const nav = useRef<Navigation | null>(null);
   const routeRef = useRef(route);
   const fromList = useRef(false);
-  /** Where each list was scrolled to when it was left, by page. */
+  /** Where each list was scrolled to when it was left, by address. */
   const scrolls = useRef<Record<string, number>>({});
   const mapsMode = useRef<Mode>(route.page === "maps" ? route.mode : "osu");
+  // The finder starts with the first visit of its page, then stays: results and scroll survive.
+  const finderSeen = useRef(route.page === "maps");
   routeRef.current = route;
 
   useEffect(() => {
-    // Old links used ?b=123. Keep them working, then show the canonical hash.
-    const initial = parseRoute(window.location.hash, window.location.search);
-    const canonical = initial.page === "beatmap" ? beatmapPath(initial.mode, initial.id) : initial.page === "pinned" ? PINNED_PATH : initial.page === "feedback" ? FEEDBACK_PATH : initial.page === "foryou" ? FOR_YOU_PATH : initial.page === "stats" ? STATS_PATH : initial.page === "legal" ? LEGAL_PATH : initial.page === "profile" ? PROFILE_PATH : initial.page === "changelog" ? CHANGELOG_PATH : mapsPath(initial.mode);
-    const url = new URL(window.location.href);
-    url.searchParams.delete("b");
-    const target = `${url.pathname}${url.search}${canonical}`;
-    if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== target) window.history.replaceState(null, "", target);
+    // Addresses from before (#/osu/b/123, ?b=123) lead to the same page, under its real address.
+    const initial = parseRoute(window.location);
+    if (window.location.hash.startsWith("#/") || new URLSearchParams(window.location.search).has("b")) {
+      const params = new URLSearchParams(window.location.search);
+      params.delete("b");
+      window.history.replaceState(null, "", `${pathOf(initial)}${params.size ? `?${params}` : ""}`);
+    }
 
-    function onHash() {
-      const next = parseRoute(window.location.hash, "");
+    function onChange() {
+      const next = parseRoute(window.location);
       const previous = routeRef.current;
-      const isList = (page: AppRoute["page"]) => page === "maps" || page === "pinned" || page === "foryou" || page === "profile";
-      if (previous.page !== next.page) {
-        if (isList(previous.page)) scrolls.current[previous.page] = window.scrollY;
-        if (next.page === "beatmap") fromList.current = isList(previous.page);
+      const [before, after] = [pathOf(previous), pathOf(next)];
+      if (before !== after) {
+        if (LISTS.has(previous.page)) scrolls.current[before] = window.scrollY;
+        if (next.page === "beatmap") fromList.current = LISTS.has(previous.page);
         // Back on a list, where it was left; any other page opens at its top.
-        const back = next.page === "maps" || (previous.page === "beatmap" && isList(next.page));
-        const top = back ? (scrolls.current[next.page] ?? 0) : 0;
-        window.requestAnimationFrame(() => window.scrollTo(0, top));
+        const back = next.page === "maps" ? previous.page !== "maps" : previous.page === "beatmap" && LISTS.has(next.page);
+        const top = back ? (scrolls.current[after] ?? 0) : 0;
+        if (previous.page !== "maps" || next.page !== "maps") window.requestAnimationFrame(() => window.scrollTo(0, top));
+        // Until the next page has loaded, the tab must not carry the name of the last one.
+        setTitle(null);
       }
-      // Until the next map has loaded, the tab must not carry the name of the last one.
-      if (next.page === "beatmap" && !(previous.page === "beatmap" && previous.id === next.id)) setTitle(null);
+      setResolveError(null);
       routeRef.current = next;
       setRoute(next);
     }
     // Scrolling is put back here, once the list is on screen again.
     window.history.scrollRestoration = "manual";
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
+    return onNavigate(onChange);
   }, []);
 
+  // Every plain link to a page of the site opens it without loading everything again.
   useEffect(() => {
-    document.title = route.page === "beatmap" && title ? `${title} · how much is it ?` : HOME_TITLE;
-  }, [route, title]);
+    function onClick(event: globalThis.MouseEvent) {
+      if (event.defaultPrevented || !plainClick(event)) return;
+      const link = (event.target as Element | null)?.closest?.("a[href]");
+      if (!(link instanceof HTMLAnchorElement) || link.target || link.hasAttribute("download") || link.origin !== window.location.origin) return;
+      if (/^\/(api|og|assets)\//.test(link.pathname) || /\.[a-z0-9]{2,5}$/i.test(link.pathname)) return;
+      event.preventDefault();
+      navigate(`${link.pathname}${link.search}`);
+    }
+    document.addEventListener("click", onClick);
+    return () => document.removeEventListener("click", onClick);
+  }, []);
+
+  // One page view per page shown (the owner's own stats page is not counted).
+  const routeKey = pathOf(route);
+  useEffect(() => {
+    if (route.page !== "stats") trackView(routeKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routeKey]);
+
+  useEffect(() => {
+    fetchHealth()
+      .then((health) => setDiscord(health.discordInvite))
+      .catch(() => undefined);
+  }, []);
+
+  const pageTitles: Partial<Record<AppRoute["page"], string>> = {
+    new: t.newTitle,
+    popular: t.popularTitle,
+    players: t.playersTitle,
+    goal: t.goalTitle,
+    foryou: t.forYou,
+    profile: t.myProfile,
+    pinned: t.pinnedMaps,
+    changelog: t.changelogTitle,
+    legal: t.legalLink,
+    stats: t.stats,
+    feedback: t.feedbackInbox,
+  };
+  const shownTitle = title ?? pageTitles[route.page];
+  useEffect(() => {
+    document.title = shownTitle ? `${shownTitle} · how much is it ?` : HOME_TITLE;
+  }, [shownTitle]);
 
   function open(target: OpenTarget, preset: PlayPreset | null = null, prefetched: LookupResponse | null = null, preview: MapPreview | null = null) {
     nav.current = { id: target.id, setId: target.setId, preset, prefetched, preview };
-    const path = beatmapPath(target.mode, target.id);
-    if (window.location.hash === path) {
-      // Same map: remount the view so a new preset applies.
-      setRoute({ page: "beatmap", mode: target.mode, id: target.id });
-      return;
-    }
-    window.location.hash = path;
+    const current = routeRef.current;
+    // Same map: show it again so that a new preset applies.
+    if (current.page === "beatmap" && current.id === target.id) return setRoute({ page: "beatmap", id: target.id });
+    navigate(beatmapPath(target.id));
   }
 
   async function openSet(setId: number) {
@@ -143,15 +193,8 @@ export function App() {
       writeJson(RECENT_KEY, next);
       return next;
     });
-    const path = beatmapPath(meta.mode, meta.beatmapId);
-    // A converted or redirected map: fix the address without adding history.
-    if (routeRef.current.page === "beatmap" && window.location.hash !== path) {
-      window.history.replaceState(null, "", path);
-      const next = { page: "beatmap" as const, mode: meta.mode, id: meta.beatmapId };
-      routeRef.current = next;
-      setRoute(next);
-    }
   }, []);
+  const onPageTitle = useCallback((name: string) => setTitle(name), []);
 
   function openHit(hit: DiscoverHit) {
     open({ id: hit.beatmapId, mode: hit.mode, setId: hit.beatmapsetId }, { mods: hit.mods }, null, {
@@ -166,22 +209,22 @@ export function App() {
     });
   }
 
-  function setFinderMode(mode: Mode) {
-    if (window.location.hash !== mapsPath(mode)) window.history.replaceState(null, "", mapsPath(mode));
-    const next = { page: "maps" as const, mode };
-    routeRef.current = next;
-    setRoute(next);
+  function openChoke(choke: ProfileChoke, mode: Mode) {
+    open({ id: choke.beatmapId, mode, setId: choke.setId ?? undefined }, { mods: choke.mods });
   }
 
   function backToMaps(event: MouseEvent<HTMLAnchorElement>, mode: Mode) {
     if (!plainClick(event)) return;
     event.preventDefault();
     if (fromList.current) window.history.back();
-    else window.location.hash = mapsPath(mode);
+    else navigate(mapsPath(mode));
   }
 
   const pending = nav.current && route.page === "beatmap" && nav.current.id === route.id ? nav.current : null;
-  if (route.page === "maps") mapsMode.current = route.mode;
+  if (route.page === "maps") {
+    mapsMode.current = route.mode;
+    finderSeen.current = true;
+  }
   const finderMode = mapsMode.current;
 
   return (
@@ -203,81 +246,50 @@ export function App() {
           </span>
         </a>
         <TopLinks />
-        <AccountButton onPinned={() => (window.location.hash = PINNED_PATH)} onFeedback={() => (window.location.hash = FEEDBACK_PATH)} onForYou={() => (window.location.hash = FOR_YOU_PATH)} onStats={() => (window.location.hash = STATS_PATH)} onProfile={() => (window.location.hash = PROFILE_PATH)} />
+        <AccountButton
+          onPinned={() => navigate(PINNED_PATH)}
+          onFeedback={() => navigate(FEEDBACK_PATH)}
+          onForYou={() => navigate(FOR_YOU_PATH)}
+          onGoal={() => navigate(GOAL_PATH)}
+          onStats={() => navigate(STATS_PATH)}
+          onProfile={() => navigate(PROFILE_PATH)}
+        />
         <LangMenu />
         <InfoButton />
       </header>
 
+      <MainNav page={route.page} home={mapsPath(finderMode)} />
       <LoginError />
-      <SearchBox compact={route.page === "beatmap"} busy={resolving} onOpen={(target) => open(target)} onOpenSet={(setId) => void openSet(setId)} />
+      <SearchBox
+        compact={route.page === "beatmap"}
+        busy={resolving}
+        onOpen={(target) => open(target)}
+        onOpenSet={(setId) => void openSet(setId)}
+        onOpenUser={(name, mode) => navigate(`${playerPath(name)}${mode ? `?mode=${mode}` : ""}`)}
+      />
       {resolveError && (
         <p className="notice error" role="alert">
           {resolveError}
         </p>
       )}
 
-      {route.page === "feedback" && (
-        <>
-          <a className="back" href={mapsPath(finderMode)}>
-            ← {t.backToMaps}
-          </a>
-          <FeedbackInbox />
-        </>
-      )}
-
-      {route.page === "changelog" && (
-        <>
-          <a className="back" href={mapsPath(finderMode)}>
-            ← {t.backToMaps}
-          </a>
-          <ChangelogPage />
-        </>
-      )}
-
-      {route.page === "legal" && (
-        <>
-          <a className="back" href={mapsPath(finderMode)}>
-            ← {t.backToMaps}
-          </a>
-          <LegalPage />
-        </>
-      )}
-
-      {route.page === "stats" && (
-        <>
-          <a className="back" href={mapsPath(finderMode)}>
-            ← {t.backToMaps}
-          </a>
-          <StatsPage />
-        </>
-      )}
-
-      {route.page === "profile" && (
-        <>
-          <a className="back" href={mapsPath(finderMode)}>
-            ← {t.backToMaps}
-          </a>
-          <ProfilePage onOpen={(choke, mode) => open({ id: choke.beatmapId, mode, setId: choke.setId ?? undefined }, { mods: choke.mods })} />
-        </>
-      )}
-
-      {route.page === "foryou" && (
-        <>
-          <a className="back" href={mapsPath(finderMode)}>
-            ← {t.backToMaps}
-          </a>
-          <ForYou onOpen={openHit} />
-        </>
-      )}
-
-      {route.page === "pinned" && (
-        <>
-          <a className="back" href={mapsPath(finderMode)}>
-            ← {t.backToMaps}
-          </a>
-          <PinnedMaps onOpen={openHit} />
-        </>
-      )}
+      <PageBoundary at={routeKey}>
+      <Suspense fallback={<div className="page-wait" aria-busy="true"><span className="loader-ring" /></div>}>
+        {route.page === "feedback" && <FeedbackInbox />}
+        {route.page === "changelog" && <ChangelogPage />}
+        {route.page === "legal" && <LegalPage />}
+        {route.page === "stats" && <StatsPage />}
+        {route.page === "profile" && <ProfilePage onOpen={openChoke} />}
+        {route.page === "foryou" && <ForYou onOpen={openHit} />}
+        {route.page === "goal" && <GoalPage onOpen={openHit} />}
+        {route.page === "new" && <NewMapsPage onOpen={openHit} />}
+        {route.page === "popular" && <PopularPage onOpen={openHit} />}
+        {route.page === "pinned" && <PinnedMaps onOpen={openHit} />}
+        {route.page === "players" && <PlayersPage />}
+        {route.page === "player" && <PlayerPage key={route.name} name={route.name} onOpen={openChoke} onTitle={onPageTitle} />}
+        {route.page === "compare" && <ComparePage key={`${route.a}|${route.b}`} a={route.a} b={route.b} onTitle={onPageTitle} />}
+      </Suspense>
+      </PageBoundary>
 
       {route.page === "maps" && recent.length > 0 && (
         <nav className="recent" aria-label={t.recent}>
@@ -286,7 +298,7 @@ export function App() {
             {recent.map((item) => (
               <a
                 key={item.id}
-                href={beatmapPath(item.mode, item.id)}
+                href={beatmapPath(item.id)}
                 onClick={(event) => {
                   if (!plainClick(event)) return;
                   event.preventDefault();
@@ -303,7 +315,7 @@ export function App() {
 
       {route.page === "beatmap" && (
         <>
-          <a className="back" href={mapsPath(route.mode)} onClick={(event) => backToMaps(event, route.mode)}>
+          <a className="back" href={mapsPath(finderMode)} onClick={(event) => backToMaps(event, finderMode)}>
             ← {t.backToMaps}
           </a>
           <BeatmapView
@@ -320,20 +332,25 @@ export function App() {
       )}
 
       {/* Kept mounted so results and scroll survive a visit to a map. */}
-      <div hidden={route.page !== "maps"}>
-        <Finder
-          mode={finderMode}
-          onMode={setFinderMode}
-          onOpen={openHit}
-        />
-      </div>
-
-      {route.page === "maps" && (
-        <footer className="site-foot">
-          {t.unofficialShort} · <a href={LEGAL_PATH}>{t.legalLink}</a>
-        </footer>
+      {finderSeen.current && (
+        <div hidden={route.page !== "maps"}>
+          <Finder mode={finderMode} onMode={(mode) => navigate(mapsPath(mode), { replace: true })} onOpen={openHit} />
+        </div>
       )}
 
+      <footer className="site-foot">
+        {t.unofficialShort} · <a href={LEGAL_PATH}>{t.legalLink}</a>
+        {discord && (
+          <>
+            {" · "}
+            <a href={discord} target="_blank" rel="noreferrer" onClick={() => trackEvent("discord_click")}>
+              {t.discordAdd}
+            </a>
+          </>
+        )}
+      </footer>
+
+      <ReplayDrop />
       <PreviewDock />
     </div>
   );

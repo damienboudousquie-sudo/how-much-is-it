@@ -4,7 +4,7 @@ import type { TopPlay } from "./types";
  * Weighted pp of a top list, as osu! counts it: the best play counts fully, each next
  * one 5 % less (x0.95^i). The bonus pp from the number of ranked plays is left out.
  */
-function weighted(pps: readonly number[]): number {
+export function weightedPp(pps: readonly number[]): number {
   let total = 0;
   for (let index = 0; index < pps.length; index += 1) total += pps[index]! * 0.95 ** index;
   return total;
@@ -22,5 +22,5 @@ export function ppGain(top: readonly TopPlay[], beatmapId: number, pp: number): 
   const before = top.map((play) => play.pp).sort((a, b) => b - a);
   const others = top.filter((play) => play !== existing).map((play) => play.pp);
   const after = [...others, pp].sort((a, b) => b - a).slice(0, 100);
-  return Math.max(0, Math.round((weighted(after) - weighted(before.slice(0, 100))) * 10) / 10);
+  return Math.max(0, Math.round((weightedPp(after) - weightedPp(before.slice(0, 100))) * 10) / 10);
 }

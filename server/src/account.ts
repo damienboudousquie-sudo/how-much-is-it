@@ -1,12 +1,17 @@
-import { addPlayer } from "./neighbors";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
-import { rename, writeFile } from "node:fs/promises";
+import { readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { MAP_STYLES, type MapMark, type Mode, type PinInfo, type TopPlay, type UserProfile } from "@osu-pp/shared";
 import { repoRoot } from "./env";
 import { AppError } from "./errors";
+import { forgetAuthor } from "./feedback";
+import { API_VERSION, type ApiScore, type ApiUser, pathMode, toProfile, toRankHistory, toTop } from "./osuPlayer";
 import { onShutdown } from "./shutdown";
+import { forgetHistory, recordDay, recordedToday } from "./history";
+import { addPlayer, forgetPlayer } from "./neighbors";
+import { optIn, optOut } from "./optOut";
+import { appGet } from "./osuApi";
 
 /**
  * Sign in with osu! (OAuth authorization code), sessions, and per-player data kept on
@@ -41,8 +46,10 @@ interface PlayerFile {
   pins?: Record<string, PinInfo>;
   top: TopPlay[];
   topAt: number;
+  /** Global rank over the last 90 days, as osu! gives it. */
+  ranks?: number[];
   /** Stats and top plays in the modes other than the player's main one, fetched when asked. */
-  modes?: Partial<Record<Mode, { profile: UserProfile; top: TopPlay[]; at: number }>>;
+  modes?: Partial<Record<Mode, { profile: UserProfile; top: TopPlay[]; at: number; ranks?: number[] }>>;
 }
 
 export function loginConfigured(): boolean {
@@ -190,7 +197,7 @@ async function apiGet<T>(path: string, accessToken: string): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`${API}${path}`, {
-      headers: { Accept: "application/json", Authorization: `Bearer ${accessToken}`, "x-api-version": "20240529" },
+      headers: { Accept: "application/json", Authorization: `Bearer ${accessToken}`, "x-api-version": API_VERSION },
       signal: AbortSignal.timeout(15_000),
     });
   } catch {
@@ -199,41 +206,6 @@ async function apiGet<T>(path: string, accessToken: string): Promise<T> {
   if (response.status === 401) throw new AppError("signed_out", "Your osu! sign-in expired. Sign in again.", 401);
   if (!response.ok) throw new AppError("unavailable", `osu! answered HTTP ${response.status} to ${path}.`, 502);
   return (await response.json()) as T;
-}
-
-interface ApiUser {
-  id: number;
-  username: string;
-  avatar_url?: string;
-  country_code?: string;
-  cover_url?: string;
-  cover?: { url?: string | null; custom_url?: string | null };
-  playmode?: string;
-  statistics?: { pp?: number; global_rank?: number | null; country_rank?: number | null };
-}
-
-function toProfile(user: ApiUser): UserProfile {
-  return {
-    id: user.id,
-    username: user.username,
-    avatarUrl: user.avatar_url ?? null,
-    coverUrl: user.cover?.custom_url ?? user.cover?.url ?? user.cover_url ?? null,
-    country: user.country_code ?? null,
-    pp: user.statistics?.pp ?? null,
-    rank: user.statistics?.global_rank ?? null,
-    countryRank: user.statistics?.country_rank ?? null,
-    mode: playMode(user.playmode),
-  };
-}
-
-/** The player's main mode as osu! names it (osu, taiko, fruits, mania). */
-function playMode(value: string | undefined): Mode {
-  return value === "taiko" ? "taiko" : value === "fruits" ? "catch" : value === "mania" ? "mania" : "osu";
-}
-
-/** The mode name in osu! API paths. */
-function pathMode(mode: Mode): string {
-  return mode === "catch" ? "fruits" : mode;
 }
 
 /**
@@ -257,6 +229,7 @@ export async function completeLogin(code: string, state: string, browserState: s
     createdAt: Date.now(),
   });
   saveSessions();
+  await optIn(me.id);
   const existing = loadPlayer(me.id);
   await savePlayer(me.id, {
     profile: toProfile(me),
@@ -307,49 +280,11 @@ async function renewToken(sessionId: string, session: Session): Promise<string> 
 
 function sessionFor(sessionId: string | undefined): Session | null {
   if (!sessionId) return null;
-  return loadSessions().get(sessionId) ?? null;
+  const session = loadSessions().get(sessionId);
+  return session && session.createdAt > Date.now() - SESSION_DAYS * 86_400_000 ? session : null;
 }
 
 /* ---------- player data ---------- */
-
-interface ApiScore {
-  pp?: number | null;
-  accuracy?: number;
-  mods?: ({ acronym: string } | string)[];
-  beatmap?: { id: number; version?: string; difficulty_rating?: number };
-  beatmapset?: { id?: number; title?: string; artist?: string };
-  max_combo?: number;
-  statistics?: Record<string, number | undefined> & { great?: number; ok?: number; meh?: number; miss?: number; count_300?: number; count_100?: number; count_50?: number; count_miss?: number };
-}
-
-function toTop(scores: ApiScore[]): TopPlay[] {
-  return scores
-    .filter((score) => score.beatmap?.id && typeof score.pp === "number")
-    .map((score) => {
-      const acronyms = (score.mods ?? []).map((mod) => (typeof mod === "string" ? mod : mod.acronym));
-      const stats = score.statistics ?? {};
-      const raw: Record<string, number> = {};
-      for (const [key, value] of Object.entries(stats)) if (typeof value === "number") raw[key] = value;
-      return {
-        beatmapId: score.beatmap!.id,
-        pp: Math.round(score.pp! * 100) / 100,
-        accuracy: typeof score.accuracy === "number" ? Math.round(score.accuracy * 10000) / 100 : null,
-        mods: acronyms.filter((mod) => mod !== "CL"),
-        misses: stats.miss ?? stats.count_miss ?? 0,
-        combo: typeof score.max_combo === "number" ? score.max_combo : undefined,
-        n300: stats.great ?? stats.count_300,
-        n100: stats.ok ?? stats.count_100,
-        n50: stats.meh ?? stats.count_50,
-        classic: acronyms.includes("CL"),
-        stats: raw,
-        title: score.beatmapset?.title,
-        artist: score.beatmapset?.artist,
-        version: score.beatmap?.version,
-        setId: score.beatmapset?.id,
-        stars: typeof score.beatmap?.difficulty_rating === "number" ? Math.round(score.beatmap.difficulty_rating * 100) / 100 : undefined,
-      };
-    });
-}
 
 const topJobs = new Map<number, Promise<void>>();
 
@@ -370,11 +305,13 @@ async function fetchTop(sessionId: string, session: Session, file: PlayerFile): 
   const access = await freshToken(sessionId, session);
   // The player's main mode first, then the top plays of that mode.
   const me = await apiGet<ApiUser>("/me", access);
-  const mode = playMode(me.playmode);
+  const mode = toProfile(me).mode ?? "osu";
   const scores = await apiGet<ApiScore[]>(`/users/${session.userId}/scores/best?mode=${pathMode(mode)}&limit=100`, access);
   file.profile = toProfile(me);
   file.top = toTop(scores);
   file.topAt = Date.now();
+  file.ranks = toRankHistory(me);
+  void recordDay(session.userId, mode, file.profile.pp, file.profile.rank).catch(() => undefined);
   addPlayer(mode, session.userId, file.top);
   await savePlayer(session.userId, file);
 }
@@ -433,6 +370,16 @@ export async function me(sessionId: string | undefined): Promise<MeAnswer> {
   return { signedIn: true, loginAvailable: true, profile: file.profile, marks: file.marks, pins: file.pins ?? {}, top: file.top, admin: isAdmin(file.profile) };
 }
 
+/** A player as the profile, the suggestions and the comparison read them. */
+export interface PlayerAccount {
+  profile: UserProfile;
+  top: TopPlay[];
+  marks: Record<string, MapMark>;
+  pins?: Record<string, PinInfo>;
+  mode: Mode;
+  ranks: number[];
+}
+
 /**
  * The signed-in player's stats, top plays and marks in a mode: their main mode by default
  * (kept up to date by me()), another mode on demand (fetched from osu!, kept 10 minutes).
@@ -440,7 +387,7 @@ export async function me(sessionId: string | undefined): Promise<MeAnswer> {
 export async function playerData(
   sessionId: string | undefined,
   wanted?: Mode,
-): Promise<{ profile: UserProfile; top: TopPlay[]; marks: Record<string, MapMark>; mode: Mode }> {
+): Promise<PlayerAccount> {
   const { session, file } = requirePlayer(sessionId);
   const main = file.profile.mode ?? "osu";
   const mode = wanted ?? main;
@@ -450,23 +397,24 @@ export async function playerData(
     } catch {
       // osu! down: what is stored.
     }
-    return { profile: file.profile, top: file.top, marks: file.marks, mode };
+    return { profile: file.profile, top: file.top, marks: file.marks, pins: file.pins, mode, ranks: file.ranks ?? [] };
   }
   const kept = file.modes?.[mode];
-  if (kept && Date.now() - kept.at < TOP_TTL_MS) return { profile: kept.profile, top: kept.top, marks: file.marks, mode };
+  if (kept && Date.now() - kept.at < TOP_TTL_MS) return { profile: kept.profile, top: kept.top, marks: file.marks, pins: file.pins, mode, ranks: kept.ranks ?? [] };
   try {
     const access = await freshToken(sessionId!, session);
     const [user, scores] = await Promise.all([
       apiGet<ApiUser>(`/users/${session.userId}/${pathMode(mode)}`, access),
       apiGet<ApiScore[]>(`/users/${session.userId}/scores/best?mode=${pathMode(mode)}&limit=100`, access),
     ]);
-    const entry = { profile: { ...toProfile(user), mode }, top: toTop(scores), at: Date.now() };
+    const entry = { profile: { ...toProfile(user), mode }, top: toTop(scores), at: Date.now(), ranks: toRankHistory(user) };
+    void recordDay(session.userId, mode, entry.profile.pp, entry.profile.rank).catch(() => undefined);
     addPlayer(mode, session.userId, entry.top);
     file.modes = { ...(file.modes ?? {}), [mode]: entry };
     await savePlayer(session.userId, file);
-    return { profile: entry.profile, top: entry.top, marks: file.marks, mode };
+    return { profile: entry.profile, top: entry.top, marks: file.marks, pins: file.pins, mode, ranks: entry.ranks };
   } catch (error) {
-    if (kept) return { profile: kept.profile, top: kept.top, marks: file.marks, mode };
+    if (kept) return { profile: kept.profile, top: kept.top, marks: file.marks, pins: file.pins, mode, ranks: kept.ranks ?? [] };
     throw error;
   }
 }
@@ -523,7 +471,7 @@ export async function setMarks(
     if (mark === null) {
       delete file.marks[id];
       delete file.pins[id];
-    } else if (mark === "farm" || mark === "done") {
+    } else if (mark === "farm" || mark === "done" || mark === "no") {
       file.marks[id] = mark;
       const pin = cleanPin(Number(id), pins[id]);
       if (pin) file.pins[id] = { ...pin, at: file.pins[id]?.at ?? pin.at };
@@ -539,6 +487,63 @@ export async function setMarks(
   }
   await savePlayer(session.userId, file);
   return { marks: file.marks, pins: file.pins };
+}
+
+/**
+ * Deletes everything kept about the signed-in player: profile, marks, history, sessions on
+ * every device, and their place in the collected top plays.
+ */
+export async function deleteAccount(sessionId: string | undefined): Promise<void> {
+  const { session } = requirePlayer(sessionId);
+  const userId = session.userId;
+  for (const [id, other] of loadSessions()) if (other.userId === userId) loadSessions().delete(id);
+  saveSessions();
+  players.delete(userId);
+  await optOut(userId);
+  forgetPlayer(userId);
+  await Promise.all([rm(playerPath(userId), { force: true }), forgetHistory(userId), forgetAuthor(userId)]);
+  // A fetch already on its way may have written the file again.
+  await topJobs.get(userId)?.catch(() => undefined);
+  players.delete(userId);
+  await rm(playerPath(userId), { force: true });
+}
+
+/** Nobody came back for two years (the file is written at every visit): the account is deleted, as the legal page says. */
+const INACTIVE_MS = 730 * 86_400_000;
+
+async function dropIfInactive(userId: number): Promise<boolean> {
+  const info = await stat(playerPath(userId)).catch(() => null);
+  if (!info || Date.now() - info.mtimeMs < INACTIVE_MS) return false;
+  players.delete(userId);
+  await Promise.all([rm(playerPath(userId), { force: true }), forgetHistory(userId), forgetAuthor(userId)]);
+  return true;
+}
+
+/** Once a day, writes down the pp and rank of every signed-in player, even those who did not visit. */
+export function startHistoryJob(): void {
+  const pass = async () => {
+    // Sign-ins past their 60 days, with their osu! tokens.
+    const cutoff = Date.now() - SESSION_DAYS * 86_400_000;
+    const old = [...loadSessions()].filter(([, session]) => session.createdAt <= cutoff);
+    for (const [id] of old) loadSessions().delete(id);
+    if (old.length) saveSessions();
+    const names = await readdir(DIR).catch(() => [] as string[]);
+    for (const name of names) {
+      const userId = Number(/^player-(\d+)\.json$/.exec(name)?.[1]);
+      if (!userId || (await dropIfInactive(userId))) continue;
+      const mode = loadPlayer(userId)?.profile.mode ?? "osu";
+      if (await recordedToday(userId, mode)) continue;
+      try {
+        const user = (await appGet(`/users/${userId}/${pathMode(mode)}`)) as ApiUser;
+        await recordDay(userId, mode, user.statistics?.pp ?? null, user.statistics?.global_rank ?? null);
+      } catch {
+        // osu! busy or account gone: tomorrow.
+      }
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+    }
+  };
+  setTimeout(() => void pass(), 5 * 60 * 1000).unref();
+  setInterval(() => void pass(), 6 * 60 * 60 * 1000).unref();
 }
 
 /** Reads one cookie from a Cookie header; a malformed value counts as absent. */

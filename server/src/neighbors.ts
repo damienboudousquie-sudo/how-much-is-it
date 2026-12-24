@@ -1,10 +1,11 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Mode, TopPlay } from "@osu-pp/shared";
+import { weightedPp, type Mode, type TopPlay } from "@osu-pp/shared";
 import { repoRoot } from "./env";
 import { AppError } from "./errors";
 import { apiKeyConfigured, appGet, osuLimited } from "./osuApi";
+import { optedOut } from "./optOut";
 import { onShutdown } from "./shutdown";
 
 /**
@@ -74,7 +75,11 @@ function store(mode: Mode): Store {
   kept = { players: new Map(), dirty: false, index: null, level: null, indexedAt: 0 };
   try {
     const raw = JSON.parse(readFileSync(fileOf(mode), "utf8")) as { players?: Record<string, Player> };
-    for (const [id, player] of Object.entries(raw.players ?? {})) kept.players.set(Number(id), player);
+    for (const [id, player] of Object.entries(raw.players ?? {})) {
+      // Asked to be left out while the site was stopped (DEPLOY.md): not kept.
+      if (optedOut(Number(id))) kept.dirty = true;
+      else kept.players.set(Number(id), player);
+    }
   } catch {
     // First run.
   }
@@ -109,8 +114,20 @@ function put(mode: Mode, userId: number, plays: Play[]): void {
 
 /** A logged-in player's top, added as it is fetched for the site. */
 export function addPlayer(mode: Mode, userId: number, top: readonly TopPlay[]): void {
+  if (optedOut(userId)) return;
   const plays = [...top].sort((a, b) => b.pp - a.pp).map((play): Play => [play.beatmapId, comboKey(play.mods), play.pp]);
   put(mode, userId, plays);
+}
+
+/** Takes a player out of the collection, in every mode. */
+export function forgetPlayer(userId: number): void {
+  for (const mode of MODES) {
+    const s = store(mode);
+    if (!s.players.delete(userId)) continue;
+    s.dirty = true;
+    s.index = null;
+    void save(mode).catch(() => undefined);
+  }
 }
 
 /** Middle pp of a top 20: the player's level. */
@@ -192,6 +209,84 @@ export function neighbourScores(mode: Mode, userId: number, top: readonly TopPla
   return out;
 }
 
+/* ---------- most played maps ---------- */
+
+/**
+ * osu! adds up to 417 pp for the number of ranked plays. The collected tops do not say how
+ * many a player has; nearly everyone past a few hundred plays is close to the maximum.
+ */
+const FULL_BONUS = 400;
+const totals = new Map<Mode, { at: number; list: { id: number; pp: number }[] }>();
+
+/** Every collected player's total pp (from their top 100), lowest first. Kept half an hour. */
+function totalsOf(mode: Mode): { id: number; pp: number }[] {
+  const kept = totals.get(mode);
+  if (kept && Date.now() - kept.at < INDEX_TTL_MS) return kept.list;
+  const list = [...store(mode).players]
+    .map(([id, player]) => ({ id, pp: weightedPp(player.plays.map((play) => play[2])) + FULL_BONUS }))
+    .sort((a, b) => a.pp - b.pp);
+  totals.set(mode, { at: Date.now(), list });
+  return list;
+}
+
+export interface PlayedMap {
+  beatmapId: number;
+  combo: string;
+  count: number;
+  pp: number;
+}
+
+/**
+ * What players around `pp` have most in their top 100. The window opens from 5 % to 20 %
+ * until it holds enough of them to mean something.
+ */
+export function mostPlayed(mode: Mode, pp: number, limit: number): { players: number; ppMin: number; ppMax: number; maps: PlayedMap[] } {
+  const all = totalsOf(mode);
+  let ppMin = pp;
+  let ppMax = pp;
+  let near: { id: number; pp: number }[] = [];
+  for (const width of [0.05, 0.08, 0.12, 0.16, 0.2]) {
+    ppMin = Math.round(pp * (1 - width));
+    ppMax = Math.round(pp * (1 + width));
+    near = all.filter((player) => player.pp >= ppMin && player.pp <= ppMax);
+    if (near.length >= 200) break;
+  }
+  const found = new Map<string, { beatmapId: number; combo: string; pps: number[] }>();
+  for (const { id } of near) {
+    for (const [beatmapId, combo, value] of store(mode).players.get(id)?.plays ?? []) {
+      const key = `${beatmapId}:${combo}`;
+      const entry = found.get(key);
+      if (entry) entry.pps.push(value);
+      else found.set(key, { beatmapId, combo, pps: [value] });
+    }
+  }
+  const maps = [...found.values()]
+    .filter((entry) => entry.pps.length >= 2)
+    .sort((a, b) => b.pps.length - a.pps.length)
+    .slice(0, limit)
+    .map((entry) => ({ beatmapId: entry.beatmapId, combo: entry.combo, count: entry.pps.length, pp: entry.pps.sort((a, b) => a - b)[Math.floor(entry.pps.length / 2)]! }));
+  return { players: near.length, ppMin, ppMax, maps };
+}
+
+/** The maps most present in all the collected tops: the ones worth listing for search engines. */
+export function popularIds(limit: number): { id: number; mode: Mode }[] {
+  const counts = new Map<number, { mode: Mode; count: number }>();
+  for (const mode of MODES) {
+    for (const player of store(mode).players.values()) {
+      for (const [id] of player.plays) {
+        const entry = counts.get(id);
+        if (entry) entry.count += 1;
+        else counts.set(id, { mode, count: 1 });
+      }
+    }
+  }
+  return [...counts]
+    .filter(([, entry]) => entry.count >= 3)
+    .sort((a, b) => b[1].count - a[1].count)
+    .slice(0, limit)
+    .map(([id, entry]) => ({ id, mode: entry.mode }));
+}
+
 /* ---------- crawler ---------- */
 
 interface ApiUser {
@@ -210,6 +305,7 @@ const queued = new Set<string>();
 let step = 0;
 
 function wants(mode: Mode, userId: number): boolean {
+  if (optedOut(userId)) return false;
   const s = store(mode);
   const kept = s.players.get(userId);
   if (kept) return Date.now() - kept.at > STALE_MS;

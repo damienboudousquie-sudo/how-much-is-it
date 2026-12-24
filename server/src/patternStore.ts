@@ -119,9 +119,17 @@ export function knownCount(): number {
   return load().size;
 }
 
+let packed: { at: number; body: Promise<Buffer> } | null = null;
+
 /** The whole store, compact and gzipped: what goes into data/patterns-seed.json.gz. */
 export async function exportPacked(): Promise<Buffer> {
-  return gzipAsync(JSON.stringify(encode(load())), { level: 9 });
+  // The address is public: the work is done at most once every ten minutes, however often it is asked.
+  if (!packed || Date.now() - packed.at > 10 * 60_000) {
+    const body = gzipAsync(JSON.stringify(encode(load())), { level: 9 });
+    packed = { at: Date.now(), body };
+    body.catch(() => (packed = null));
+  }
+  return packed.body;
 }
 
 function scheduleSave(): void {

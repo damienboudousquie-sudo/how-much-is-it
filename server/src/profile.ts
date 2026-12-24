@@ -1,5 +1,8 @@
 import { modRate, ppGain, primaryStyle, styleScores, type Mode, type ProfileChoke, type ProfileInsights, type TopPlay } from "@osu-pp/shared";
-import { playerData } from "./account";
+import { playerData, type PlayerAccount } from "./account";
+import { historyOf } from "./history";
+import { Lru } from "./lru";
+import { publicPlayer } from "./players";
 import { AppError, isPermanent } from "./errors";
 import { rankForPp } from "./osuApi";
 import { getProfile } from "./patternStore";
@@ -121,14 +124,32 @@ function medianOf(values: (number | null)[]): number | null {
   return list.length ? list[Math.floor(list.length / 2)] : null;
 }
 
-const answers = new Map<string, { at: number; topKey: string; value: ProfileInsights }>();
+const answers = new Lru<{ at: number; topKey: string; value: ProfileInsights }>(1000);
 const ANSWER_TTL_MS = 10 * 60 * 1000;
 
+/** The signed-in player's own page. */
 export async function profileInsights(sessionId: string | undefined, askedMode?: Mode): Promise<ProfileInsights> {
   const account = await playerData(sessionId, askedMode);
+  if (!account.profile) throw new AppError("signed_out", "Sign in with osu! first.", 401);
+  return withHistory(account, true);
+}
+
+/** Anybody's page, by name or id. */
+export async function publicInsights(name: string, askedMode?: Mode): Promise<ProfileInsights> {
+  return withHistory(await publicPlayer(name, askedMode), false);
+}
+
+async function withHistory(account: PlayerAccount, own: boolean): Promise<ProfileInsights> {
+  const [value, history] = await Promise.all([
+    insightsOf(account),
+    historyOf({ userId: account.profile.id, mode: account.mode, pp: account.profile.pp, top: account.top, ranks: account.ranks, own }),
+  ]);
+  return { ...value, history };
+}
+
+export async function insightsOf(account: PlayerAccount): Promise<ProfileInsights> {
   const profile = account.profile;
   const mode = account.mode;
-  if (!profile) throw new AppError("signed_out", "Sign in with osu! first.", 401);
   const plays = [...account.top].sort((a, b) => b.pp - a.pp);
   const topKey = plays.map((play) => `${play.beatmapId}:${play.pp}`).join(",");
   const cacheKey = `${profile.id}:${mode}`;
@@ -221,6 +242,7 @@ export async function profileInsights(sessionId: string | undefined, askedMode?:
   const accs = plays.map((play) => play.accuracy).filter((acc): acc is number => acc != null);
 
   const value: ProfileInsights = {
+    id: profile.id,
     username: profile.username,
     mode,
     avatarUrl: profile.avatarUrl,
@@ -249,12 +271,29 @@ export async function profileInsights(sessionId: string | undefined, askedMode?:
   return value;
 }
 
+/** Plain pictures only: an SVG served from this site could carry code. */
+const SAFE_IMAGE = /^image\/(jpeg|png|gif|webp)\b/;
+
+const flags = new Lru<Buffer>(260);
+
+/** A country flag, asked once and then kept in memory. */
+export async function flagBytes(code: string): Promise<Buffer | null> {
+  const known = flags.get(code);
+  if (known) return known;
+  const response = await fetch(`https://flagcdn.com/w40/${code}.png`, { signal: AbortSignal.timeout(6000) });
+  if (!response.ok || !response.headers.get("content-type")?.startsWith("image/png")) return null;
+  const body = Buffer.from(await response.arrayBuffer());
+  if (body.length > 50_000) return null;
+  flags.set(code, body);
+  return body;
+}
+
 /** The player's avatar from our own origin, so the card can be drawn into a PNG. */
 export async function avatarBytes(userId: number): Promise<{ type: string; body: Buffer } | null> {
   const response = await fetch(`https://a.ppy.sh/${userId}`, { signal: AbortSignal.timeout(6000) });
   if (!response.ok) return null;
   const type = response.headers.get("content-type") ?? "image/jpeg";
-  if (!type.startsWith("image/")) return null;
+  if (!SAFE_IMAGE.test(type)) return null;
   const body = Buffer.from(await response.arrayBuffer());
   return body.length < 2_000_000 ? { type, body } : null;
 }
@@ -265,7 +304,7 @@ export async function coverBytes(url: string | null | undefined): Promise<{ type
   const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
   if (!response.ok) return null;
   const type = response.headers.get("content-type") ?? "image/jpeg";
-  if (!type.startsWith("image/")) return null;
+  if (!SAFE_IMAGE.test(type)) return null;
   const body = Buffer.from(await response.arrayBuffer());
   return body.length < 8_000_000 ? { type, body } : null;
 }
