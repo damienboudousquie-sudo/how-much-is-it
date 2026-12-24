@@ -12,12 +12,12 @@ import type { ReplaySettings } from "./player/settings";
 import { loadSkin, type Skin } from "./player/skin";
 import { getSkin, type SkinChoice } from "./player/skins";
 import type { SavedReplay } from "./player/store";
+import { SpeedMenu } from "./SpeedMenu";
 import { VolumeSlider } from "./VolumeSlider";
 import { readJson, writeJson } from "./storage";
 
 const VOLUME_KEY = "osu-pp-lookup:player-volume";
 const MODE_NUMBERS: Record<string, number> = { osu: 0, taiko: 1, catch: 2, mania: 3 };
-const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5];
 
 const clockText = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -115,7 +115,7 @@ export function ReplayStage(props: { replay: SavedReplay; skin: SkinChoice; sett
         canvas.current,
         map,
         now,
-        { frames, life: file.life, lazer: file.lazer, modNames: names, totals: file },
+        { frames, life: file.life, lazer: file.lazer, modNames: names, totals: file, player: replay.player, playedAt: replay.playedAt, pp: replay.pp, accuracy: replay.accuracy, maxCombo: replay.maxCombo },
         {
           rate: file.rate ?? (names.includes("DT") || names.includes("NC") ? 1.5 : names.includes("HT") || names.includes("DC") ? 0.75 : 1),
           hr: names.includes("HR"),
@@ -268,7 +268,19 @@ export function ReplayStage(props: { replay: SavedReplay; skin: SkinChoice; sett
           </p>
         )}
         {skinBad && <p className="replay-chip is-bad">{t.skinError}</p>}
-        {ended && settings.results && file && (
+        {ended && settings.results && file?.mode === "osu" && (
+          <button
+            type="button"
+            className="button replay-again"
+            onClick={(event) => {
+              event.stopPropagation();
+              player.current?.replay();
+            }}
+          >
+            {t.replayAgain}
+          </button>
+        )}
+        {ended && settings.results && file && file.mode !== "osu" && (
           <div className="replay-results" onClick={(event) => event.stopPropagation()}>
             {grade && <strong className={`grade grade-${grade}`}>{grade}</strong>}
             <div>
@@ -304,22 +316,13 @@ export function ReplayStage(props: { replay: SavedReplay; skin: SkinChoice; sett
         <span className="auto-clock" ref={clock}>
           0:00 / 0:00
         </span>
-        <select
-          className="replay-speed"
-          aria-label={t.playerSpeed}
+        <SpeedMenu
           value={speed}
-          onChange={(event) => {
-            const value = Number(event.target.value);
+          onChange={(value) => {
             setSpeed(value);
             player.current?.setSpeed(value);
           }}
-        >
-          {SPEEDS.map((value) => (
-            <option key={value} value={value}>
-              {value}×
-            </option>
-          ))}
-        </select>
+        />
         <VolumeSlider
           value={volume}
           onChange={(value) => {

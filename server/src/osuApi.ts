@@ -561,6 +561,21 @@ export async function rankForPp(pp: number, anchor?: { pp: number; rank: number 
   return { rank: Math.max(floor.rank + 1, Math.round(rank)), exact: false };
 }
 
+/** The other way round: the pp it takes to be at a rank. Same source, same limits as rankForPp. */
+export async function ppAtRank(rank: number, anchor?: { pp: number; rank: number }, mode: Mode = "osu"): Promise<number | null> {
+  if (!apiKeyConfigured() || !(rank >= 1)) return null;
+  if (rank <= RANK_PAGES * 50) {
+    const rows = await rankingPage(Math.ceil(rank / 50), mode);
+    return rows[Math.min(rows.length - 1, (rank - 1) % 50)]?.pp ?? null;
+  }
+  const last = await rankingPage(RANK_PAGES, mode);
+  const floor = last[last.length - 1];
+  if (!floor || !anchor || !(anchor.pp > 0) || !(anchor.rank > floor.rank) || anchor.pp >= floor.pp) return null;
+  const b = (Math.log(anchor.rank) - Math.log(floor.rank)) / (Math.log(anchor.pp) - Math.log(floor.pp));
+  if (!Number.isFinite(b) || b >= 0) return null;
+  return Math.exp(Math.log(floor.pp) + (Math.log(rank) - Math.log(floor.rank)) / b);
+}
+
 /** A GET with the site's own key. `current`: scores in the current format (see osuPlayer.ts). */
 export function appGet(path: string, signal?: AbortSignal, current = false): Promise<unknown> {
   return apiGet(path, signal, current);

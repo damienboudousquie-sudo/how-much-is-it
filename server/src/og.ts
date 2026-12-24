@@ -20,7 +20,7 @@ const VERSION = 1;
 const DIR = join(repoRoot, "cache", "og");
 const MAX_DISK = 400 * 1024 * 1024;
 const FONTS = ["600-latin", "800-latin", "600-latin-ext", "800-latin-ext"].map((name) => join(repoRoot, "server", "fonts", `Inter-${name}.ttf`));
-const FONT = { fontFiles: FONTS, loadSystemFonts: false, defaultFontFamily: "Inter" };
+export const FONT = { fontFiles: FONTS, loadSystemFonts: false, defaultFontFamily: "Inter" };
 
 const PINK = "#ff66b3";
 const INK = "#141012";
@@ -58,10 +58,10 @@ export function fit(text: string, size: number, weight: 600 | 800, max: number):
   return `${text.slice(0, low).trimEnd()}…`;
 }
 
-const line = (text: string, x: number, y: number, size: number, weight: 600 | 800, fill: string, anchor = "start") =>
+export const line = (text: string, x: number, y: number, size: number, weight: 600 | 800, fill: string, anchor = "start") =>
   `<text x="${x}" y="${y}" font-family="Inter" font-weight="${weight}" font-size="${size}" fill="${fill}" text-anchor="${anchor}">${esc(text)}</text>`;
 
-const box = (x: number, y: number, w: number, h: number, r: number, fill: string, more = "") => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}" ${more}/>`;
+export const box = (x: number, y: number, w: number, h: number, r: number, fill: string, more = "") => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}" ${more}/>`;
 
 /** A star drawn as a shape: the font has none. */
 function star(cx: number, cy: number, r: number, fill: string): string {
@@ -84,7 +84,7 @@ const STARS: [number, [number, number, number]][] = [
   [4.2, [255, 128, 104]], [4.9, [255, 78, 111]], [5.8, [198, 69, 184]], [6.7, [101, 99, 222]], [7.7, [24, 21, 142]], [9, [0, 0, 0]],
 ];
 
-function starColour(stars: number): string {
+export function starColour(stars: number): string {
   const value = Math.max(0.1, Math.min(9, stars));
   for (let index = 1; index < STARS.length; index += 1) {
     const [high, to] = STARS[index]!;
@@ -98,7 +98,7 @@ function starColour(stars: number): string {
 
 const HOSTS = /^https:\/\/(assets\.ppy\.sh|a\.ppy\.sh|osu\.ppy\.sh|i\.ppy\.sh)\//;
 
-async function picture(url: string | null | undefined): Promise<string | null> {
+export async function picture(url: string | null | undefined): Promise<string | null> {
   if (!url || !HOSTS.test(url)) return null;
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(4000) });
@@ -214,7 +214,7 @@ export function playerSvg(player: ProfileInsights, cover: string | null, avatar:
   );
 }
 
-async function toPng(svg: string): Promise<Buffer> {
+export async function toPng(svg: string): Promise<Buffer> {
   const image = await renderAsync(svg, { font: FONT, fitTo: { mode: "original" }, background: INK });
   return Buffer.from(image.asPng());
 }

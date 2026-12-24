@@ -152,8 +152,13 @@ function French() {
           Ton fichier <code>collection.db</code> ne quitte pas ton appareil. Pour l'export, seuls les ids des maps choisies sont envoyés.
         </li>
         <li>
-          Avec le bot Discord, Discord envoie au site ta commande et ta langue avec les informations de ton compte Discord. Le site ne lit que la commande et la langue, répond, et
-          ne garde rien.
+          Avec le bot Discord, Discord envoie au site ta commande, ta langue, les ids du serveur et du salon, et les informations de ton compte Discord. Le site s'en sert pour
+          répondre et ne garde ni tes commandes ni tes messages (il ne voit pas ces derniers). La dernière map montrée dans un salon reste en mémoire, jamais enregistrée.
+        </li>
+        <li>
+          Seulement si tu utilises <code>/link</code> : ton id Discord, l'id et le pseudo osu! que tu as donnés, et les ids des serveurs où tu as utilisé <code>/link</code> (pour{" "}
+          <code>/server</code>, le classement de ce serveur) sont conservés. <code>/unlink</code> ou « Supprimer mes données » sur le site efface tout, et deux ans sans
+          utiliser le bot aussi.
         </li>
       </ul>
 
@@ -293,8 +298,12 @@ function English() {
           Your <code>collection.db</code> file never leaves your device. For the export, only the ids of the chosen maps are sent.
         </li>
         <li>
-          With the Discord bot, Discord sends the site your command and language along with your Discord account information. The site only reads the command and the language,
-          answers, and keeps nothing.
+          With the Discord bot, Discord sends the site your command, your language, the ids of the server and channel, and your Discord account information. The site uses them to
+          answer and keeps neither your commands nor your messages (it cannot see the latter). The last map shown in a channel stays in memory and is never saved.
+        </li>
+        <li>
+          Only if you use <code>/link</code>: your Discord id, the osu! id and username you gave, and the ids of the servers where you used <code>/link</code> (for{" "}
+          <code>/server</code>, that server's ranking) are kept. <code>/unlink</code> or "Delete my data" on the site erases it all, and so do two years without using the bot.
         </li>
       </ul>
 

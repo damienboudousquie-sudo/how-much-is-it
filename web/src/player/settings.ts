@@ -47,7 +47,7 @@ export const DEFAULTS: ReplaySettings = {
   ur: true,
   aimError: false,
   results: true,
-  hits300: false,
+  hits300: true,
   numbers: true,
   followPoints: true,
   snakeIn: true,
@@ -63,7 +63,7 @@ export const DEFAULTS: ReplaySettings = {
   effects: 0.8,
 };
 
-const KEY = "osu-pp-lookup:replay-settings";
+const KEY = "osu-pp-lookup:replay-look";
 const LIMITS: Partial<Record<keyof ReplaySettings, [number, number]>> = { cursorSize: [0.4, 2], dim: [0, 1], music: [0, 1], effects: [0, 1] };
 
 export function loadSettings(): ReplaySettings {

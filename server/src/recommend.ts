@@ -1,6 +1,10 @@
 import {
+  emptyFilters,
   emptyRanges,
+  FINDER_MODS,
+  matchingCombos,
   modRate,
+  modsInCombo,
   ppGain,
   primaryStyle,
   secondaryStyles,
@@ -157,13 +161,20 @@ export async function recommend(sessionId: string | undefined, skip: ReadonlySet
   return recommendFor(await playerData(sessionId, askedMode), skip, 40, asked);
 }
 
-/** Mods asked for by the player, as one combination: "HDDT", "NM"… Null when nothing (or nothing possible) is asked. */
-export function askedCombo(value: unknown): string[] | null {
-  if (typeof value !== "string" || !value) return null;
-  if (value.toUpperCase() === "NM") return [];
-  const mods = comboOf(value.toUpperCase().match(/.{2}/g) ?? []);
-  if (mods.length === 0 || (mods.includes("HR") && mods.includes("EZ")) || (mods.includes("DT") && mods.includes("HT"))) return null;
-  return mods;
+/** More combinations than this are not all searched: the player's own come first, then others at random. */
+const MAX_COMBOS = 8;
+
+/**
+ * The combinations asked for, like the mods of the main search: "with" mods are always there,
+ * "either" ones may be, the others never are. "NM" alone: no mod. Null: nothing asked.
+ */
+export function askedCombos(withText: unknown, eitherText: unknown): string[] | null {
+  const read = (value: unknown) => new Set(typeof value === "string" ? comboOf(value.toUpperCase().match(/[A-Z]{2}/g) ?? []) : []);
+  const [on, any] = [read(withText), read(eitherText)];
+  if (on.size === 0 && any.size === 0 && !(typeof withText === "string" && withText.toUpperCase() === "NM")) return null;
+  const filters = emptyFilters();
+  for (const mod of FINDER_MODS) filters[mod] = on.has(mod) ? "on" : any.has(mod) ? "any" : "off";
+  return matchingCombos(filters).map((combo) => comboOf(modsInCombo(combo)).join("") || "NM");
 }
 
 /** Combinations the pp lists always have ready. The others are worked out from the closest of these. */
@@ -204,7 +215,7 @@ function dislikeFactor(hit: DiscoverHit, no: readonly PinInfo[]): number {
   return Math.max(0.25, factor);
 }
 
-/** The same for any player (Discord bot). `count`: how many maps to return. `asked`: only this mod combination, whatever the top is played with. */
+/** The same for any player (Discord bot). `count`: how many maps to return. `asked`: only these mod combinations, whatever the top is played with. */
 export async function recommendFor(account: PlayerAccount, skip: ReadonlySet<number> = new Set(), count = 40, asked: readonly string[] | null = null): Promise<RecommendResponse> {
   const RESULTS = count;
   const { top, marks, mode, profile: player } = account;
@@ -286,12 +297,20 @@ export async function recommendFor(account: PlayerAccount, skip: ReadonlySet<num
     const list = values.filter((value): value is number => value != null && value > 0).sort((a, b) => a - b);
     return list.length ? list[Math.floor(list.length / 2)] : null;
   };
+  const played20 = (key: string) => comboShares.find((item) => item.key === key)?.share ?? 0;
+  const wantedCombos = asked
+    ? asked
+        .map((key) => ({ key, rank: played20(key) + Math.random() * 0.01 }))
+        .sort((a, b) => b.rank - a.rank)
+        .slice(0, MAX_COMBOS)
+        .map((item) => item.key)
+    : null;
   const plan = groups.map((group) => {
     const mine = reads.filter((read) => read.group === group);
     const source = mine.length ? mine : reads;
     const groupCombos = shares(source.map((read) => ({ key: read.combo, weight: 1 })));
-    const combos = asked
-      ? [{ key: asked.join("") || "NM", share: 1 }]
+    const combos = wantedCombos
+      ? wantedCombos.map((key) => ({ key, share: wantedCombos.length === 1 ? 1 : (groupCombos.find((item) => item.key === key)?.share ?? 0) }))
       : (groupCombos.length ? groupCombos : comboShares).filter((item, index) => index === 0 || item.share >= 0.15).slice(0, 3);
     let styles: ConcreteStyle[];
     if (!standard) styles = [];
@@ -357,7 +376,7 @@ export async function recommendFor(account: PlayerAccount, skip: ReadonlySet<num
           : hit;
       for (const [slice, range] of slices.entries()) {
         let offset = 0;
-        for (let page = 0; page < 2; page++) {
+        for (let page = 0; page < (target.combos.length > 3 ? 1 : 2); page++) {
           const answer = await search({
             query: "",
             mode,

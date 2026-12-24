@@ -240,6 +240,30 @@ export async function calculateHits(
   }
 }
 
+/** pp a failed play had when it stopped: only the first `passed` objects of the map count. */
+export async function calculatePartial(beatmapId: number, mode: Mode, modList: string[], play: { hits: HitCounts; combo: number; misses: number; passed: number; rate?: number }): Promise<{ pp: number; share: number }> {
+  try {
+    await loadBeatmapFile(beatmapId);
+    const map = openBeatmap(beatmapId, mode);
+    const mods = sanitizeMods(modList, mode);
+    const arg = modArg(mods);
+    const clockRate = resolveClockRate(mods, play.rate ?? null);
+    const calculator = new Difficulty({ mods: arg, clockRate, lazer: !isClassic(mods), passedObjects: Math.max(1, play.passed) });
+    try {
+      const difficulty = calculator.calculate(map);
+      try {
+        return { pp: runPerf(difficulty, arg, clockRate, { accuracy: 100, combo: Math.min(play.combo, difficulty.maxCombo), misses: play.misses, hits: play.hits }).pp, share: Math.min(1, play.passed / Math.max(1, map.nObjects)) };
+      } finally {
+        difficulty.free();
+      }
+    } finally {
+      calculator.free();
+    }
+  } catch (error) {
+    throw asError(error);
+  }
+}
+
 /** Used by tests. Parses a map, calculates, then frees it. */
 export function calculateFixture(bytes: Uint8Array, input: Omit<CalculateRequest, "beatmapId"> & { endMs?: number }): PlayResult {
   const map = new Beatmap(bytes);

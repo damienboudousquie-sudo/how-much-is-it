@@ -1,3 +1,4 @@
+import { MOD_ICONS } from "./modIcons";
 import { Zip } from "./zip";
 
 /**
@@ -34,6 +35,10 @@ export interface Skin {
   tintBall: boolean;
   /** Pictures per second of the animations; null: osu!'s own pace. */
   framerate: number | null;
+  /** Below 2, some pictures of the results screen sit lower. */
+  version: number;
+  /** Colour of the letters on the key overlay. */
+  keyText: string;
 }
 
 const BASE = "/skin/vv/";
@@ -93,6 +98,8 @@ export function loadSkin(): Promise<Skin> {
         }
       }),
     ]);
+    // This skin shows nothing on a 300, like most.
+    sprites.hit300 = drawn(1, () => undefined);
     // Its × is drawn far bigger than its digits.
     for (const sprite of sprites["combo-x"] ?? []) {
       sprite.w *= 0.68;
@@ -115,6 +122,8 @@ export function loadSkin(): Promise<Skin> {
       cursorExpand: false,
       tintBall: true,
       framerate: null,
+      keyText: "#1a1417",
+      version: 2,
     });
   })();
   return loading;
@@ -148,6 +157,32 @@ const WANTED: [string, boolean][] = [
   ["spinner-top", false],
   ["spinner-middle", false],
   ["spinner-middle2", false],
+  ["spinner-spin", false],
+  ["spinner-clear", false],
+  ["spinner-rpm", false],
+  // Around the playfield.
+  ["scorebar-bg", false],
+  ["scorebar-colour", true],
+  ["scorebar-marker", false],
+  ["scorebar-ki", false],
+  ["scorebar-kidanger", false],
+  ["scorebar-kidanger2", false],
+  ["inputoverlay-background", false],
+  ["inputoverlay-key", false],
+  ["section-pass", false],
+  ["section-fail", false],
+  ["play-warningarrow", false],
+  ...MOD_ICONS.map((name): [string, boolean] => [name, false]),
+  // Results.
+  ["ranking-panel", false],
+  ["ranking-title", false],
+  ["ranking-graph", false],
+  ["ranking-maxcombo", false],
+  ["ranking-accuracy", false],
+  ["ranking-perfect", false],
+  ["hit300g", true],
+  ["hit100k", true],
+  ...["XH", "X", "SH", "S", "A", "B", "C", "D"].map((grade): [string, boolean] => [`ranking-${grade}`, false]),
 ];
 
 const MAX_FRAMES = 60;
@@ -224,7 +259,7 @@ export async function skinFromOsk(bytes: ArrayBuffer, name: string, author = "")
   const scoreFont = font("scoreprefix", "score");
   const comboFont = font("comboprefix", "score");
   await Promise.all([
-    ...WANTED.map(([file, animated]) => (animated ? frames(file, file) : single(file, file))),
+    ...WANTED.map(([name, animated]) => (animated ? frames(name, name.toLowerCase()) : single(name, name.toLowerCase()))),
     frames("sliderb", "sliderb", ""),
     ...Array.from({ length: 10 }, (_, i) => single(`default-${i}`, `${circleFont}-${i}`)),
     ...Array.from({ length: 10 }, (_, i) => single(`score-${i}`, `${scoreFont}-${i}`)),
@@ -273,6 +308,9 @@ export async function skinFromOsk(bytes: ArrayBuffer, name: string, author = "")
     cursorExpand: ini["general.cursorexpand"] !== "0",
     tintBall: ini["general.allowsliderballtint"] === "1",
     framerate: number("general.animationframerate", -1) > 0 ? number("general.animationframerate", -1) : null,
+    // No skin.ini: the newest rules. A skin.ini that says nothing: the oldest.
+    version: !iniFile || ini["general.version"] === "latest" ? 2.7 : number("general.version", 1),
+    keyText: colour(ini["colours.inputoverlaytext"]) ?? "rgb(0,0,0)",
   });
 }
 

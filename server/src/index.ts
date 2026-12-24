@@ -29,7 +29,7 @@ import { bindLang, tr } from "./locale";
 import { exportPacked } from "./patternStore";
 import { fetchBeatmapText } from "./beatmapCache";
 import { mapAudio } from "./audio";
-import { askedCombo, recommend } from "./recommend";
+import { askedCombos, recommend } from "./recommend";
 import { neighbourStats, startNeighbourCrawler } from "./neighbors";
 import { avatarBytes, coverBytes, flagBytes, profileInsights, publicInsights } from "./profile";
 import { readStats, recordEvent, recordHit, recordLeave } from "./stats";
@@ -310,7 +310,7 @@ app.get("/api/recommend", async (request, reply) => {
     reply.header("cache-control", "no-store");
     const raw = String((request.query as { skip?: string }).skip ?? "");
     const skip = new Set(raw.split(",").slice(0, 400).map(Number).filter((id) => Number.isInteger(id) && id > 0));
-    return await recommend(sessionFromCookie(request.headers.cookie), skip, askedMode(request.query), askedCombo((request.query as { mods?: unknown }).mods));
+    return await recommend(sessionFromCookie(request.headers.cookie), skip, askedMode(request.query), askedCombos((request.query as { with?: unknown }).with, (request.query as { either?: unknown }).either));
   } catch (error) {
     return sendError(reply, error);
   }

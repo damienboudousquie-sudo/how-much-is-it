@@ -51,63 +51,21 @@
 }
 
 .osu-loader {
-  /* One circle a second. */
-  --loop: 5s;
   display: grid;
   justify-items: center;
-  gap: 6px;
+  gap: 8px;
   margin: 34px auto;
 }
 
 .osu-loader svg {
-  width: min(260px, 70vw);
+  width: min(280px, 74vw);
   overflow: visible;
 }
 
-.osu-loader g,
-.osu-loader circle {
-  transform-box: fill-box;
-  transform-origin: center;
-}
-
-.ol-path {
+.ol-way {
   fill: none;
-  stroke: rgba(255, 255, 255, 0.09);
-  stroke-width: 2;
-  stroke-dasharray: 2 7;
-  stroke-linecap: round;
-}
-
-/* One set of keyframes, hit at 50 %; each circle starts a fifth of the loop later. */
-.ol-note {
-  animation: ol-note var(--loop) linear infinite;
-}
-.ol-approach {
-  animation: ol-approach var(--loop) linear infinite;
-}
-.ol-burst {
-  animation: ol-burst var(--loop) linear infinite;
-}
-.ol-0 {
-  animation-delay: calc(var(--loop) * -0.3);
-}
-.ol-1 {
-  animation-delay: calc(var(--loop) * -0.1);
-}
-.ol-2 {
-  animation-delay: calc(var(--loop) * -0.9);
-}
-.ol-3 {
-  animation-delay: calc(var(--loop) * -0.7);
-}
-
-.osu-loader .ol-cursor {
-  transform-box: view-box;
-  transform-origin: 0 0;
-  animation: ol-cursor var(--loop) infinite;
-}
-.ol-tap {
-  animation: ol-tap calc(var(--loop) / 5) ease-out infinite;
+  stroke: rgba(255, 255, 255, 0.06);
+  stroke-width: 1.5;
 }
 
 .osu-loader-label {
@@ -118,42 +76,8 @@
   animation: ol-label 0.35s ease-out;
 }
 
-@keyframes ol-note {
-  0%, 14% { opacity: 0; transform: scale(1); }
-  28%, 50% { opacity: 1; transform: scale(1); }
-  60%, 100% { opacity: 0; transform: scale(1.45); }
-}
-@keyframes ol-approach {
-  0%, 14% { opacity: 0; transform: scale(2.7); }
-  26% { opacity: 0.85; }
-  50% { opacity: 1; transform: scale(1); }
-  50.1%, 100% { opacity: 0; transform: scale(1); }
-}
-@keyframes ol-burst {
-  0%, 50% { opacity: 0; transform: scale(1); }
-  51% { opacity: 0.9; }
-  66%, 100% { opacity: 0; transform: scale(2); }
-}
-@keyframes ol-cursor {
-  0% { transform: translate(104px, 96px); animation-timing-function: cubic-bezier(0.5, 0, 0.3, 1); }
-  20% { transform: translate(36px, 74px); animation-timing-function: cubic-bezier(0.6, 0, 0.3, 1); }
-  40% { transform: translate(82px, 34px); animation-timing-function: cubic-bezier(0.6, 0, 0.3, 1); }
-  60% { transform: translate(128px, 76px); animation-timing-function: cubic-bezier(0.6, 0, 0.3, 1); }
-  80% { transform: translate(172px, 36px); animation-timing-function: cubic-bezier(0.5, 0, 0.4, 1); }
-  100% { transform: translate(104px, 96px); }
-}
-@keyframes ol-tap {
-  0% { transform: scale(1.35); }
-  35%, 100% { transform: scale(1); }
-}
 @keyframes ol-label {
   from { opacity: 0; transform: translateY(4px); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .osu-loader {
-    --loop: 12s;
-  }
 }
 
 .page-wait {
@@ -655,40 +579,24 @@ a.pcard-country:hover {
 }
 
 /* Mods of the suggestions: press several to combine them. */
-.mod-pick {
+.for-you-mods {
   display: flex;
   flex-basis: 100%;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 
-.mod-pick button {
-  min-width: 46px;
-  padding: 7px 11px;
-  border: 1.5px solid var(--bg-4);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--m);
-  font-size: 0.86rem;
-  font-weight: 800;
-  font-style: italic;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
+.for-you-mods > .mod-filter {
+  justify-content: center;
 }
 
-.mod-pick .mod-NM,
-.mod-pick .mod-pick-all {
+.for-you-mods .mod-mine,
+.for-you-mods .mod-NM {
   --m: var(--light);
+}
+
+.for-you-mods .mod-mine strong {
   font-style: normal;
-}
-
-.mod-pick button:hover {
-  border-color: var(--m);
-}
-
-.mod-pick button[aria-pressed="true"] {
-  border-color: var(--m);
-  background: var(--m);
-  color: #1a1417;
 }
 
 /* An on/off switch: the knob slides, the track turns pink. */
@@ -1124,7 +1032,6 @@ a.pcard-country:hover {
 }
 
 .replay-stage {
-  overflow: hidden;
   border-radius: 14px;
   background: #000;
 }
@@ -1133,6 +1040,7 @@ a.pcard-country:hover {
   position: relative;
   aspect-ratio: 16 / 9;
   overflow: hidden;
+  border-radius: 14px 14px 0 0;
   background: #050405;
   cursor: pointer;
 }
@@ -1197,16 +1105,83 @@ a.pcard-country:hover {
   flex: none;
 }
 
-.replay-speed {
-  flex: none;
-  padding: 5px 6px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
+.speed-menu {
+  position: relative;
+}
+
+.speed-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px 0 10px;
+  border: 0;
+  border-radius: 999px;
   background: var(--bg-3);
   color: var(--light);
-  font: inherit;
-  font-size: 0.8rem;
+  font-size: 0.86rem;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  transition: background 0.15s, color 0.15s;
+}
+
+.speed-button:hover,
+.speed-button[aria-expanded="true"] {
+  background: var(--bg-4);
+  color: var(--text);
+}
+
+.speed-button.is-changed {
+  color: var(--pink-2);
+}
+
+.speed-list {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  z-index: 5;
+  display: grid;
+  gap: 2px;
+  min-width: 86px;
+  padding: 5px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: rgba(28, 23, 26, 0.96);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+  transform: translateX(-50%);
+  animation: speed-list 0.14s ease-out;
+}
+
+@keyframes speed-list {
+  from { opacity: 0; transform: translate(-50%, 6px); }
+}
+
+.speed-list button {
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--light);
+  font-size: 0.88rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.speed-list button:hover,
+.speed-list button:focus-visible {
+  background: var(--bg-4);
+  color: var(--text);
+}
+
+.speed-list button[aria-checked="true"] {
+  background: var(--pink);
+  color: #1a1417;
+}
+
+.replay-again {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
 }
 
 .replay-full {

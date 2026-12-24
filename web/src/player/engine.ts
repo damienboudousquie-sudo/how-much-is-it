@@ -65,6 +65,9 @@ export class AutoPlayer {
   protected soundVolume = 1;
   /** Without any music, a replay runs on this clock instead: the last moment read from it. */
   protected clock: number | null = null;
+  /** When the last picture was drawn, to glide between two readings of the music clock. */
+  private lastTick = 0;
+  private heard = { at: 0, time: -1 };
   protected audio: AudioContext | null = null;
   protected buffers: Record<string, AudioBuffer> = {};
   protected music: HTMLAudioElement | null = null;
@@ -268,8 +271,17 @@ export class AutoPlayer {
     if (this.playing) {
       const before = this.time;
       // The map follows the music clock only: while the song loads or buffers, it waits.
-      if (this.music && !this.music.paused) this.time = this.musicBase + this.music.currentTime * 1000;
-      else if (this.clock != null) {
+      const wall = performance.now();
+      if (this.music && !this.music.paused) {
+        // The music clock moves in small jumps: the time shown follows it smoothly, and only
+        // catches up at once when they are really apart (a seek, a pause in the download).
+        const heard = this.musicBase + this.music.currentTime * 1000;
+        if (heard !== this.heard.time) this.heard = { at: wall, time: heard };
+        const stuck = wall - this.heard.at > 80 || this.music.readyState < 3;
+        const next = this.time + Math.min(100, wall - this.lastTick) * this.music.playbackRate;
+        const apart = heard - next;
+        this.time = stuck || Math.abs(apart) > 45 * this.music.playbackRate ? heard : next + apart * 0.08;
+      } else if (this.clock != null) {
         const now = performance.now();
         this.time += Math.min(100, now - this.clock) * this.mods.rate * this.speed;
         this.clock = now;
@@ -281,6 +293,7 @@ export class AutoPlayer {
         if (this.music && this.fullSong) this.music.currentTime = Math.max(0, this.map.start / 1000);
       } else this.playSounds(before, this.time);
     }
+    this.lastTick = performance.now();
     this.next();
   };
 

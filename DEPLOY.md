@@ -144,7 +144,14 @@ La même clé sert aussi à la recherche par nom, qui passe alors par l'API offi
 
 ## Bot Discord (facultatif)
 
-Trois commandes : `/pp` (pp d'une map), `/farm` (maps faciles dans une fourchette de pp) et `/recommend` (maps choisies d'après le top d'un joueur). Le bot tourne dans le site : rien d'autre à installer. Tant que les clés ne sont pas dans `.env`, il reste éteint.
+Le bot tourne dans le site : rien d'autre à installer. Tant que les clés ne sont pas dans `.env`, il reste éteint. 31 commandes, dans la langue de chacun :
+
+- **Scores** : `/recent`, `/top`, `/score`, `/leaderboard`, `/nochoke`, `/firsts`, `/pinned`
+- **Joueurs** : `/profile`, `/card`, `/compare`, `/graph`, `/mostplayed`, `/whatif`, `/rank`, `/bws`, `/ranking`, `/server`, `/avatar`
+- **Maps et pp** : `/map`, `/pp`, `/farm`, `/recommend`, `/popular`, `/search`, `/attributes`
+- **Compte et jeux** : `/link`, `/unlink`, `/matchcost`, `/higherlower`, `/roll`, `/help`
+
+`/link` retient ton compte osu! : ensuite `/recent`, `/top` et les autres marchent sans écrire de pseudo. À chaque démarrage, le site déclare à Discord les commandes et les emojis (étoiles, mods, notes) qui ont changé ; la première fois, les emojis prennent une minute environ.
 
 1. Va sur https://discord.com/developers/applications, **New Application**, nom `how much is it ?`.
 2. Page **General Information** : copie **Application ID** et **Public Key**.
@@ -161,7 +168,7 @@ Trois commandes : `/pp` (pp d'une map), `/farm` (maps faciles dans une fourchett
    DISCORD_PUBLIC_KEY=
    DISCORD_BOT_TOKEN=
    ```
-6. `docker compose up -d`, puis `docker compose logs app | grep -i discord` : tu dois lire `Discord commands declared.`
+6. `docker compose up -d`, puis `docker compose logs app | grep -i discord` : tu dois lire `Discord commands declared.` puis `Discord emojis ready`.
 7. Retourne sur **General Information** et mets `https://how-much-is-it.com/api/discord` dans **Interactions Endpoint URL**, puis **Save Changes**. Discord vérifie l'adresse tout de suite : si elle est refusée, la Public Key du `.env` n'est pas la bonne.
 
 Le lien « Ajouter le bot Discord » apparaît alors en bas du site. Si un token a fuité : **Reset Token**, remplace la ligne dans `.env`, `docker compose up -d`.

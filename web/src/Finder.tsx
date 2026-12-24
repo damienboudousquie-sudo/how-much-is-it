@@ -11,7 +11,6 @@ import {
   RANGE_KEYS,
   SORT_KEYS,
   compareDiscover,
-  cycleChoice,
   emptyFilters,
   legacySort,
   type ConcreteStyle,
@@ -36,6 +35,7 @@ import { ModBadges, StarPill } from "./Badges";
 import { formatBpm, formatCount, formatLength, formatPp, formatStat, plainClick } from "./format";
 import { fill, useI18n } from "./i18n";
 import { CopyLink } from "./CopyLink";
+import { ModFilters } from "./ModFilters";
 import { beatmapPath } from "./route";
 import { fromQuery, toQuery } from "./share";
 import { readJson, writeJson } from "./storage";
@@ -505,24 +505,7 @@ export function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen
           <div className="row">
             <span className="row-label">{t.mods}</span>
             <div className="row-body">
-              <div className="mod-filters">
-                {FINDER_MODS.map((mod) => {
-                  const choice = filters[mod];
-                  return (
-                    <button
-                      type="button"
-                      key={mod}
-                      className={`mod-filter mod-${mod} ${choice}`}
-                      aria-label={fill(t.modAria[choice], { mod })}
-                      title={fill(t.modAria[choice], { mod })}
-                      onClick={() => update({ filters: { ...filters, [mod]: cycleChoice(filters[mod]) } })}
-                    >
-                      <strong>{mod}</strong>
-                      <small>{t.modState[choice]}</small>
-                    </button>
-                  );
-                })}
-              </div>
+              <ModFilters choices={filters} onChange={(next) => update({ filters: next })} />
             </div>
           </div>
 

@@ -378,13 +378,13 @@ button:disabled {
 
 .spinner::before {
   background: currentColor;
-  animation: spinner-note 1.4s linear infinite;
+  animation: spinner-note 1.8s ease-in-out infinite;
 }
 
 .spinner::after {
   inset: 1px;
   border: 1.5px solid currentColor;
-  animation: spinner-approach 1.4s linear infinite;
+  animation: spinner-approach 1.8s ease-in-out infinite;
 }
 
 @keyframes spinner-note {
@@ -2157,11 +2157,14 @@ button:disabled {
   }
 }
 
+/* Fewer movements: each animation goes straight to its end, once. An endless one would flicker
+   at full speed instead, so the loading circles keep their own slow pace. */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  *:not(.spinner),
+  *:not(.spinner)::before,
+  *:not(.spinner)::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition: none !important;
   }
 }

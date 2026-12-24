@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { trackEvent } from "./track";
-import type { DiscoverHit, MapStyle, Mode, RecommendResponse, UserProfile } from "@osu-pp/shared";
+import { emptyFilters, FINDER_MODS, type DiscoverHit, type MapStyle, type Mode, type RecommendResponse, type UserProfile } from "@osu-pp/shared";
 import { useAccount } from "./account";
 import { Flag, countryName } from "./Flag";
 import { pinSource } from "./Marks";
 import { MapCard } from "./Finder";
 import { formatPp } from "./format";
 import { currentLang, fill, useI18n } from "./i18n";
+import { ModFilters, type ModChoices } from "./ModFilters";
 import { ModeSwitch, usePlayerMode } from "./ModeSwitch";
 import { OsuLoader } from "./OsuLoader";
 import { readJson, writeJson } from "./storage";
@@ -73,34 +74,22 @@ function PlayerCard(props: { profile?: UserProfile | null }) {
   );
 }
 
-/** The mods that change a map's pp, in osu!'s order, and the two pairs that cannot go together. */
-const PICK_MODS = ["EZ", "HD", "HR", "DT", "HT", "FL"] as const;
-const APART: Record<string, string> = { EZ: "HR", HR: "EZ", DT: "HT", HT: "DT" };
-const COMBO_KEY = "osu-pp-lookup:foryou-mods";
+const MODS_KEY = "osu-pp-lookup:foryou-mod-filters";
 
-/** "" = the mods of the player's top, "NM" = no mod, else a combination such as "HDDT". */
-function ModPicker(props: { value: string; onChange: (combo: string) => void }) {
-  const { t } = useI18n();
-  const on: string[] = props.value === "NM" ? [] : (props.value.match(/.{2}/g) ?? []);
-  const toggle = (mod: string) => {
-    const next = on.includes(mod) ? on.filter((item) => item !== mod) : [...on.filter((item) => item !== APART[mod]), mod];
-    props.onChange(PICK_MODS.filter((item) => next.includes(item)).join(""));
-  };
-  return (
-    <div className="mod-pick" role="group" aria-label={t.mods}>
-      <button type="button" className="mod-pick-all" aria-pressed={props.value === ""} onClick={() => props.onChange("")}>
-        {t.forYouMyMods}
-      </button>
-      <button type="button" className="mod-NM" aria-pressed={props.value === "NM"} onClick={() => props.onChange(props.value === "NM" ? "" : "NM")}>
-        NM
-      </button>
-      {PICK_MODS.map((mod) => (
-        <button key={mod} type="button" className={`mod-${mod}`} aria-pressed={on.includes(mod)} onClick={() => toggle(mod)}>
-          {mod}
-        </button>
-      ))}
-    </div>
-  );
+/** What was chosen last time; null: the mods of the player's own top plays. */
+function savedChoices(): ModChoices | null {
+  const saved = readJson<Partial<ModChoices> | null>(MODS_KEY, null);
+  if (!saved || typeof saved !== "object" || !FINDER_MODS.every((mod) => ["on", "off", "any"].includes(saved[mod] ?? ""))) return null;
+  return saved as ModChoices;
+}
+
+/** As the address of the request: "" for the player's own mods. */
+function modQuery(choices: ModChoices | null): string {
+  if (!choices) return "";
+  const of = (choice: string) => FINDER_MODS.filter((mod) => choices[mod] === choice).join("");
+  const [on, any] = [of("on"), of("any")];
+  if (!on && !any) return "&with=NM";
+  return `${on ? `&with=${on}` : ""}${any ? `&either=${any}` : ""}`;
 }
 
 /** Tillerino-style suggestions built from the signed-in player's top plays. */
@@ -112,10 +101,8 @@ export function ForYou(props: { onOpen(hit: DiscoverHit): void }) {
   const account = useAccount();
   const player = account.profile?.id ?? 0;
   const [mode, setMode] = usePlayerMode();
-  const [combo, setCombo] = useState(() => {
-    const saved = readJson<unknown>(COMBO_KEY, "");
-    return typeof saved === "string" && /^(NM|(EZ|HD|HR|DT|HT|FL)*)$/.test(saved) ? saved : "";
-  });
+  const [choices, setChoices] = useState(savedChoices);
+  const combo = modQuery(choices);
   const kept = lastList && lastList.player === player && lastList.mode === mode && lastList.combo === combo ? lastList : null;
   const [data, setData] = useState<RecommendResponse | null>(kept?.data ?? null);
   const [error, setError] = useState<string | null>(null);
@@ -123,6 +110,7 @@ export function ForYou(props: { onOpen(hit: DiscoverHit): void }) {
   const [round, setRound] = useState(0);
   // Maps shown before a refresh, so the next list brings new ones.
   const shown = useRef<number[]>(kept?.shown ?? []);
+  const chosen = useRef(false);
   const signedIn = account.profile != null;
 
   useEffect(() => {
@@ -132,28 +120,43 @@ export function ForYou(props: { onOpen(hit: DiscoverHit): void }) {
     setLoading(true);
     setError(null);
     const skip = round > 0 ? `&skip=${shown.current.slice(-400).join(",")}` : "";
-    fetch(`/api/recommend?mode=${mode}${combo ? `&mods=${combo}` : ""}${skip}`, { headers: { "x-lang": currentLang() }, cache: "no-store" })
-      .then(async (response) => {
-        if (!response.ok) {
-          const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
-          throw new Error(body?.error?.message ?? response.statusText);
-        }
-        return (await response.json()) as RecommendResponse;
-      })
-      .then((answer) => {
-        if (!alive) return;
-        shown.current = [...shown.current, ...answer.results.map((hit) => hit.beatmapId)];
-        // Cards show the FC pp (the range is in FC pp); the gain uses what the player would really get.
-        const next = { ...answer, results: answer.results.map((hit) => ({ ...hit, expectedPp: Math.round(hit.pp * answer.ratio) })) };
-        lastList = { player, mode, combo, data: next, shown: shown.current };
-        setData(next);
-      })
-      .catch((failure) => alive && setError(failure instanceof Error ? failure.message : String(failure)))
-      .finally(() => alive && setLoading(false));
+    const ask = () =>
+      fetch(`/api/recommend?mode=${mode}${combo}${skip}`, { headers: { "x-lang": currentLang() }, cache: "no-store" })
+        .then(async (response) => {
+          if (!response.ok) {
+            const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
+            throw new Error(body?.error?.message ?? response.statusText);
+          }
+          return (await response.json()) as RecommendResponse;
+        })
+        .then((answer) => {
+          if (!alive) return;
+          shown.current = [...shown.current, ...answer.results.map((hit) => hit.beatmapId)];
+          // Cards show the FC pp (the range is in FC pp); the gain uses what the player would really get.
+          const next = { ...answer, results: answer.results.map((hit) => ({ ...hit, expectedPp: Math.round(hit.pp * answer.ratio) })) };
+          lastList = { player, mode, combo, data: next, shown: shown.current };
+          setData(next);
+        })
+        .catch((failure) => alive && setError(failure instanceof Error ? failure.message : String(failure)))
+        .finally(() => alive && setLoading(false));
+    // Mods are often changed several clicks in a row: only the last choice is asked for.
+    const wait = window.setTimeout(ask, chosen.current ? 450 : 0);
+    chosen.current = false;
     return () => {
       alive = false;
+      window.clearTimeout(wait);
     };
   }, [signedIn, round, account.top.length, mode, combo]);
+
+  const choose = (next: ModChoices | null) => {
+    trackEvent("foryou_mods");
+    chosen.current = true;
+    shown.current = [];
+    setRound(0);
+    setData(null);
+    setChoices(next);
+    writeJson(MODS_KEY, next);
+  };
 
   // "Not for me": gone from the list at once, with a way back for a slip of the finger.
   const [dropped, setDropped] = useState<DiscoverHit | null>(null);
@@ -192,17 +195,15 @@ export function ForYou(props: { onOpen(hit: DiscoverHit): void }) {
           </button>
         )}
         {signedIn && (
-          <ModPicker
-            value={combo}
-            onChange={(next) => {
-              trackEvent("foryou_mods");
-              shown.current = [];
-              setRound(0);
-              setData(null);
-              setCombo(next);
-              writeJson(COMBO_KEY, next);
-            }}
-          />
+          <div className="for-you-mods" role="group" aria-label={t.mods}>
+            <button type="button" className={`mod-filter mod-mine${choices ? "" : " on"}`} aria-pressed={choices == null} onClick={() => choose(null)}>
+              <strong>{t.forYouMyMods}</strong>
+            </button>
+            <button type="button" className={`mod-filter mod-NM${combo === "&with=NM" ? " on" : ""}`} aria-pressed={combo === "&with=NM"} onClick={() => choose(emptyFilters())}>
+              <strong>NM</strong>
+            </button>
+            <ModFilters choices={choices} onChange={choose} />
+          </div>
         )}
         {data && data.results.length > 0 && (
           <dl className="for-you-profile">

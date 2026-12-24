@@ -8,6 +8,9 @@ export function bindLang(header: unknown): void {
   store.enterWith(isLang(value) ? value : "en");
 }
 
+/** The language of whoever is being answered. */
+export const currentLang = (): Lang => store.getStore() ?? "en";
+
 export function tr(key: string, vars?: Record<string, string | number>): string {
   return translate(store.getStore() ?? "en", key, vars);
 }

@@ -46,6 +46,9 @@ export interface OsuMap {
   title: string;
   artist: string;
   version: string;
+  creator: string;
+  /** Rests of the map: from, to. */
+  breaks: [number, number][];
   previewTime: number;
   sampleSet: string;
   stackLeniency: number;
@@ -70,6 +73,7 @@ export function parseOsu(text: string): OsuMap {
   const timing: TimingPoint[] = [];
   const colours: string[] = [];
   const objects: HitObject[] = [];
+  const breaks: [number, number][] = [];
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (!line || line.startsWith("//")) continue;
@@ -80,6 +84,9 @@ export function parseOsu(text: string): OsuMap {
     if (section === "General" || section === "Metadata" || section === "Difficulty") {
       const at = line.indexOf(":");
       if (at > 0) (section === "Difficulty" ? diff : meta)[line.slice(0, at).trim()] = line.slice(at + 1).trim();
+    } else if (section === "Events") {
+      const [, from, to] = line.match(/^(?:2|Break)\s*,\s*(-?\d+)\s*,\s*(-?\d+)/) ?? [];
+      if (from && to && Number(to) > Number(from)) breaks.push([Number(from), Number(to)]);
     } else if (section === "Colours") {
       const [, index, value] = line.match(/^Combo(\d)\s*:\s*([\d\s,]+)/) ?? [];
       const parts = value?.split(",").map(Number);
@@ -150,6 +157,8 @@ export function parseOsu(text: string): OsuMap {
     title: meta.Title ?? "",
     artist: meta.Artist ?? "",
     version: meta.Version ?? "",
+    creator: meta.Creator ?? "",
+    breaks,
     previewTime: Number(meta.PreviewTime ?? -1),
     sampleSet: meta.SampleSet ?? "Normal",
     stackLeniency: Number(meta.StackLeniency ?? 0.7),

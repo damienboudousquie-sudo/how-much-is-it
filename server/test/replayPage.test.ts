@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { openBeatmap, primeBeatmap } from "../src/beatmapCache";
 import { calculateHits } from "../src/pp";
-import { askedCombo, listFor } from "../src/recommend";
+import { askedCombos, listFor } from "../src/recommend";
 import { accuracyOf, parseLive, parseReplay, ppCurve } from "../src/replay";
 import { readSkins } from "../src/skins";
 
@@ -48,11 +48,14 @@ describe("replay page", () => {
 });
 
 describe("mods asked for in Maps for you", () => {
-  it("reads one combination", () => {
-    expect(askedCombo("NM")).toEqual([]);
-    expect(askedCombo("dthd")).toEqual(["HD", "DT"]);
-    expect(askedCombo("HDHR")).toEqual(["HD", "HR"]);
-    for (const bad of ["", "XX", "EZHR", "DTHT", undefined, ["HD"]]) expect(askedCombo(bad)).toBeNull();
+  it("reads the mods like the main search: with, either, without", () => {
+    expect(askedCombos("NM", undefined)).toEqual(["NM"]);
+    expect(askedCombos("dthd", "")).toEqual(["HDDT"]);
+    expect(askedCombos("HD", "DTHR")?.sort()).toEqual(["HD", "HDDT", "HDHR", "HDHRDT"]);
+    expect(askedCombos("", "HD")?.sort()).toEqual(["HD", "NM"]);
+    // Impossible together: no combination, so an empty list rather than anything else.
+    expect(askedCombos("EZHR", "")).toEqual([]);
+    for (const nothing of ["", "XX", undefined, ["HD"]]) expect(askedCombos(nothing, undefined)).toBeNull();
   });
 
   it("looks in a list that is ready", () => {

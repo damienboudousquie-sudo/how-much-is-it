@@ -13,7 +13,23 @@ export interface ApiUser {
   cover_url?: string;
   cover?: { url?: string | null; custom_url?: string | null };
   playmode?: string;
-  statistics?: { pp?: number; global_rank?: number | null; country_rank?: number | null };
+  statistics?: {
+    pp?: number;
+    global_rank?: number | null;
+    country_rank?: number | null;
+    hit_accuracy?: number;
+    play_count?: number;
+    play_time?: number | null;
+    ranked_score?: number;
+    maximum_combo?: number;
+    level?: { current?: number; progress?: number };
+    grade_counts?: { ss?: number; ssh?: number; s?: number; sh?: number; a?: number };
+  };
+  join_date?: string;
+  rank_highest?: { rank?: number; updated_at?: string } | null;
+  user_achievements?: unknown[];
+  badges?: unknown[];
+  monthly_playcounts?: { start_date: string; count: number }[];
   /** Global rank over the last 90 days, oldest first. */
   rank_history?: { data?: number[] } | null;
 }
@@ -21,9 +37,17 @@ export interface ApiUser {
 export interface ApiScore {
   pp?: number | null;
   accuracy?: number;
-  mods?: ({ acronym: string } | string)[];
-  beatmap?: { id: number; version?: string; difficulty_rating?: number };
-  beatmapset?: { id?: number; title?: string; artist?: string };
+  mods?: ({ acronym: string; settings?: { speed_change?: number } } | string)[];
+  passed?: boolean;
+  rank?: string;
+  total_score?: number;
+  legacy_total_score?: number | null;
+  user?: { id?: number; username?: string; country_code?: string };
+  user_id?: number;
+  maximum_statistics?: Record<string, number | undefined>;
+  beatmap_id?: number;
+  beatmap?: { id: number; version?: string; difficulty_rating?: number; hit_length?: number; bpm?: number; status?: string; ranked?: number };
+  beatmapset?: { id?: number; title?: string; artist?: string; creator?: string; status?: string };
   max_combo?: number;
   ended_at?: string;
   created_at?: string;
