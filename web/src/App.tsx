@@ -15,7 +15,7 @@ import { AccountButton, LoginError } from "./Marks";
 import { MainNav } from "./Nav";
 import { PageBoundary } from "./Safety";
 import { ReplayDrop } from "./Replay";
-import { beatmapPath, FEEDBACK_PATH, FOR_YOU_PATH, LEGAL_PATH, mapsPath, navigate, onNavigate, parseRoute, pathOf, PINNED_PATH, playerPath, PROFILE_PATH, STATS_PATH, type AppRoute } from "./route";
+import { beatmapPath, FEEDBACK_PATH, FOR_YOU_PATH, LEGAL_PATH, mapsPath, navigate, onNavigate, parseRoute, pathOf, PINNED_PATH, playerPath, PROFILE_PATH, STATS_PATH, TERMS_PATH, type AppRoute } from "./route";
 import { SearchBox, type OpenTarget } from "./SearchBox";
 import { Triangles } from "./Triangles";
 import { readJson, writeJson } from "./storage";
@@ -30,6 +30,7 @@ const PlayersPage = lazy(() => import("./Players").then((module) => ({ default: 
 const PlayerPage = lazy(() => import("./Players").then((module) => ({ default: module.PlayerPage })));
 const ComparePage = lazy(() => import("./Players").then((module) => ({ default: module.ComparePage })));
 const LegalPage = lazy(() => import("./Legal").then((module) => ({ default: module.LegalPage })));
+const TermsPage = lazy(() => import("./Terms").then((module) => ({ default: module.TermsPage })));
 const ChangelogPage = lazy(() => import("./Changelog").then((module) => ({ default: module.ChangelogPage })));
 const StatsPage = lazy(() => import("./Stats").then((module) => ({ default: module.StatsPage })));
 
@@ -153,6 +154,8 @@ export function App() {
     pinned: t.pinnedMaps,
     changelog: t.changelogTitle,
     legal: t.legalLink,
+    privacy: t.legalLink,
+    terms: t.termsLink,
     stats: t.stats,
     feedback: t.feedbackInbox,
   };
@@ -275,7 +278,8 @@ export function App() {
       <Suspense fallback={<div className="page-wait" aria-busy="true"><OsuLoader /></div>}>
         {route.page === "feedback" && <FeedbackInbox />}
         {route.page === "changelog" && <ChangelogPage />}
-        {route.page === "legal" && <LegalPage />}
+        {(route.page === "legal" || route.page === "privacy") && <LegalPage />}
+        {route.page === "terms" && <TermsPage />}
         {route.page === "stats" && <StatsPage />}
         {route.page === "profile" && <ProfilePage onOpen={openChoke} />}
         {route.page === "foryou" && <ForYou onOpen={openHit} />}
@@ -336,7 +340,7 @@ export function App() {
       )}
 
       <footer className="site-foot">
-        {t.unofficialShort} · <a href={LEGAL_PATH}>{t.legalLink}</a>
+        {t.unofficialShort} · <a href={LEGAL_PATH}>{t.legalLink}</a> · <a href={TERMS_PATH}>{t.termsLink}</a>
         {discord && (
           <>
             {" · "}

@@ -6,7 +6,7 @@ import { publicPlayer } from "../players";
 import { mapSummary, type MapSummary } from "../summary";
 import { COMMANDS, describe, GROUPS, type Group } from "./commands";
 import { emoji, emojiPart } from "./emojis";
-import { banner, button, colourOf, flag, live, linkButton, mapUrl, n, plainText, playerHeader, playerName, pp, PINK, row, SITE, starsText, type Asked, type Reply } from "./kit";
+import { banner, button, colourOf, flag, live, linkButton, mapName, link as linkTo, mapUrl, n, plainText, playerHeader, playerName, pp, PINK, row, SITE, starsText, type Asked, type Reply } from "./kit";
 import { dropLink, setLink } from "./links";
 import { say } from "./texts";
 
@@ -92,7 +92,7 @@ export async function matchCost(asked: Asked): Promise<Reply> {
         thumbnail: { url: `https://a.ppy.sh/${costs[0]!.user}` },
         description: costs
           .slice(0, 24)
-          .map((item, i) => `${medals[i] ?? `**#${i + 1}**`} **${item.cost.toLocaleString(currentLang(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}** · ${flag(users.get(item.user)?.country)} [${plainText(users.get(item.user)?.name ?? `${item.user}`)}](${SITE}/u/${item.user}) · ${item.played}/${games.length}`)
+          .map((item, i) => `${medals[i] ?? `**#${i + 1}**`} **${item.cost.toLocaleString(currentLang(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}** · ${flag(users.get(item.user)?.country)} ${linkTo(users.get(item.user)?.name ?? `${item.user}`, `${SITE}/u/${item.user}`)} · ${item.played}/${games.length}`)
           .join("\n"),
         footer: { text: say("matchNote", { games: games.length }) },
       },
@@ -103,7 +103,7 @@ export async function matchCost(asked: Asked): Promise<Reply> {
 /* ---------- higher or lower ---------- */
 
 const nomod = (map: MapSummary) => map.pp.find((cell) => cell.combo === "NM")?.pp ?? 0;
-const nameOf = (map: MapSummary) => plainText(`${map.title} [${map.version}]`.slice(0, 90));
+const nameOf = (map: MapSummary) => plainText(mapName(map, 60));
 
 async function drawMap(pool: readonly number[], not: MapSummary | null): Promise<MapSummary> {
   for (let i = 0; i < 12; i++) {

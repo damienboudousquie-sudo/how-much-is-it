@@ -82,10 +82,29 @@ export const blocks = (share: number, count = 8) => {
 };
 
 export const starsText = (stars: number) => `${starEmoji(stars)} **${fixed(stars)}**`;
-export const mapLink = (map: { mapId: number; title: string; version: string }, max = 80) => `[${plainText(cut(`${map.title} [${map.version}]`, max))}](${mapUrl(map.mapId)})`;
+/**
+ * A link. Discord shows the whole address as text when a bracket is left alone inside, so the
+ * names lose theirs, and are never cut between two.
+ */
+export function link(text: string, url: string): string {
+  const paired = /^(?:\[[^[\]]*\]|[^[\]])*$/.test(text);
+  return `[${plainText(paired ? text : text.replace(/\[/g, "(").replace(/\]/g, ")"))}](${url})`;
+}
+/** One line of plain text, without square brackets, no longer than `max`. */
+export const linkText = (text: string, max: number) => cut(round(text), max);
+const round = (text: string) => text.replace(/[[{【［]/g, "(").replace(/[\]}】］]/g, ")").replace(/\s+/g, " ").trim();
+/** "Title [Difficulty]" on one line: both are shortened, so that the difficulty always shows. */
+export function mapName(map: { title: string; version: string }, max = 50): string {
+  const version = cut(round(map.version), Math.max(12, max - 3 - Math.min(round(map.title).length, Math.round(max * 0.62))));
+  return `${cut(round(map.title), max - 3 - version.length)} [${version}]`;
+}
+export const mapLink = (map: { mapId: number; title: string; version: string }, max?: number) => link(mapName(map, max), mapUrl(map.mapId));
 
 /** The mods worth showing: CL only says the score was set on osu!stable. */
-export const shownMods = (mods: readonly string[]) => modEmojis(mods.filter((mod) => mod !== "CL"));
+export function shownMods(mods: readonly string[]): string {
+  const list = mods.filter((mod) => mod !== "CL");
+  return modEmojis(list.length ? list : ["NM"]);
+}
 
 export function hitLine(play: Play): string {
   const s = (key: string) => play.stats[key] ?? 0;
@@ -99,16 +118,28 @@ export function hitLine(play: Play): string {
 export const figures = (map: { length: number; bpm: number }) => `${emoji("clock")} ${clock(map.length)}  ${emoji("bpm")} ${n(map.bpm)}`;
 export const attributes = (map: Pick<Worth, "ar" | "od" | "cs" | "hp">) => (["ar", "od", "cs", "hp"] as const).filter((key) => map[key] != null).map((key) => `${key.toUpperCase()} **${n(map[key]!, 1)}**`).join(" · ");
 
-/** One score in a list, on two lines. */
-export function playRow(play: Play, worth: Worth | null, place: number | string, extra = ""): string {
-  const stars = worth?.stars ?? play.stars;
+/**
+ * Every line of a list is built here, always in the same order and with the same number of
+ * lines, so that nothing moves from one to the next: its name, what it is worth, the details.
+ */
+export const listRow = (place: number | string, name: string, worth: (string | null)[], details: (string | null)[]): string =>
+  [`**${typeof place === "number" ? `#${place}` : place}${place === "" ? "" : " "}${name}**`, worth.filter(Boolean).join("  "), `-# ${details.filter(Boolean).join(" · ")}`].filter(Boolean).join("\n");
+
+const comboText = (combo: number, most?: number) => `${n(combo)}x${most ? ` / ${n(most)}x` : ""}`;
+export const missText = (misses: number) => `${n(misses)} ${emoji("hit0")}`;
+
+/** One score in a list. */
+export function playRow(play: Play, worth: Worth | null, place: number | string): string {
   const value = play.pp ?? worth?.pp ?? 0;
-  const combo = `${n(play.combo)}x${worth ? `/${n(worth.maxCombo)}x` : ""}`;
-  return [
-    `**${typeof place === "number" ? `#${place}` : place}** ${starsText(stars)} ${mapLink(play, 70)} ${shownMods(play.mods)}`,
-    `${gradeEmoji(play.grade)} **${pp(value)}**${worth && worth.ss > value ? `/${pp(worth.ss)}` : ""} · ${fixed(play.accuracy)} % · ${combo}${play.misses ? ` · ${n(play.misses)}${emoji("hit0")}` : ""}${play.at ? ` · ${when(play.at)}` : ""}${extra ? `\n${extra}` : ""}`,
-  ].join("\n");
+  return listRow(
+    place,
+    mapLink(play),
+    [gradeEmoji(play.grade), starsText(worth?.stars ?? play.stars), shownMods(play.mods), `**${pp(value)}**${worth && worth.ss > value ? ` / ${pp(worth.ss)}` : ""}`],
+    [`${fixed(play.accuracy)} %`, comboText(play.combo, worth?.maxCombo), missText(play.misses), when(play.at)],
+  );
 }
+
+export const comboOf = (play: Play, worth: Worth | null) => comboText(play.combo, worth?.maxCombo);
 
 export const feltFigures = (play: Play, worth: Worth | null) => figures(worth ?? felt(play));
 
@@ -165,6 +196,7 @@ export async function whichMap(asked: Asked): Promise<{ id: number; setId?: numb
   if (parsed.kind === "beatmap") return { id: parsed.beatmapId, setId: parsed.beatmapsetId, mode: parsed.modeHint };
   if (parsed.kind === "beatmapset") return { id: pickBeatmap(await getBeatmapset(parsed.beatmapsetId)).id, setId: parsed.beatmapsetId };
   if (parsed.kind === "query" && parsed.query.trim().length >= 2) {
+    // Commands ask which one beforehand (mapChoice.ts): this is only for a title with a single map.
     const [hit] = await searchBeatmaps(parsed.query);
     if (hit?.beatmaps[0]) return { id: hit.beatmaps[0].id, setId: hit.beatmapsetId };
   }
@@ -210,13 +242,15 @@ export async function live(asked: Asked, first: string, render: Render): Promise
   return render(first, (arg) => `v:${key}:${arg}`);
 }
 
-export function pressed(customId: string, discordId: string): { reply: () => Promise<Reply> } | { refused: string } {
+export function pressed(customId: string, discordId: string, value?: string): { reply: () => Promise<Reply> } | { refused: string } {
   const [, key = "", ...rest] = customId.split(":");
   const session = sessions.get(key);
   if (!session || Date.now() - session.at > LIFE_MS) return { refused: say("expired") };
   if (session.owner !== discordId) return { refused: say("notYours") };
   session.at = Date.now();
-  return { reply: async () => session.render(rest.join(":"), (arg) => `v:${key}:${arg}`) };
+  // A menu says which of its lines was picked.
+  const arg = [...rest, ...(value ? [value] : [])].join(":");
+  return { reply: async () => session.render(arg, (arg) => `v:${key}:${arg}`) };
 }
 
 /** First, previous, next, last. */
@@ -239,6 +273,17 @@ export async function pages<T>(asked: Asked, items: readonly T[], size: number, 
     }
     return { ...reply, components: [...pager(page, count, id), ...(reply.components ?? [])] };
   });
+}
+
+/** Room a text takes in a fixed-width block: Chinese, Japanese and Korean signs count double. */
+const widthOf = (text: string) => [...text].reduce((sum, sign) => sum + (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]/.test(sign) ? 2 : 1), 0);
+
+/** Columns that line up on every screen: the first to the left, the others to the right. */
+export function table(rows: readonly (readonly string[])[]): string {
+  const clean = rows.map((cells) => cells.map((cell) => cell.replace(/`/g, "'").replace(/[\u00a0\u202f]/g, " ")));
+  const widths = clean[0]!.map((_, i) => Math.max(...clean.map((cells) => widthOf(cells[i] ?? ""))));
+  const line = (cells: readonly string[]) => cells.map((cell, i) => (i ? " ".repeat(widths[i]! - widthOf(cell)) + cell : cell + " ".repeat(widths[i]! - widthOf(cell)))).join("  ").trimEnd();
+  return `\`\`\`\n${clean.map(line).join("\n")}\n\`\`\``;
 }
 
 /** Several jobs at once, a few at a time. */

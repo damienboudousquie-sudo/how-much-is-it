@@ -137,6 +137,8 @@ const FIXED: Record<string, Omit<PageInfo, "path">> = {
   "/foryou": { title: "osu! maps picked for you · how much is it ?", description: "Maps to farm picked from your top plays: same pp range, same mods, same kind of maps." },
   "/changelog": { title: "What's new · how much is it ?", description: "Every update of the site." },
   "/legal": { title: "Legal notice & privacy · how much is it ?", description: "Who runs the site, what it keeps and your rights.", hidden: true },
+  "/privacy": { title: "Privacy policy · how much is it ?", description: "What the site and its Discord bot keep, why, and how to erase it.", hidden: true },
+  "/terms": { title: "Terms of use · how much is it ?", description: "The rules for using the site and its Discord bot.", hidden: true },
   "/profile": { title: HOME_TITLE, description: HOME_TEXT, hidden: true },
   "/pinned": { title: HOME_TITLE, description: HOME_TEXT, hidden: true },
   "/feedback": { title: HOME_TITLE, description: HOME_TEXT, hidden: true },

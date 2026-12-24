@@ -6,11 +6,11 @@ import { InputError, isLang, type Lang } from "@osu-pp/shared";
 import { repoRoot } from "../env";
 import { AppError } from "../errors";
 import { bindLang, tr } from "../locale";
-import { searchBeatmaps } from "../osuApi";
 import { COMMANDS } from "./commands";
 import { uploadEmojis } from "./emojis";
-import { cut, cutLines, PINK, pressed, type Asked, type Options, type Reply } from "./kit";
+import { cut, cutLines, linkText, PINK, pressed, type Asked, type Options, type Reply } from "./kit";
 import { used } from "./links";
+import { chooseMap, picksAsked, picksFor } from "./mapChoice";
 import { attributesWith, farm, map, popular, recommend, search, simulate } from "./mapAnswers";
 import { commandNames, help, higherLower, link, matchCost, roll, unlink } from "./moreAnswers";
 import { avatar, bws, card, compare, graph, mostPlayed, profile, ranking, reach, server, whatIf } from "./playerAnswers";
@@ -144,7 +144,12 @@ async function answerFor(interaction: Interaction): Promise<Reply> {
   const answer = ANSWERS[interaction.data?.name ?? ""];
   if (!answer) throw new AppError("not_found", "Unknown command.", 404);
   const options: Options = Object.fromEntries((interaction.data?.options ?? []).map((option) => [option.name, option.value]));
-  return answer({ discordId: whoAsked(interaction), channel: digits(interaction.channel_id) ?? digits(interaction.channel?.id) ?? whoAsked(interaction), guild: digits(interaction.guild_id), options });
+  const asked: Asked = { discordId: whoAsked(interaction), channel: digits(interaction.channel_id) ?? digits(interaction.channel?.id) ?? whoAsked(interaction), guild: digits(interaction.guild_id), options };
+  // A title instead of a link: which mapper, which difficulty?
+  const picks = await picksAsked(asked);
+  const forMap = (id: number) => answer({ ...asked, options: { ...options, map: String(id) } });
+  if (picks && picks.length > 1) return chooseMap(asked, picks, forMap);
+  return picks?.[0] ? forMap(picks[0].id) : answer(asked);
 }
 
 /** What Discord accepts, whatever ends up in a title. */
@@ -154,7 +159,7 @@ function tidy(reply: Reply): Omit<Reply, "file"> {
     ...rest,
     embeds: (rest.embeds ?? []).map((embed) => ({
       ...embed,
-      ...(embed.title ? { title: cut(embed.title, 256) } : {}),
+      ...(embed.title ? { title: cut(embed.title.replace(/[*_~`|]/g, "\\$&"), 256) } : {}),
       ...(embed.description ? { description: cutLines(embed.description, 4000) } : {}),
       ...(embed.fields ? { fields: embed.fields.filter((field) => field.name && field.value).slice(0, 25).map((field) => ({ ...field, name: cut(field.name, 256), value: cutLines(field.value, 1024) })) } : {}),
     })),
@@ -221,11 +226,8 @@ async function suggestions(interaction: Interaction): Promise<{ name: string; va
   if (typed?.name === "command") return commandNames.filter((name) => name.includes(text.replace(/^\//, "").toLowerCase())).slice(0, 25).map((name) => ({ name: `/${name}`, value: name }));
   if (typed?.name !== "map" || text.length < 3 || /^\d+$/.test(text) || /^https?:/i.test(text)) return [];
   const late = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("late")), 2200));
-  const sets = await Promise.race([searchBeatmaps(text), late]).catch(() => []);
-  return sets
-    .slice(0, 12)
-    .flatMap((set) => [...set.beatmaps].sort((a, b) => (b.stars ?? 0) - (a.stars ?? 0)).slice(0, 3).map((item) => ({ name: cut(`${(item.stars ?? 0).toFixed(1)}★ ${set.title} [${item.version}] · ${set.creator}`, 100), value: String(item.id) })))
-    .slice(0, 25);
+  const picks = await Promise.race([picksFor(text), late]).catch(() => []);
+  return picks.map((item) => ({ name: cut(`${linkText(item.title, 42)} [${linkText(item.version, 26)}] · ${item.creator} · ${item.stars.toFixed(1)}★`, 100), value: String(item.id) }));
 }
 
 export function registerDiscord(app: FastifyInstance): void {
@@ -267,7 +269,7 @@ export function registerDiscord(app: FastifyInstance): void {
         if (name === "help") return { type: 7, data: { ...tidy(help(interaction.data?.values?.[0], discordInvite())), allowed_mentions: { parse: [] } } };
         if (!name.startsWith("v:")) return bad();
         if (tooFast(id)) return whisper(say("slow"));
-        const press = pressed(name, id);
+        const press = pressed(name, id, interaction.data?.values?.[0]);
         if ("refused" in press) return whisper(press.refused);
         void finish(interaction, press.reply, warn);
         return { type: 6 };

@@ -14,7 +14,7 @@ import { LANGS } from "@osu-pp/shared";
 import { tooFast } from "../src/discord";
 import { chartSvg, steps } from "../src/discord/chart";
 import { COMMANDS, describe as said, GROUPS } from "../src/discord/commands";
-import { cut, cutLines, readMods } from "../src/discord/kit";
+import { cut, cutLines, link, listRow, mapLink, mapName, readMods, table } from "../src/discord/kit";
 import { dropLink, dropOldLinks, forgetLinks, linkedIn, linkOf, setLink } from "../src/discord/links";
 import { withMods } from "../src/discord/mapAnswers";
 import { commandNames, help, matchCosts } from "../src/discord/moreAnswers";
@@ -151,6 +151,36 @@ describe("the bot's maths", () => {
     expect(cut("abcdef", 4)).toBe("abc…");
     expect(cutLines("one\ntwo\nthree", 9)).toBe("one\ntwo");
     expect(cutLines("one two three", 5)).toBe("one…");
+  });
+});
+
+describe("what is written in a list", () => {
+  /** How Discord reads a link; anything else shows its whole address. */
+  const LINK = /^\[(?:\[[^\]]*\]|[^[\]]|\](?=[^[]*\]))*\]\(https:\/\/[^)\s]+\)$/;
+
+  it("keeps links whole whatever the names", () => {
+    const names = [
+      ["Valley of the Vale", "Ascending from Fallen Elegance, the Reign of the Kingdom Roams Free Forevermore"],
+      ["A Title Far Too Long to Fit (feat. Someone Else) -Extended Mix-", "A Very Long Collab Name's Extra Hard Expert [DT Edition]"],
+      ["[Toy] _under_ *star* | pipe", "~Tilde~ [x] (y)"],
+      ["][", "]["],
+      ["Short", "Insane"],
+      ["", ""],
+    ] as const;
+    for (const [title, version] of names) {
+      const name = mapName({ title, version });
+      expect(name.length).toBeLessThanOrEqual(50);
+      expect(name).toMatch(/^[^[\]]*\[[^[\]]*\]$/);
+      expect(mapLink({ mapId: 12, title, version })).toMatch(LINK);
+    }
+    expect(mapName({ title: "Short", version: "Insane" })).toBe("Short [Insane]");
+    for (const player of ["[Toy]", "a]b", "[x", "-[ x ]-", "plain_name"]) expect(link(player, "https://how-much-is-it.com/u/1")).toMatch(LINK);
+  });
+
+  it("gives every line of a list the same shape", () => {
+    expect(listRow(3, "name", ["a", null, "b"], ["c", "", "d"])).toBe("**#3 name**\na  b\n-# c · d");
+    const rows = table([["", "Aireu", "TYROOOO"], ["Pp", "15 200", "10 499"], ["ランク", "#210", "#9 120"]]).split("\n").slice(1, -1);
+    expect(rows).toEqual(["         Aireu  TYROOOO", "Pp      15 200   10 499", "ランク    #210   #9 120"]);
   });
 });
 

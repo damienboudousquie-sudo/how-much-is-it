@@ -2,7 +2,7 @@ import type { Mode } from "@osu-pp/shared";
 import { AppError } from "../errors";
 import { rankForPp } from "../osuApi";
 import { emoji, gradeEmoji } from "./emojis";
-import { colourOf, cover, attributes, button, each, feltFigures, fixed, flag, hitLine, live, linkButton, mapLink, mapUrl, n, pages, plainText, playRow, player, playerHeader, playerUrl, pp, PINK, readMods, rememberMap, row, shownMods, signed, starsText, whichMap, when, type Asked, type Embed, type Reply } from "./kit";
+import { colourOf, cover, attributes, button, each, feltFigures, fixed, flag, hitLine, live, linkButton, link, listRow, comboOf, missText, mapLink, mapUrl, n, pages, plainText, playRow, player, playerHeader, playerUrl, pp, PINK, readMods, rememberMap, row, shownMods, signed, starsText, whichMap, when, type Asked, type Embed, type Reply } from "./kit";
 import { linkOf } from "./links";
 import { fcAccuracy, mapLeaderboard, playerScores, scoresOnMap, weighted, worthOf, type Play, type ScoreList, type Worth } from "./scores";
 import { say } from "./texts";
@@ -18,8 +18,7 @@ function scoreEmbed(play: Play, worth: Worth | null, header: Embed["author"], no
   const lines = [
     `${gradeEmoji(play.grade)} ${shownMods(play.mods)}${play.rate && ![0.75, 1.5].includes(play.rate) ? ` ${n(play.rate, 2)}×` : ""} **${fixed(play.accuracy)} %** · ${n(play.score)}${play.at ? ` · ${when(play.at)}` : ""}`,
     `## ${pp(value, 1)}${worth && worth.ss > value + 0.05 ? ` / ${pp(worth.ss)}` : ""}`,
-    `${hitLine(play)}`,
-    `**${n(play.combo)}x**${worth ? ` / ${n(worth.maxCombo)}x` : ""}`,
+    `${hitLine(play)}  ${emoji("combo")} **${n(play.combo)}x**${worth ? ` / ${n(worth.maxCombo)}x` : ""}`,
   ];
   if (worth && !play.passed) lines.push(`${gradeEmoji("F")} ${say("failedAt", { pct: Math.floor(worth.share * 100) })}`);
   if (worth && (worth.choke || !play.passed) && worth.fc > value + 0.5) lines.push(`${emoji("up")} ${say("ifFc", { pp: `**${pp(worth.fc, 1)}**`, acc: fixed(fcAccuracy(play)) })}`);
@@ -102,7 +101,7 @@ async function scoreList(asked: Asked, kind: Exclude<ScoreList, "recent">, title
           title: `${title}${sort && sort !== "pp" ? ` · ${sort}` : ""}`,
           url: playerUrl(account.profile.id, account.mode),
           thumbnail: { url: `https://a.ppy.sh/${account.profile.id}` },
-          description: part.map(({ play, place }, i) => playRow(play, worths[i]!, place)).join("\n\n"),
+          description: part.map(({ play, place }, i) => playRow(play, worths[i]!, place)).join("\n"),
           footer: { text: `${n(list.length)} scores` },
         },
       ],
@@ -137,11 +136,12 @@ export async function score(asked: Asked): Promise<Reply> {
           .map(({ play, worth }, i) => {
             const value = play.pp ?? worth?.pp ?? 0;
             return [
-              `**#${from + i + 1}** ${gradeEmoji(play.grade)} ${shownMods(play.mods) || emoji("modNM")} **${pp(value, 1)}**${worth && worth.choke && worth.fc > value + 0.5 ? ` ${emoji("up")} ${pp(worth.fc, 1)}` : ""}`,
-              `${fixed(play.accuracy)} % · **${n(play.combo)}x**${worth ? `/${n(worth.maxCombo)}x` : ""} · ${hitLine(play)}${play.at ? ` · ${when(play.at)}` : ""}`,
+              `**#${from + i + 1}**  ${gradeEmoji(play.grade)}  ${shownMods(play.mods)}  **${pp(value, 1)}**${worth && worth.choke && worth.fc > value + 0.5 ? `  ${emoji("up")} ${pp(worth.fc, 1)}` : ""}`,
+              `${hitLine(play)}`,
+              `-# ${[`${fixed(play.accuracy)} %`, comboOf(play, worth), when(play.at)].filter(Boolean).join(" · ")}`,
             ].join("\n");
           })
-          .join("\n\n"),
+          .join("\n"),
       },
     ],
     components: [row(linkButton(say("mapButton"), mapUrl(map.id), "pp"))],
@@ -163,8 +163,11 @@ export async function leaderboard(asked: Asked): Promise<Reply> {
         description: part
           .map((play, i) => {
             const who = play.player;
-            const name = who ? `${flag(who.country)} [${plainText(who.name)}](${playerUrl(who.id, mode)})` : "?";
-            return `**#${from + i + 1}** ${who && who.id === mine ? `➡️ ${name}` : name} ${shownMods(play.mods)}\n${gradeEmoji(play.grade)} ${play.pp != null ? `**${pp(play.pp)}** · ` : ""}${fixed(play.accuracy)} % · ${n(play.combo)}x · ${n(play.score)}${play.misses ? ` · ${play.misses}${emoji("hit0")}` : ""}${play.at ? ` · ${when(play.at)}` : ""}`;
+            const name = who ? `${flag(who.country)} ${link(who.name, playerUrl(who.id, mode))}` : "?";
+            return [
+              `**#${from + i + 1}** ${gradeEmoji(play.grade)} ${name} ${shownMods(play.mods)}${play.pp != null ? ` **${pp(play.pp)}**` : ""}${who && who.id === mine ? " ⬅️" : ""}`,
+              `-# ${[`${fixed(play.accuracy)} %`, comboOf(play, null), missText(play.misses), n(play.score), when(play.at)].filter(Boolean).join(" · ")}`,
+            ].join("\n");
           })
           .join("\n"),
       },
@@ -198,9 +201,16 @@ export async function nochoke(asked: Asked): Promise<Reply> {
         url: playerUrl(account.profile.id, account.mode),
         thumbnail: { url: `https://a.ppy.sh/${account.profile.id}` },
         description: [
-          `${emoji("up")} ${say("nochokeTotal", { from: pp(total), to: pp(better), gain: signed(better - total) })}${rank ? ` · ${emoji("rank")} ${rank.exact ? "" : "≈ "}#${n(rank.rank)}` : ""}`,
-          ...part.map((item) => `**#${item.place}** ${starsText(item.worth?.stars ?? item.play.stars)} ${mapLink(item.play, 70)} ${shownMods(item.play.mods)}\n${gradeEmoji(item.play.grade)} ${pp(item.now)} → **${pp(item.then)}** · ${fixed(item.play.accuracy)} % → ${fixed(fcAccuracy(item.play))} % · ${n(item.play.combo)}x/${n(item.worth?.maxCombo ?? item.play.combo)}x${item.play.misses ? ` · ${item.play.misses}${emoji("hit0")}` : ""}`),
-        ].join("\n\n"),
+          `${emoji("up")} ${say("nochokeTotal", { from: pp(total), to: pp(better), gain: signed(better - total) })}${rank ? ` · ${emoji("rank")} ${rank.exact ? "" : "≈ "}#${n(rank.rank)}` : ""}\n`,
+          ...part.map((item) =>
+            listRow(
+              item.place,
+              mapLink(item.play),
+              [gradeEmoji(item.play.grade), starsText(item.worth?.stars ?? item.play.stars), shownMods(item.play.mods), `${pp(item.now)} → **${pp(item.then)}**`],
+              [`${fixed(item.play.accuracy)} % → ${fixed(fcAccuracy(item.play))} %`, comboOf(item.play, item.worth), missText(item.play.misses)],
+            ),
+          ),
+        ].join("\n"),
         footer: { text: `${n(sorted.length)} chokes` },
       },
     ],

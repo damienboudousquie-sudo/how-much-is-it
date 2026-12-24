@@ -185,6 +185,7 @@ type BaseCopy = {
   unofficialShort: string;
   modClassicHelp: string;
   legalLink: string;
+  termsLink: string;
   infoLabel: string;
   fullscreen: string;
   exitFullscreen: string;
@@ -445,6 +446,7 @@ const en: BaseCopy = {
   unofficialShort: "Unofficial site",
   modClassicHelp: "Classic: a score set on osu!stable (slider ends do not count toward accuracy).",
   legalLink: "Legal notice & privacy",
+  termsLink: "Terms of use",
   infoLabel: "About",
   fullscreen: "Full screen",
   exitFullscreen: "Exit full screen",
@@ -705,6 +707,7 @@ const fr: BaseCopy = {
   unofficialShort: "Site non officiel",
   modClassicHelp: "Classic : un score fait sur osu!stable (les fins de sliders ne comptent pas dans la précision).",
   legalLink: "Mentions légales et confidentialité",
+  termsLink: "Conditions d'utilisation",
   infoLabel: "Infos",
   fullscreen: "Plein écran",
   exitFullscreen: "Quitter le plein écran",
@@ -965,6 +968,7 @@ const es: BaseCopy = {
   unofficialShort: "Sitio no oficial",
   modClassicHelp: "Classic: una puntuación hecha en osu!stable (los finales de slider no cuentan para la precisión).",
   legalLink: "Aviso legal y privacidad",
+  termsLink: "Condiciones de uso",
   infoLabel: "Información",
   fullscreen: "Pantalla completa",
   exitFullscreen: "Salir de pantalla completa",
@@ -1253,6 +1257,7 @@ const de: BaseCopy = {
   unofficialShort: "Inoffizielle Seite",
   modClassicHelp: "Classic: ein Score auf osu!stable (Slider-Enden zählen nicht zur Genauigkeit).",
   legalLink: "Impressum & Datenschutz",
+  termsLink: "Nutzungsbedingungen",
   infoLabel: "Infos",
   fullscreen: "Vollbild",
   exitFullscreen: "Vollbild beenden",
@@ -1541,6 +1546,7 @@ const pt: BaseCopy = {
   unofficialShort: "Site não oficial",
   modClassicHelp: "Classic: uma pontuação feita no osu!stable (os finais dos sliders não contam na precisão).",
   legalLink: "Aviso legal e privacidade",
+  termsLink: "Termos de uso",
   infoLabel: "Informações",
   fullscreen: "Tela cheia",
   exitFullscreen: "Sair da tela cheia",
@@ -1829,6 +1835,7 @@ const pl: BaseCopy = {
   unofficialShort: "Nieoficjalna strona",
   modClassicHelp: "Classic: wynik zdobyty na osu!stable (końce sliderów nie liczą się do celności).",
   legalLink: "Nota prawna i prywatność",
+  termsLink: "Warunki korzystania",
   infoLabel: "Informacje",
   fullscreen: "Pełny ekran",
   exitFullscreen: "Zamknij pełny ekran",
@@ -2117,6 +2124,7 @@ const ru: BaseCopy = {
   unofficialShort: "Неофициальный сайт",
   modClassicHelp: "Classic: скор, поставленный в osu!stable (концы слайдеров не влияют на точность).",
   legalLink: "Правовая информация и конфиденциальность",
+  termsLink: "Условия использования",
   infoLabel: "Информация",
   fullscreen: "Во весь экран",
   exitFullscreen: "Выйти из полноэкранного режима",
@@ -2405,6 +2413,7 @@ const ko: BaseCopy = {
   unofficialShort: "비공식 사이트",
   modClassicHelp: "Classic: osu!stable에서 낸 기록 (슬라이더 끝은 정확도에 포함되지 않음).",
   legalLink: "법적 고지 및 개인정보",
+  termsLink: "이용 약관",
   infoLabel: "정보",
   fullscreen: "전체 화면",
   exitFullscreen: "전체 화면 종료",
@@ -2693,6 +2702,7 @@ const ja: BaseCopy = {
   unofficialShort: "非公式サイト",
   modClassicHelp: "Classic：osu!stable でのスコア（スライダー終点は精度に含まれません）。",
   legalLink: "法的情報とプライバシー",
+  termsLink: "利用規約",
   infoLabel: "情報",
   fullscreen: "全画面",
   exitFullscreen: "全画面を終了",
@@ -2981,6 +2991,7 @@ const zh: BaseCopy = {
   unofficialShort: "非官方网站",
   modClassicHelp: "Classic：在 osu!stable 上取得的成绩（滑条尾不计入准确率）。",
   legalLink: "法律声明与隐私",
+  termsLink: "使用条款",
   infoLabel: "说明",
   fullscreen: "全屏",
   exitFullscreen: "退出全屏",

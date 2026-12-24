@@ -106,6 +106,8 @@ describe("pages", () => {
     expect(at("/u/%5BCrystal%5D")).toBe("/u/%5BCrystal%5D");
     expect(at("/u/%3Cscript%3E")).toBe("/");
     expect(at("/compare/a/b")).toBe("/compare/a/b");
+    expect(at("/terms")).toBe("/terms");
+    expect(at("/privacy")).toBe("/privacy");
   });
 });
 

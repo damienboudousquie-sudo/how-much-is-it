@@ -171,7 +171,18 @@ Le bot tourne dans le site : rien d'autre à installer. Tant que les clés ne so
 6. `docker compose up -d`, puis `docker compose logs app | grep -i discord` : tu dois lire `Discord commands declared.` puis `Discord emojis ready`.
 7. Retourne sur **General Information** et mets `https://how-much-is-it.com/api/discord` dans **Interactions Endpoint URL**, puis **Save Changes**. Discord vérifie l'adresse tout de suite : si elle est refusée, la Public Key du `.env` n'est pas la bonne.
 
-Le lien « Ajouter le bot Discord » apparaît alors en bas du site. Si un token a fuité : **Reset Token**, remplace la ligne dans `.env`, `docker compose up -d`.
+Pour `/map`, `/pp`, `/score` et `/leaderboard`, un titre suffit : le bot propose les maps qui portent ce nom, avec le mapper et la difficulté.
+
+### Faire vérifier le bot
+
+Discord le demande à partir de 100 serveurs. Dans https://discord.com/developers/applications :
+
+1. **Teams** → **New Team**, donne un nom, puis active la double authentification de ton compte si ce n'est pas fait.
+2. Ouvre l'application, page **General Information**, tout en bas : **Transfer App to Team**. C'est définitif : l'application reste ensuite dans une équipe. Les clés du `.env` ne changent pas.
+3. Même page : **Terms of Service URL** = `https://how-much-is-it.com/terms`, **Privacy Policy URL** = `https://how-much-is-it.com/privacy`, puis **Save Changes**.
+4. Page **App Verification** : les trois points sont cochés, la suite (pièce d'identité du propriétaire de l'équipe) se fait avec Discord.
+
+Le lien « Ajouter le bot Discord » apparaît en bas du site. Si un token a fuité : **Reset Token**, remplace la ligne dans `.env`, `docker compose up -d`.
 
 ## Google et les autres moteurs
 

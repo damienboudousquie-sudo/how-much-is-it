@@ -10,7 +10,7 @@ import { insightsOf } from "../profile";
 import { publicPlayer } from "../players";
 import { drawChart } from "./chart";
 import { emoji } from "./emojis";
-import { blocks, button, each, fixed, flag, live, linkButton, mapUrl, n, pages, plainText, player, playerHeader, playerName, playerUrl, pp, PINK, row, shownMods, signed, SITE, starsText, type Asked, type Embed, type Reply } from "./kit";
+import { blocks, button, cut, each, fixed, flag, link, live, linkButton, mapLink, n, pages, plainText, player, playerHeader, playerName, playerUrl, pp, PINK, row, shownMods, signed, SITE, starsText, table, type Asked, type Embed, type Reply } from "./kit";
 import { linkedIn } from "./links";
 import { playerScores, weighted } from "./scores";
 import { say, type TextKey } from "./texts";
@@ -46,7 +46,7 @@ export async function profile(asked: Asked): Promise<Reply> {
       thumbnail: faceOf(account),
       fields: [
         { name: say("rank"), value: `${emoji("rank")} **${account.profile.rank ? `#${n(account.profile.rank)}` : "—"}**${account.profile.countryRank ? `\n${flag(account.profile.country)} #${n(account.profile.countryRank)}` : ""}${peak ? `\n${say("peak")} #${n(peak)}` : ""}`, inline: true },
-        { name: "pp", value: `${emoji("pp")} **${pp(account.profile.pp ?? 0)}**\n${say("accuracy")} **${fixed(stats.hit_accuracy ?? 0)} %**`, inline: true },
+        { name: "Pp", value: `${emoji("pp")} **${pp(account.profile.pp ?? 0)}**\n${say("accuracy")} **${fixed(stats.hit_accuracy ?? 0)} %**`, inline: true },
         { name: say("level"), value: `**${n(stats.level?.current ?? 0)}** (${n(stats.level?.progress ?? 0)} %)\n${blocks((stats.level?.progress ?? 0) / 100, 6)}`, inline: true },
         { name: say("playcount"), value: `${emoji("play")} **${n(stats.play_count ?? 0)}**`, inline: true },
         { name: say("playtime"), value: `${emoji("clock")} **${say("hours", { n: n(Math.round((stats.play_time ?? 0) / 3600)) })}**`, inline: true },
@@ -102,11 +102,11 @@ export async function compare(asked: Asked): Promise<Reply> {
   const second = playerName(asked, "second");
   const found = await comparePlayers(first, second, asked.options.mode as Mode | undefined);
   const [a, b] = [found.a.insights, found.b.insights];
-  const names = [`${flag(a.country)} ${plainText(a.username)}`, `${flag(b.country)} ${plainText(b.username)}`] as const;
+  /** A line of the table; an arrow points at the better of the two. */
   const line = (label: string, x: number | null, y: number | null, format: (value: number) => string, lowest = false) => {
     if (x == null || y == null) return null;
     const winner = x === y ? 0 : x > y !== lowest ? 1 : 2;
-    return `${winner === 1 ? "🟢" : "▫️"} **${format(x)}** ・ ${label} ・ **${format(y)}** ${winner === 2 ? "🟢" : "▫️"}`;
+    return [label, `${format(x)}${winner === 1 ? " ◂" : "  "}`, `${format(y)}${winner === 2 ? " ◂" : "  "}`];
   };
   const list = found.common;
   const head: Embed = { color: PINK, title: say("versus", { a: a.username, b: b.username }), url: `${SITE}/compare/${a.id}/${b.id}${found.mode === "osu" ? "" : `?mode=${found.mode}`}` };
@@ -121,27 +121,30 @@ export async function compare(asked: Asked): Promise<Reply> {
           description:
             list
               .slice(page * size, (page + 1) * size)
-              .map((map) => `${map.stars != null ? `${starsText(map.stars)} ` : ""}[${plainText(`${map.title} [${map.version}]`.slice(0, 80))}](${mapUrl(map.beatmapId)})\n${map.a.pp >= map.b.pp ? "🟢" : "▫️"} **${pp(map.a.pp)}** ${fixed(map.a.accuracy ?? 0)} % ${shownMods(map.a.mods)} ・ ${map.b.pp > map.a.pp ? "🟢" : "▫️"} **${pp(map.b.pp)}** ${fixed(map.b.accuracy ?? 0)} % ${shownMods(map.b.mods)}`)
-              .join("\n\n") || say("noCommon"),
+              .map((map, i) => {
+                const side = (play: typeof map.a, name: string, wins: boolean) => `${wins ? "🟢" : "⚫"} **${pp(play.pp)}** ${shownMods(play.mods)} ${fixed(play.accuracy ?? 0)} % · ${plainText(name)}`;
+                return [`**#${page * size + i + 1} ${mapLink({ mapId: map.beatmapId, title: map.title, version: map.version })}**`, side(map.a, a.username, map.a.pp >= map.b.pp), side(map.b, b.username, map.b.pp > map.a.pp)].join("\n");
+              })
+              .join("\n") || say("noCommon"),
           ...(count > 1 ? { footer: { text: say("page", { page: page + 1, pages: count }) } } : {}),
         }
       : {
           ...head,
           thumbnail: { url: `https://a.ppy.sh/${a.pp >= b.pp ? a.id : b.id}` },
-          description: [
-            `### ${names[0]} ・ ${names[1]}`,
-            line("pp", a.pp, b.pp, (value) => pp(value)),
-            line(say("rank"), a.rank, b.rank, (value) => `#${n(value)}`, true),
-            line(say("bestPlay"), a.topPlay?.pp ?? null, b.topPlay?.pp ?? null, (value) => pp(value)),
-            line(say("accuracy"), a.averageAccuracy, b.averageAccuracy, (value) => `${fixed(value)} %`),
-            line(say("withFcs"), a.ifFc?.pp ?? null, b.ifFc?.pp ?? null, (value) => pp(value)),
-            ...["jump", "stream", "hybrid"].map((style) => {
-              const share = (item: typeof a) => item.styles.find((entry) => entry.style === style)?.share ?? 0;
-              return share(a) + share(b) > 0 ? line(STYLE_NAMES[style]!, share(a) * 100, share(b) * 100, (value) => `${n(value)} %`) : null;
-            }),
-          ]
-            .filter(Boolean)
-            .join("\n"),
+          description: table(
+            [
+              ["", `${cut(a.username, 12)}  `, `${cut(b.username, 12)}  `],
+              line("Pp", a.pp, b.pp, (value) => n(value)),
+              line(say("rank"), a.rank, b.rank, (value) => `#${n(value)}`, true),
+              line(say("bestPlay"), a.topPlay?.pp ?? null, b.topPlay?.pp ?? null, (value) => pp(value)),
+              line(say("accuracy"), a.averageAccuracy, b.averageAccuracy, (value) => `${fixed(value)} %`),
+              line(say("withFcs"), a.ifFc?.pp ?? null, b.ifFc?.pp ?? null, (value) => pp(value)),
+              ...["jump", "stream", "hybrid"].map((style) => {
+                const share = (item: typeof a) => item.styles.find((entry) => entry.style === style)?.share ?? 0;
+                return share(a) + share(b) > 0 ? line(STYLE_NAMES[style]!, share(a) * 100, share(b) * 100, (value) => `${n(value)} %`) : null;
+              }),
+            ].filter((cells): cells is string[] => cells != null),
+          ),
         };
     return {
       embeds: [embed],
@@ -194,7 +197,7 @@ export async function mostPlayed(asked: Asked): Promise<Reply> {
         author: playerHeader(account),
         title: say("mostPlayed"),
         thumbnail: faceOf(account),
-        description: part.map((item, i) => `**#${from + i + 1}** ${emoji("play")} **${n(item.count)}** · ${starsText(item.beatmap?.difficulty_rating ?? 0)} [${plainText(`${item.beatmapset?.title ?? "?"} [${item.beatmap?.version ?? "?"}]`.slice(0, 80))}](${mapUrl(item.beatmap_id)})`).join("\n"),
+        description: part.map((item, i) => `**#${from + i + 1} ${mapLink({ mapId: item.beatmap_id, title: item.beatmapset?.title ?? "?", version: item.beatmap?.version ?? "?" })}**\n${starsText(item.beatmap?.difficulty_rating ?? 0)}  ${emoji("play")} **${n(item.count)}**`).join("\n"),
       },
     ],
   }));
@@ -320,7 +323,7 @@ export async function ranking(asked: Asked): Promise<Reply> {
         color: PINK,
         title: `${emoji(`mode${mode}`)} ${say("rankingTitle")}${country ? ` ${flag(country)}` : ""}`,
         ...(rows[0]?.user ? { thumbnail: { url: `https://a.ppy.sh/${rows[0].user.id}` } } : {}),
-        description: part.map((item, i) => `**#${from + i + 1}** ${flag(item.user?.country_code)} [${plainText(item.user?.username ?? "?")}](${playerUrl(item.user?.id ?? 0, mode)}) · **${pp(item.pp ?? 0)}** · ${fixed(item.hit_accuracy ?? 0)} %${country && item.global_rank ? ` · #${n(item.global_rank)}` : ""}`).join("\n"),
+        description: part.map((item, i) => `**#${from + i + 1}** ${flag(item.user?.country_code)} ${link(item.user?.username ?? "?", playerUrl(item.user?.id ?? 0, mode))} · **${pp(item.pp ?? 0)}** · ${fixed(item.hit_accuracy ?? 0)} %${country && item.global_rank ? ` · #${n(item.global_rank)}` : ""}`).join("\n"),
       },
     ],
   }));
@@ -339,7 +342,7 @@ export async function server(asked: Asked): Promise<Reply> {
         color: PINK,
         title: say("serverTitle"),
         thumbnail: { url: `https://a.ppy.sh/${found[0]!.account.profile.id}` },
-        description: part.map(({ discord, account }, i) => `${["🥇", "🥈", "🥉"][from + i] ?? `**#${from + i + 1}**`} ${flag(account.profile.country)} [${plainText(account.profile.username)}](${playerUrl(account.profile.id, account.mode)}) · **${pp(account.profile.pp ?? 0)}**${account.profile.rank ? ` · #${n(account.profile.rank)}` : ""} · <@${discord}>`).join("\n"),
+        description: part.map(({ discord, account }, i) => `${["🥇", "🥈", "🥉"][from + i] ?? `**#${from + i + 1}**`} ${flag(account.profile.country)} ${link(account.profile.username, playerUrl(account.profile.id, account.mode))} · **${pp(account.profile.pp ?? 0)}**${account.profile.rank ? ` · #${n(account.profile.rank)}` : ""} · <@${discord}>`).join("\n"),
       },
     ],
   }));
