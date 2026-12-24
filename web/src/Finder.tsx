@@ -29,7 +29,6 @@ import {
 } from "@osu-pp/shared";
 import { fetchDiscover, prefetchMap } from "./api";
 import { useAccount } from "./account";
-import { useDrop } from "./Drop";
 import { PinButton, PlayerBadges, pinSource } from "./Marks";
 import { togglePreview, usePreviewPlaying } from "./audioPreview";
 import { ModBadges, StarPill } from "./Badges";
@@ -196,7 +195,6 @@ export function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen
   const pollTimer = useRef<number | null>(null);
   /** How many maps are on the page: a few, so that its end is never far. */
   const [shown, setShown] = useState(FIRST);
-  const { drop, toast } = useDrop();
   const firstRun = useRef(true);
 
   const { ppMin, ppMax, query, styles, sort, filters } = settings;
@@ -600,7 +598,7 @@ export function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen
           // While a new search runs, the previous results stay in place, slightly dimmed.
           <div className={status.kind === "loading" ? "map-list stale" : "map-list"} aria-busy={status.kind === "loading"} data-testid="finder-results">
             {listed.slice(0, shown).map((hit, index) => (
-              <MapCard key={`${hit.beatmapId}-${hit.mods.join("")}`} hit={hit} rank={index + 1} showRank={sort[0]?.key === "farm"} onOpen={props.onOpen} onDrop={drop} />
+              <MapCard key={`${hit.beatmapId}-${hit.mods.join("")}`} hit={hit} rank={index + 1} showRank={sort[0]?.key === "farm"} onOpen={props.onOpen} />
             ))}
           </div>
         )
@@ -613,7 +611,6 @@ export function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen
           </button>
         </div>
       )}
-      {toast}
     </section>
   );
 }
@@ -664,7 +661,7 @@ export function MapCard(props: {
   onOpen: (hit: DiscoverHit) => void;
   /** Shown in place of the farm score. */
   note?: ReactNode;
-  /** Adds a "not for me" button. */
+  /** Adds the "not for me" button and menu entry: Maps for you only. */
   onDrop?: (hit: DiscoverHit) => void;
 }) {
   const { t } = useI18n();
@@ -764,7 +761,7 @@ export function MapCard(props: {
             </svg>
           </button>
         )}
-        <PinButton beatmapId={hit.beatmapId} map={pinSource(hit)} />
+        <PinButton beatmapId={hit.beatmapId} map={pinSource(hit)} canDrop={props.onDrop != null} />
         </span>
         <span className="map-pp">
           {formatPp(hit.pp)}

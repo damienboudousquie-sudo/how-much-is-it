@@ -28,10 +28,11 @@ function PinIcon(props: { filled: boolean }) {
 }
 
 /**
- * A pin on each map. Clicking it opens a small menu: to farm, done, or unpin.
+ * A pin on each map. Clicking it opens a small menu: to farm, done, or unpin. "Not for me"
+ * is about suggestions, so it is only offered where maps are suggested (`canDrop`).
  * The menu is drawn on the page body, so the card's rounded clipping never cuts it.
  */
-export function PinButton(props: { beatmapId: number; map: PinSource; large?: boolean }) {
+export function PinButton(props: { beatmapId: number; map: PinSource; large?: boolean; canDrop?: boolean }) {
   const { t } = useI18n();
   const account = useAccount();
   const mark = account.markOf(props.beatmapId);
@@ -96,10 +97,12 @@ export function PinButton(props: { beatmapId: number; map: PinSource; large?: bo
               <span className="pin-swatch" aria-hidden="true" />
               {t.markDone}
             </button>
-            <button type="button" role="menuitemradio" aria-checked={mark === "no"} className="is-no" title={t.markNoHelp} onClick={choose("no")}>
-              <span className="pin-swatch" aria-hidden="true" />
-              {t.markNo}
-            </button>
+            {props.canDrop && (
+              <button type="button" role="menuitemradio" aria-checked={mark === "no"} className="is-no" title={t.markNoHelp} onClick={choose("no")}>
+                <span className="pin-swatch" aria-hidden="true" />
+                {t.markNo}
+              </button>
+            )}
             {mark && (
               <button type="button" role="menuitem" className="clear" onClick={choose(null)}>
                 {t.markClear}
