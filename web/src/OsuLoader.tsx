@@ -27,7 +27,7 @@ export function OsuLoader(props: { label?: string }) {
           </g>
         ))}
         {[4, 3, 2, 1, 0].map((ghost) => (
-          <g key={ghost} className="ol-cursor" style={{ animationDelay: `${ghost * 0.028}s`, opacity: ghost ? 0.34 - ghost * 0.06 : 1 }}>
+          <g key={ghost} className="ol-cursor" style={{ animationDelay: `${ghost * 0.045}s`, opacity: ghost ? 0.34 - ghost * 0.06 : 1 }}>
             {ghost ? (
               <circle r={5.4 - ghost * 0.5} fill="#ff8ec4" />
             ) : (

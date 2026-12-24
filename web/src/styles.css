@@ -378,13 +378,13 @@ button:disabled {
 
 .spinner::before {
   background: currentColor;
-  animation: spinner-note 0.8s linear infinite;
+  animation: spinner-note 1.4s linear infinite;
 }
 
 .spinner::after {
   inset: 1px;
   border: 1.5px solid currentColor;
-  animation: spinner-approach 0.8s linear infinite;
+  animation: spinner-approach 1.4s linear infinite;
 }
 
 @keyframes spinner-note {

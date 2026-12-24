@@ -51,7 +51,8 @@
 }
 
 .osu-loader {
-  --loop: 2.6s;
+  /* One circle a second. */
+  --loop: 5s;
   display: grid;
   justify-items: center;
   gap: 6px;
@@ -151,7 +152,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .osu-loader {
-    --loop: 9s;
+    --loop: 12s;
   }
 }
 
