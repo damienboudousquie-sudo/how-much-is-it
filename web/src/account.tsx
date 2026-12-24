@@ -59,6 +59,8 @@ export function AccountProvider(props: { children: ReactNode }) {
   const [localMarks, setLocalMarks] = useState<Record<string, MapMark>>(() => readJson(LOCAL_MARKS, {}));
   const [localPins, setLocalPins] = useState<Record<string, PinInfo>>(() => readJson(LOCAL_PINS, {}));
   const merged = useRef(false);
+  /** Number of the last change sent: an older answer must not undo a newer click. */
+  const sentMarks = useRef(0);
   const [loginError, setLoginError] = useState<string | null>(() => {
     const match = /(?:^|;\s*)hmi_login_error=([^;]*)/.exec(document.cookie);
     if (!match) return null;
@@ -133,8 +135,9 @@ export function AccountProvider(props: { children: ReactNode }) {
         // The server keeps the first pin date, so "now" is fine here.
         const sent: Record<string, PinInfo> = mark && map ? { [id]: { ...map, at: Date.now() } } : {};
         setMe((current) => (current ? { ...current, marks: applyMarks(current.marks), pins: applyPins(current.pins ?? {}) } : current));
+        const turn = ++sentMarks.current;
         void putMarks({ [id]: mark }, sent).then((saved) => {
-          if (saved) setMe((current) => (current ? { ...current, marks: saved.marks, pins: saved.pins } : current));
+          if (saved && turn === sentMarks.current) setMe((current) => (current ? { ...current, marks: saved.marks, pins: saved.pins } : current));
         });
       } else {
         setLocalMarks((current) => {

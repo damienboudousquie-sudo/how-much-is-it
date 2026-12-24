@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { MapStyle, ProfileChoke, ProfileInsights } from "@osu-pp/shared";
+import type { MapStyle, Mode, ProfileChoke, ProfileInsights } from "@osu-pp/shared";
 import { useAccount } from "./account";
 import { fetchProfile } from "./api";
 import { ModBadges, StarPill } from "./Badges";
@@ -442,7 +442,7 @@ function IfFc(props: { data: ProfileInsights; onOpen: (choke: ProfileChoke) => v
   );
 }
 
-export function ProfilePage(props: { onOpen: (choke: ProfileChoke) => void }) {
+export function ProfilePage(props: { onOpen: (choke: ProfileChoke, mode: Mode) => void }) {
   const { t } = useI18n();
   const account = useAccount();
   const player = account.profile?.id ?? 0;
@@ -503,7 +503,7 @@ export function ProfilePage(props: { onOpen: (choke: ProfileChoke) => void }) {
       {data ? (
         <>
           <PlayerCard data={data} userId={player} />
-          <IfFc data={data} onOpen={props.onOpen} />
+          <IfFc data={data} onOpen={(choke) => props.onOpen(choke, data.mode ?? mode)} />
         </>
       ) : error ? (
         <p className="profile-error">{error}</p>

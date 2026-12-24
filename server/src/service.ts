@@ -27,12 +27,12 @@ import {
   type SearchResponse,
   type StyleScores,
 } from "@osu-pp/shared";
-import { loadBeatmapFile } from "./beatmapCache";
+import { loadBeatmapFile, refreshIfChanged } from "./beatmapCache";
 import { AppError } from "./errors";
 import { parseOsuText } from "./osuFile";
 import { apiKeyConfigured, chipsFrom, getBeatmapset, pickBeatmap, searchBeatmaps, type RemoteSet } from "./osuApi";
 import { tr } from "./locale";
-import { analyzeLater, analyzeNow, getProfile, rememberProfile } from "./patternStore";
+import { analyzeLater, analyzeNow, forgetProfile, getProfile, rememberProfile } from "./patternStore";
 import { coverFor, loadRangeMaps, loadTextMaps, type PpDbMap } from "./ppDb";
 import { calculatePlay } from "./pp";
 import { withOfficialStars } from "./stars";
@@ -105,16 +105,24 @@ export async function lookup(input: LookupRequest, timing?: Timing): Promise<Loo
     remotePromise = timed(timing, "set", remoteSet(input.beatmapsetId, warnings));
   }
 
-  const file = await timed(timing, "file", loadBeatmapFile(beatmapId));
-  const local = parseOsuText(file.text);
+  let file = await timed(timing, "file", loadBeatmapFile(beatmapId));
+  let local = parseOsuText(file.text);
   const setId = input.beatmapsetId ?? local.beatmapsetId;
   if (!remotePromise && setId) remotePromise = timed(timing, "set", remoteSet(setId, warnings));
 
-  const [remote, play] = await Promise.all([
+  const [remote, first] = await Promise.all([
     remotePromise ?? Promise.resolve(null),
     timed(timing, "calc", calculatePlay({ ...input, beatmapId }, local.mode, local.endMs, true)),
   ]);
   const current = remote?.beatmaps.find((beatmap) => beatmap.id === beatmapId);
+  let play = first;
+  // An unranked map updated by its mapper since it was kept here: compute the new version.
+  if (await refreshIfChanged(beatmapId, current?.checksum ?? null)) {
+    file = await loadBeatmapFile(beatmapId);
+    local = parseOsuText(file.text);
+    play = await calculatePlay({ ...input, beatmapId }, local.mode, local.endMs, true);
+    forgetProfile(beatmapId);
+  }
   if (current?.totalLength != null && play.clockRate > 0) {
     play.stats.lengthSeconds = current.totalLength / play.clockRate;
   }

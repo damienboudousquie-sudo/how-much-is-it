@@ -28,7 +28,8 @@ async function load(): Promise<FeedbackItem[]> {
 
 function save(): Promise<void> {
   const snapshot = JSON.stringify(items ?? []);
-  saving = saving.then(async () => {
+  // One failed write must not block the next ones.
+  saving = saving.catch(() => undefined).then(async () => {
     await mkdir(DIR, { recursive: true });
     await writeFile(`${FILE}.tmp`, snapshot);
     await rename(`${FILE}.tmp`, FILE);

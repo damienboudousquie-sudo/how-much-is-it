@@ -310,33 +310,31 @@ export function BeatmapView(props: {
           <p className="hero-sub">
             {meta.artist} · <strong>{meta.version}</strong> · {meta.creator}
           </p>
-          {meta.mode === "osu" && (
-            <p className="hero-marks">
-              <PinButton
-                beatmapId={meta.beatmapId}
-                large
-                map={pinSource({
-                  beatmapId: meta.beatmapId,
-                  beatmapsetId: meta.beatmapsetId,
-                  mode: meta.mode,
-                  title: meta.title,
-                  artist: meta.artist,
-                  version: meta.version,
-                  creator: meta.creator,
-                  cover: meta.cover,
-                  stars: stats.stars,
-                  pp: best,
-                  mods,
-                  lengthSeconds: stats.lengthSeconds,
-                  bpm: stats.bpm,
-                  ar: stats.ar,
-                  style: types[0] ?? null,
-                  tags: types.slice(1),
-                })}
-              />
-              {score && <PlayerBadges beatmapId={meta.beatmapId} pp={curve[0]?.pp ?? score.pp} />}
-            </p>
-          )}
+          <p className="hero-marks">
+            <PinButton
+              beatmapId={meta.beatmapId}
+              large
+              map={pinSource({
+                beatmapId: meta.beatmapId,
+                beatmapsetId: meta.beatmapsetId,
+                mode: meta.mode,
+                title: meta.title,
+                artist: meta.artist,
+                version: meta.version,
+                creator: meta.creator,
+                cover: meta.cover,
+                stars: stats.stars,
+                pp: best,
+                mods,
+                lengthSeconds: stats.lengthSeconds,
+                bpm: stats.bpm,
+                ar: stats.ar,
+                style: types[0] ?? null,
+                tags: types.slice(1),
+              })}
+            />
+            {score && <PlayerBadges beatmapId={meta.beatmapId} mode={meta.mode} pp={curve[0]?.pp ?? score.pp} />}
+          </p>
           {pattern && (
             <p className="pattern">
               {[

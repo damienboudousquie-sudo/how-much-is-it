@@ -298,6 +298,8 @@ interface Band {
   total: number | null;
   done: boolean;
   failed: boolean;
+  /** When the mirror gave this list. */
+  at: number;
   ready: Promise<void>;
 }
 
@@ -319,20 +321,41 @@ function inBand(map: PpDbMap, low: number): boolean {
   return map.pp >= low && map.pp < low + bandWidth(low);
 }
 
+const renewing = new Set<string>();
+
+/**
+ * A band shown to someone but fetched more than REFRESH_MS ago is fetched again behind the
+ * scenes. The warmer only covers the common osu! combos; this keeps every other mod combo and
+ * the three other modes up to date too, instead of frozen for as long as they stay in memory.
+ */
+function renewIfOld(mode: Mode, mods: string, low: number, key: string, band: Band): void {
+  if (!band.done || band.failed || Date.now() - band.at < REFRESH_MS || renewing.has(key)) return;
+  renewing.add(key);
+  void startBand(mode, mods, low, true).ready.finally(() => renewing.delete(key));
+}
+
 function startBand(mode: Mode, mods: string, low: number, refresh = false): Band {
   const key = `band\n${mode}\n${mods}\n${low}\n${bandWidth(low)}`;
   const existing = bands.get(key);
-  if (existing && !existing.failed && !refresh) return existing;
-  const band: Band = { maps: [], total: null, done: false, failed: false, ready: Promise.resolve() };
+  if (existing && !existing.failed && !refresh) {
+    renewIfOld(mode, mods, low, key, existing);
+    return existing;
+  }
+  const band: Band = { maps: [], total: null, done: false, failed: false, at: Date.now(), ready: Promise.resolve() };
   band.ready = (async () => {
     const disk = memory.get(key) ?? (await readStored(key));
     // A refresh only refetches a band older than REFRESH_MS; searches keep the old one meanwhile.
     if (disk && (!refresh || Date.now() - disk.at < REFRESH_MS)) {
       band.maps = disk.maps;
       band.total = disk.maps.length;
+      band.at = disk.at;
       band.done = true;
+      if (!refresh) renewIfOld(mode, mods, low, key, band);
       return;
     }
+    // Nothing kept: searches may read this band while it fills. With an old copy, they go on
+    // using it until the new one is complete (below).
+    if (refresh && !disk && !bands.get(key)) bands.set(key, band);
     const path = (offset: number) => `/v3/osu/pp-maps?${bandParams(mode, mods, low, offset)}`;
     try {
       const first = await fetchPage(path(0), mods);
@@ -358,8 +381,7 @@ function startBand(mode: Mode, mods: string, low: number, refresh = false): Band
       band.done = true;
     }
   })();
-  // A refreshing band replaces the current one only once complete (above).
-  if (!refresh || !existing) bands.set(key, band);
+  if (!refresh) bands.set(key, band);
   return band;
 }
 

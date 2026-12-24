@@ -25,8 +25,10 @@ const VOLUME_KEY = "osu-pp-lookup:preview-volume";
 
 function savedVolume(): number {
   try {
-    const value = Number(localStorage.getItem(VOLUME_KEY));
-    return Number.isFinite(value) && value > 0 && value <= 1 ? value : 0.5;
+    // 0 is a choice too (muted): only a missing value falls back to the default.
+    const saved = localStorage.getItem(VOLUME_KEY);
+    const value = Number(saved);
+    return saved != null && Number.isFinite(value) && value >= 0 && value <= 1 ? value : 0.5;
   } catch {
     return 0.5;
   }

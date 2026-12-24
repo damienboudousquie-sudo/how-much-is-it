@@ -19,3 +19,8 @@ export class AppError extends Error {
     this.name = "AppError";
   }
 }
+
+/** The map itself cannot be computed (gone, suspicious, no such mods): asking again changes nothing. */
+export function isPermanent(error: unknown): boolean {
+  return error instanceof AppError && ["not_found", "suspicious", "invalid"].includes(error.code);
+}

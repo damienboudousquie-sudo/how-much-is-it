@@ -1,6 +1,6 @@
 import { modRate, ppGain, primaryStyle, styleScores, type Mode, type ProfileChoke, type ProfileInsights, type TopPlay } from "@osu-pp/shared";
 import { playerData } from "./account";
-import { AppError } from "./errors";
+import { AppError, isPermanent } from "./errors";
 import { rankForPp } from "./osuApi";
 import { getProfile } from "./patternStore";
 import { calculatePlay } from "./pp";
@@ -59,7 +59,7 @@ function missesOf(play: TopPlay, mode: Mode): number {
   return (play.misses ?? 0) + (mode === "catch" ? (play.stats?.large_tick_miss ?? 0) : 0);
 }
 
-async function readFc(play: TopPlay, mode: Mode): Promise<FcRead | null> {
+async function readFc(play: TopPlay, mode: Mode, missing: { count: number }): Promise<FcRead | null> {
   const accuracy = fcAccuracy(play, mode) ?? 100;
   const mods = play.classic ? [...play.mods, "CL"] : play.mods;
   const key = `${mode}:${play.beatmapId}:${[...mods].sort().join("")}:${accuracy.toFixed(3)}`;
@@ -82,8 +82,12 @@ async function readFc(play: TopPlay, mode: Mode): Promise<FcRead | null> {
             length: result.stats.lengthSeconds || null,
           }
         : null;
-  } catch {
-    value = null;
+  } catch (error) {
+    // A download that failed is asked again next time.
+    if (!isPermanent(error)) {
+      missing.count += 1;
+      return null;
+    }
   }
   if (fcCache.size > 20000) fcCache.clear();
   fcCache.set(key, value);
@@ -137,7 +141,8 @@ export async function profileInsights(sessionId: string | undefined, askedMode?:
   // fewer maps to download and compute than the whole top. The ranking pages the new rank
   // will need are fetched meanwhile (they sit near the player's own pp).
   const warm = profile.pp ? rankForPp(profile.pp * 1.03, undefined, mode).catch(() => null) : Promise.resolve(null);
-  const reads = await mapLimit(plays.slice(0, 20), 8, (play) => readFc(play, mode));
+  const missing = { count: 0 };
+  const reads = await mapLimit(plays.slice(0, 20), 8, (play) => readFc(play, mode, missing));
   await warm;
 
   // Skills: each part of every play, weighted like pp (best play counts the most).
@@ -239,7 +244,8 @@ export async function profileInsights(sessionId: string | undefined, askedMode?:
       lost: round(shown.reduce((sum, choke) => sum + choke.fcPp - choke.pp, 0), 0.01),
     },
   };
-  answers.set(cacheKey, { at: Date.now(), topKey, value });
+  // With a map missing (mirror down), the next visit tries again instead of keeping the hole.
+  if (missing.count === 0) answers.set(cacheKey, { at: Date.now(), topKey, value });
   return value;
 }
 

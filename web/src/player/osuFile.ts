@@ -160,6 +160,8 @@ export function parseOsu(text: string): OsuMap {
 }
 
 function prepare(map: OsuMap): void {
+  // Notes placed before the first timing point use its BPM, as in the game.
+  const firstBeat = map.timing.find((tp) => tp.uninherited && tp.beatLength > 0)?.beatLength ?? 500;
   let combo = 0;
   let colour = -1;
   for (const o of map.objects) {
@@ -171,7 +173,7 @@ function prepare(map: OsuMap): void {
     o.combo = combo;
     o.colour = colour;
     if (o.kind === "slider") {
-      let beat = 500;
+      let beat = firstBeat;
       let sv = 1;
       for (const tp of map.timing) {
         if (tp.time > o.time) break;

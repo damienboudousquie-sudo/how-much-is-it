@@ -8,7 +8,6 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@fastify/cors": "^11.1.0",
     "@fastify/static": "^10.1.10",
     "@osu-pp/shared": "*",
     "dotenv": "^17.2.3",

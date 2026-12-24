@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { trackEvent } from "./track";
 import { createPortal } from "react-dom";
-import type { MapMark } from "@osu-pp/shared";
+import type { MapMark, Mode } from "@osu-pp/shared";
 import { useAccount, type PinSource } from "./account";
 import { formatPp } from "./format";
 import { fill, useI18n } from "./i18n";
@@ -147,12 +147,16 @@ export function pinSource(hit: {
 }
 
 /** The player's own score on this map, and what a full combo SS would add to their total. */
-export function PlayerBadges(props: { beatmapId: number; pp: number }) {
+export function PlayerBadges(props: { beatmapId: number; mode: Mode; pp: number; gain?: number }) {
   const { t } = useI18n();
   const account = useAccount();
   if (!account.profile) return null;
-  const best = account.topById.get(props.beatmapId);
-  const gain = account.gainFor(props.beatmapId, props.pp);
+  // The top plays known here are those of the player's main mode: on a map of another mode
+  // they say nothing. Maps for you brings its own gain, counted in the right mode.
+  const own = (account.profile.mode ?? "osu") === props.mode;
+  if (!own && props.gain == null) return null;
+  const best = own ? account.topById.get(props.beatmapId) : undefined;
+  const gain = props.gain ?? account.gainFor(props.beatmapId, props.pp);
   return (
     <>
       {best && (

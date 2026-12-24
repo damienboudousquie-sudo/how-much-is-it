@@ -11,7 +11,7 @@ import {
 } from "rosu-pp-js";
 import { AppError } from "./errors";
 import { tr } from "./locale";
-import { gameModeToMode, getDifficulty, loadBeatmapFile, openBeatmap } from "./beatmapCache";
+import { gameModeToMode, getDifficulty, loadBeatmapFile, openBeatmap, playedMs } from "./beatmapCache";
 
 const FC_ACCURACIES = [100, 99, 98, 97, 95];
 
@@ -127,7 +127,7 @@ export async function calculatePlay(
     await loadBeatmapFile(input.beatmapId);
     const mode = input.mode ?? nativeMode;
     const map = openBeatmap(input.beatmapId, mode);
-    return compute(input.beatmapId, map, mode, input, endMs, tolerant);
+    return compute(input.beatmapId, map, mode, input, endMs > 0 ? endMs : playedMs(input.beatmapId), tolerant);
   } catch (error) {
     throw asError(error);
   }

@@ -23,6 +23,9 @@ export function SearchBox(props: {
   const boxRef = useRef<HTMLFormElement>(null);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchHit[]>([]);
+  /** The text the results on screen answer, and whether Enter was pressed before they came. */
+  const [answered, setAnswered] = useState("");
+  const wanted = useRef(false);
   const [message, setMessage] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [open, setOpen] = useState(false);
@@ -59,6 +62,7 @@ export function SearchBox(props: {
       setResults([]);
       setMessage(null);
       setSearching(false);
+      wanted.current = false;
       return;
     }
     const controller = new AbortController();
@@ -66,13 +70,24 @@ export function SearchBox(props: {
       setSearching(true);
       fetchSearch(parsed.query, controller.signal, rankedOnly)
         .then((data) => {
+          if (controller.signal.aborted) return;
           setResults(data.results);
+          setAnswered(parsed.query);
           setMessage(data.message);
           setHighlight(0);
-          setOpen(true);
+          const first = data.results[0];
+          if (wanted.current && first?.beatmaps[0]) {
+            wanted.current = false;
+            choose({ id: first.beatmaps[0].id, mode: first.beatmaps[0].mode, setId: first.beatmapsetId });
+            return;
+          }
+          wanted.current = false;
+          // Not when the visitor has already moved on to something else.
+          if (document.activeElement === inputRef.current) setOpen(true);
         })
         .catch((caught: unknown) => {
           if (controller.signal.aborted) return;
+          wanted.current = false;
           setResults([]);
           setMessage(caught instanceof Error ? caught.message : t.searchFailed);
         })
@@ -97,6 +112,12 @@ export function SearchBox(props: {
     if (parsed.kind === "beatmapset") {
       setOpen(false);
       return props.onOpenSet(parsed.beatmapsetId);
+    }
+    if (parsed.query.trim().length < 2) return;
+    if (answered !== parsed.query) {
+      // Results still on their way: open the first one when they arrive, never an old one.
+      wanted.current = true;
+      return;
     }
     const picked = flat[Math.min(highlight, flat.length - 1)];
     if (picked) choose({ id: picked.beatmap.id, mode: picked.beatmap.mode, setId: picked.hit.beatmapsetId });
@@ -138,7 +159,10 @@ export function SearchBox(props: {
           aria-controls="search-results"
           aria-autocomplete="list"
           onFocus={() => setOpen(true)}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => {
+            wanted.current = false;
+            setQuery(event.target.value);
+          }}
           onKeyDown={(event) => {
             if (event.key === "ArrowDown" && flat.length > 0) {
               event.preventDefault();

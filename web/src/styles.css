@@ -4674,3 +4674,85 @@ a.stats-key:hover {
 .auto-bar.no-seek {
   cursor: default;
 }
+
+/* ---------- phone header: everything fits on one line, down to 360 px ---------- */
+
+.day-short {
+  display: none;
+}
+
+@media (max-width: 560px) {
+  .login-osu {
+    min-height: 32px;
+  }
+
+  .day-full {
+    display: none;
+  }
+
+  .day-short {
+    display: inline;
+  }
+
+  .topbar {
+    gap: 6px;
+  }
+
+  .topbar .brand-mark {
+    width: 36px;
+    height: 36px;
+  }
+
+  .topbar .brand-mark svg {
+    width: 100%;
+    height: 100%;
+  }
+
+  .top-links {
+    gap: 2px;
+  }
+
+  .top-updated {
+    padding: 0 8px;
+    font-size: 0.7rem;
+  }
+
+  .top-feedback {
+    padding: 0 7px;
+  }
+}
+
+/* Tablets: the labels go first, then the site name, before anything is cut off. */
+@media (max-width: 940px) {
+  .top-contact-label,
+  .top-feedback span,
+  .top-updated-label {
+    display: none;
+  }
+
+  .top-links {
+    gap: 6px;
+  }
+}
+
+@media (max-width: 740px) {
+  .brand-text {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .top-links {
+    gap: 2px;
+  }
+}
+
+@media (max-width: 640px) {
+  .topbar .login-full {
+    display: none;
+  }
+
+  .topbar .login-short {
+    display: inline;
+  }
+}

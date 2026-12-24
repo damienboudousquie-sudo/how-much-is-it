@@ -3,7 +3,9 @@ import { rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Mode, TopPlay } from "@osu-pp/shared";
 import { repoRoot } from "./env";
+import { AppError } from "./errors";
 import { apiKeyConfigured, appGet, osuLimited } from "./osuApi";
+import { onShutdown } from "./shutdown";
 
 /**
  * "Who plays what", like Tillerinobot: the top plays of thousands of players, collected in
@@ -35,12 +37,22 @@ interface Player {
   plays: Play[];
 }
 
+/** Who has each map + mods: player id * 128 + place in their top, in one number to stay small. */
+type Index = Map<string, number[]>;
+
 interface Store {
   players: Map<number, Player>;
   dirty: boolean;
-  index: Map<string, { player: number; rank: number }[]> | null;
+  index: Index | null;
   level: Map<number, number> | null;
+  indexedAt: number;
 }
+
+/**
+ * Building the index reads more than a million plays and holds everything else up meanwhile.
+ * A new player arrives every few seconds, so it is not rebuilt for each of them.
+ */
+const INDEX_TTL_MS = 30 * 60 * 1000;
 
 const stores = new Map<Mode, Store>();
 
@@ -59,7 +71,7 @@ function fileOf(mode: Mode): string {
 function store(mode: Mode): Store {
   let kept = stores.get(mode);
   if (kept) return kept;
-  kept = { players: new Map(), dirty: false, index: null, level: null };
+  kept = { players: new Map(), dirty: false, index: null, level: null, indexedAt: 0 };
   try {
     const raw = JSON.parse(readFileSync(fileOf(mode), "utf8")) as { players?: Record<string, Player> };
     for (const [id, player] of Object.entries(raw.players ?? {})) kept.players.set(Number(id), player);
@@ -76,8 +88,13 @@ async function save(mode: Mode): Promise<void> {
   s.dirty = false;
   mkdirSync(DIR, { recursive: true });
   const tmp = `${fileOf(mode)}.tmp`;
-  await writeFile(tmp, JSON.stringify({ v: 1, players: Object.fromEntries(s.players) }));
-  await rename(tmp, fileOf(mode));
+  try {
+    await writeFile(tmp, JSON.stringify({ v: 1, players: Object.fromEntries(s.players) }));
+    await rename(tmp, fileOf(mode));
+  } catch (error) {
+    s.dirty = true;
+    throw error;
+  }
 }
 
 function put(mode: Mode, userId: number, plays: Play[]): void {
@@ -88,8 +105,6 @@ function put(mode: Mode, userId: number, plays: Play[]): void {
   }
   s.players.set(userId, { at: Date.now(), plays: plays.slice(0, 100) });
   s.dirty = true;
-  s.index = null;
-  s.level = null;
 }
 
 /** A logged-in player's top, added as it is fetched for the site. */
@@ -104,9 +119,9 @@ function levelOf(plays: readonly Play[]): number {
   return pps.length ? pps[Math.floor(pps.length / 2)] : 0;
 }
 
-function indexOf(s: Store): { index: Map<string, { player: number; rank: number }[]>; level: Map<number, number> } {
-  if (s.index && s.level) return { index: s.index, level: s.level };
-  const index = new Map<string, { player: number; rank: number }[]>();
+function indexOf(s: Store): { index: Index; level: Map<number, number> } {
+  if (s.index && s.level && Date.now() - s.indexedAt < INDEX_TTL_MS) return { index: s.index, level: s.level };
+  const index: Index = new Map();
   const level = new Map<number, number>();
   for (const [id, player] of s.players) {
     level.set(id, levelOf(player.plays));
@@ -114,11 +129,12 @@ function indexOf(s: Store): { index: Map<string, { player: number; rank: number 
       const key = `${beatmapId}:${combo}`;
       let list = index.get(key);
       if (!list) index.set(key, (list = []));
-      list.push({ player: id, rank });
+      list.push(id * 128 + rank);
     });
   }
   s.index = index;
   s.level = level;
+  s.indexedAt = Date.now();
   return { index, level };
 }
 
@@ -144,8 +160,9 @@ export function neighbourScores(mode: Mode, userId: number, top: readonly TopPla
     if (!list) return;
     const mineWeight = 0.95 ** rank;
     for (const entry of list) {
-      if (entry.player === userId) continue;
-      sim.set(entry.player, (sim.get(entry.player) ?? 0) + mineWeight * 0.97 ** entry.rank);
+      const player = Math.floor(entry / 128);
+      if (player === userId) continue;
+      sim.set(player, (sim.get(player) ?? 0) + mineWeight * 0.97 ** (entry % 128));
     }
   });
   const near = [...sim]
@@ -229,7 +246,14 @@ async function sampleRanking(mode: Mode): Promise<void> {
 }
 
 async function fetchTop(mode: Mode, userId: number): Promise<void> {
-  const scores = (await appGet(`/users/${userId}/scores/best?mode=${API_MODE[mode]}&limit=100`)) as ApiScore[];
+  let scores: ApiScore[];
+  try {
+    scores = (await appGet(`/users/${userId}/scores/best?mode=${API_MODE[mode]}&limit=100`)) as ApiScore[];
+  } catch (error) {
+    // Account gone or restricted: forget it, or it would be asked again forever.
+    if (error instanceof AppError && error.code === "not_found" && store(mode).players.delete(userId)) store(mode).dirty = true;
+    throw error;
+  }
   const plays = (Array.isArray(scores) ? scores : [])
     .filter((score) => score.beatmap?.id && typeof score.pp === "number")
     .map((score): Play => [score.beatmap!.id, comboKey((score.mods ?? []).map((mod) => (typeof mod === "string" ? mod : mod.acronym))), Math.round(score.pp! * 10) / 10]);
@@ -259,19 +283,25 @@ async function tick(): Promise<void> {
     await fetchTop(next.mode, next.userId);
     return;
   }
-  // Nothing queued: find more players (or players to refresh).
+  // Nothing queued. Every other time, players kept for more than a week come first: they
+  // must not wait until every mode is full, which takes weeks.
+  if (step % 2 === 0 && refreshOldest()) return;
   const mode = hungriest();
-  if (mode && step % 4 === 0) await sampleRanking(mode);
+  if (mode && step % 4 === 1) await sampleRanking(mode);
   else if (mode) await sampleUsers();
-  else refreshOldest();
 }
 
-/** Everyone collected: queue the players not fetched for a week. */
-function refreshOldest(): void {
+/** Queues the players not fetched for a week. False when there are none. */
+function refreshOldest(): boolean {
+  const before = queue.length;
   for (const mode of MODES) {
-    const old = [...store(mode).players].filter(([, player]) => Date.now() - player.at > STALE_MS).slice(0, 50);
+    const old = [...store(mode).players]
+      .filter(([, player]) => Date.now() - player.at > STALE_MS)
+      .sort((a, b) => a[1].at - b[1].at)
+      .slice(0, 50);
     for (const [userId] of old) enqueue(mode, userId);
   }
+  return queue.length > before;
 }
 
 let started = false;
@@ -289,9 +319,11 @@ export function startNeighbourCrawler(): void {
     setTimeout(loop, STEP_MS);
   };
   setTimeout(loop, 30_000);
+  // Tens of MB to write once full: every 15 minutes, and when the server stops.
   setInterval(() => {
     for (const mode of MODES) void save(mode).catch(() => undefined);
-  }, 5 * 60 * 1000);
+  }, 15 * 60 * 1000).unref();
+  onShutdown(() => Promise.allSettled(MODES.map((mode) => save(mode))));
 }
 
 /** Counts for the health page. */

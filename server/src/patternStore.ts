@@ -8,6 +8,7 @@ import { fetchBeatmapText } from "./beatmapCache";
 import { repoRoot } from "./env";
 import { AppError } from "./errors";
 import { analyzePatterns, PATTERN_VERSION } from "./patterns";
+import { onShutdown } from "./shutdown";
 
 /**
  * Pattern profiles, one per beatmap id. A map is read once, then its type is known for
@@ -130,26 +131,31 @@ function scheduleSave(): void {
   const delay = load().size > 20_000 ? 30_000 : 3000;
   saveTimer = setTimeout(() => {
     saveTimer = null;
-    if (!dirty || !store) return;
-    dirty = false;
-    saving = true;
-    void (async () => {
-      try {
-        mkdirSync(DIR, { recursive: true });
-        const body = await gzipAsync(JSON.stringify(encode(store!)));
-        const temp = `${FILE}.${process.pid}.tmp`;
-        await writeFile(temp, body);
-        await rename(temp, FILE);
-      } catch {
-        dirty = true;
-      } finally {
-        saving = false;
-        if (dirty) scheduleSave();
-      }
-    })();
+    void save().then(() => {
+      if (dirty) scheduleSave();
+    });
   }, delay);
   saveTimer.unref?.();
 }
+
+async function save(): Promise<void> {
+  if (!dirty || !store || saving) return;
+  dirty = false;
+  saving = true;
+  try {
+    mkdirSync(DIR, { recursive: true });
+    const body = await gzipAsync(JSON.stringify(encode(store)));
+    const temp = `${FILE}.${process.pid}.tmp`;
+    await writeFile(temp, body);
+    await rename(temp, FILE);
+  } catch {
+    dirty = true;
+  } finally {
+    saving = false;
+  }
+}
+
+onShutdown(save);
 
 export function getProfile(id: number): PatternProfile | null | undefined {
   const entry = load().get(id);
@@ -157,10 +163,16 @@ export function getProfile(id: number): PatternProfile | null | undefined {
   return entry === 0 ? null : entry;
 }
 
+/** The map changed: its type is measured again. */
+export function forgetProfile(id: number): void {
+  load().delete(id);
+}
+
 /** Stores a profile measured from a file that is already loaded (a lookup). */
 export function rememberProfile(id: number, text: string): PatternProfile | null {
   const known = getProfile(id);
-  if (known !== undefined) return known;
+  // "Cannot be analysed" is read again: the file is here now, it may have been a failed download.
+  if (known) return known;
   const profile = analyzePatterns(text);
   load().set(id, profile ?? 0);
   scheduleSave();

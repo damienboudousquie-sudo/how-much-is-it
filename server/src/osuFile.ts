@@ -84,6 +84,33 @@ export function parseOsuText(text: string): LocalBeatmapInfo {
   };
 }
 
+/** Time really played: first to last object, breaks left out (what osu! calls drain time). */
+export function drainMs(text: string): number {
+  const parts = sections(text);
+  let first = Infinity;
+  let last = 0;
+  for (const line of parts.get("HitObjects") ?? []) {
+    const fields = line.split(",");
+    const start = Number(fields[2]);
+    if (!Number.isFinite(start)) continue;
+    const type = Number(fields[3]);
+    // Spinners and mania holds name their end; a slider's tail is short enough to skip.
+    const end = type & 8 || type & 128 ? Number.parseInt(fields[5] ?? "", 10) : start;
+    first = Math.min(first, start);
+    last = Math.max(last, start, Number.isFinite(end) ? end : start);
+  }
+  if (first === Infinity) return 0;
+  let breaks = 0;
+  for (const line of parts.get("Events") ?? []) {
+    const fields = line.split(",");
+    if (fields[0] !== "2" && fields[0] !== "Break") continue;
+    const from = Number(fields[1]);
+    const to = Number(fields[2]);
+    if (Number.isFinite(from) && Number.isFinite(to) && to > from) breaks += to - from;
+  }
+  return Math.max(0, last - first - breaks);
+}
+
 export function decodeOsu(bytes: Uint8Array): string {
   return new TextDecoder("utf-8", { fatal: false }).decode(bytes).replace(/^\uFEFF/, "");
 }

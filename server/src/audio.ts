@@ -1,6 +1,7 @@
-import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
+import { trimDir } from "./disk";
 import { repoRoot } from "./env";
 import { AppError } from "./errors";
 import { fetchBeatmapText } from "./beatmapCache";
@@ -70,7 +71,7 @@ function unzipOne(zip: Buffer, wanted: string): Buffer | null {
     const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
     const data = zip.subarray(start, start + size);
     if (method === 0) return Buffer.from(data);
-    if (method === 8) return inflateRawSync(data);
+    if (method === 8) return inflateRawSync(data, { maxOutputLength: MAX_ARCHIVE });
     return null;
   }
   return null;
@@ -96,23 +97,12 @@ async function downloadArchive(setId: number): Promise<Buffer> {
   throw new AppError("unavailable", "The mirrors did not send the song.", 502);
 }
 
-/** Keeps the audio folder under its size limit, oldest files first. */
-async function trim(): Promise<void> {
-  const names = await readdir(DIR).catch(() => [] as string[]);
-  const files = await Promise.all(names.map(async (name) => ({ name, info: await stat(join(DIR, name)).catch(() => null) })));
-  const list = files.filter((file) => file.info).sort((a, b) => a.info!.mtimeMs - b.info!.mtimeMs);
-  let total = list.reduce((sum, file) => sum + file.info!.size, 0);
-  for (const file of list) {
-    if (total <= MAX_CACHE) break;
-    await rm(join(DIR, file.name), { force: true });
-    total -= file.info!.size;
-  }
-}
-
 export async function mapAudio(beatmapId: number, setHint: number | null): Promise<{ bytes: Buffer; type: string }> {
   const text = await fetchBeatmapText(beatmapId);
   const audioName = field(text, "AudioFilename");
-  const setId = Number(field(text, "BeatmapSetID") ?? setHint ?? 0);
+  // Some files say -1 (or nothing): then the set the page knows.
+  const named = Number(field(text, "BeatmapSetID") ?? 0);
+  const setId = named > 0 ? named : (setHint ?? 0);
   if (!audioName || !Number.isInteger(setId) || setId <= 0) throw new AppError("not_found", "This map does not name its song.", 404);
   const ext = (audioName.split(".").pop() ?? "mp3").toLowerCase();
   const type = TYPES[ext] ?? "application/octet-stream";
@@ -128,8 +118,11 @@ export async function mapAudio(beatmapId: number, setHint: number | null): Promi
       const song = unzipOne(archive, audioName);
       if (!song) throw new AppError("not_found", "The song is missing from the archive.", 404);
       await mkdir(DIR, { recursive: true });
-      await writeFile(file, song);
-      void trim();
+      // Under another name first: a second listener must not be sent half a song.
+      const temp = `${file}.${process.pid}.tmp`;
+      await writeFile(temp, song);
+      await rename(temp, file);
+      void trimDir(DIR, MAX_CACHE).catch(() => undefined);
       return song;
     }).finally(() => inflight.delete(file));
     inflight.set(file, pending);

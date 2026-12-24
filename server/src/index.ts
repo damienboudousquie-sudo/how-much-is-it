@@ -3,7 +3,6 @@ import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
-import cors from "@fastify/cors";
 import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyReply } from "fastify";
 import { apiKeyConfigured, mirrorHealth, rankForPp } from "./osuApi";
@@ -13,7 +12,8 @@ import { host, port, repoRoot } from "./env";
 import { AppError } from "./errors";
 import { currentUser, isAdmin } from "./account";
 import { addFeedback, deleteFeedback, listFeedback, updateFeedback } from "./feedback";
-import { completeLogin, loginErrorCookie, loginRedirect, logout, me, SESSION_MAX_AGE, sessionCookie, sessionFromCookie, setMarks } from "./account";
+import { completeLogin, loginErrorCookie, loginRedirect, logout, me, publicUrl, SESSION_MAX_AGE, sessionCookie, sessionFromCookie, setMarks, stateCookie, stateFromCookie } from "./account";
+import { handleShutdown } from "./shutdown";
 import { bindLang, tr } from "./locale";
 import { exportPacked } from "./patternStore";
 import { fetchBeatmapText } from "./beatmapCache";
@@ -28,10 +28,24 @@ import { calculate, discover, lookup, prefetch, search, warmFinderIndex, type Ti
 
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "info" }, disableRequestLogging: true });
 
-await app.register(cors, { origin: true });
+/** The site's own host (how-much-is-it.com), when PUBLIC_URL or SITE_ADDRESS gives it. */
+const siteHost = (() => {
+  try {
+    return new URL(publicUrl()).host;
+  } catch {
+    return "";
+  }
+})();
 
-app.addHook("onRequest", (request, _reply, done) => {
+app.addHook("onRequest", (request, reply, done) => {
   bindLang(request.headers["x-lang"]);
+  reply.header("x-content-type-options", "nosniff");
+  reply.header("x-frame-options", "SAMEORIGIN");
+  // One address for the site: a sign-in made on the bare domain is not seen on www.
+  if (siteHost && request.method === "GET" && request.headers.host === `www.${siteHost}` && !request.url.startsWith("/api/")) {
+    reply.redirect(`${publicUrl()}${request.url}`, 301);
+    return;
+  }
   done();
 });
 
@@ -52,15 +66,20 @@ app.addHook("onSend", async (request, reply, payload) => {
   return payload;
 });
 
-function sendError(reply: FastifyReply, error: unknown): void {
-  if (reply.sent) return;
+function sendError(reply: FastifyReply, error: unknown): FastifyReply {
+  if (reply.sent) return reply;
   if (error instanceof AppError) {
     reply.status(error.status).send({ error: { code: error.code, message: error.message } });
-    return;
+    return reply;
   }
-  if (error instanceof Error && error.name === "AbortError") return;
+  if (error instanceof InputError) {
+    reply.status(400).send({ error: { code: "invalid", message: tr(error.message, error.vars) } });
+    return reply;
+  }
+  if (error instanceof Error && error.name === "AbortError") return reply;
   reply.log.error(error);
   reply.status(500).send({ error: { code: "unavailable", message: tr("internal") } });
+  return reply;
 }
 
 /** Aborts work when the browser gives up on the request (a newer search replaced it). */
@@ -104,7 +123,7 @@ app.get("/api/search", async (request, reply) => {
   try {
     return await search(query, controller.signal, ranked);
   } catch (error) {
-    sendError(reply, error);
+    return sendError(reply, error);
   }
 });
 
@@ -117,7 +136,7 @@ app.post("/api/lookup", async (request, reply) => {
     reply.header("server-timing", Object.entries(timing).map(([name, ms]) => `${name};dur=${ms.toFixed(0)}`).join(", "));
     return result;
   } catch (error) {
-    sendError(reply, error);
+    return sendError(reply, error);
   }
 });
 
@@ -126,7 +145,7 @@ app.post("/api/discover", async (request, reply) => {
   try {
     return await discover(parseDiscover(request.body), controller.signal);
   } catch (error) {
-    sendError(reply, error);
+    return sendError(reply, error);
   }
 });
 
@@ -134,15 +153,14 @@ app.post("/api/discover", async (request, reply) => {
 app.get("/api/osu/:id", async (request, reply) => {
   const id = Number((request.params as { id?: string }).id);
   if (!Number.isInteger(id) || id <= 0 || id > 1e9) {
-    sendError(reply, new AppError("invalid", tr("request.beatmap"), 400));
-    return;
+    return sendError(reply, new AppError("invalid", tr("request.beatmap"), 400));
   }
   try {
     const text = await fetchBeatmapText(id);
     reply.header("content-type", "text/plain; charset=utf-8").header("cache-control", "public, max-age=86400");
     return text;
   } catch (error) {
-    sendError(reply, error);
+    return sendError(reply, error);
   }
 });
 
@@ -151,15 +169,14 @@ app.get("/api/audio/:id", async (request, reply) => {
   const id = Number((request.params as { id?: string }).id);
   const hint = Number((request.query as { s?: string }).s ?? 0);
   if (!Number.isInteger(id) || id <= 0 || id > 1e9) {
-    sendError(reply, new AppError("invalid", tr("request.beatmap"), 400));
-    return;
+    return sendError(reply, new AppError("invalid", tr("request.beatmap"), 400));
   }
   try {
     const { bytes, type } = await mapAudio(id, Number.isInteger(hint) && hint > 0 ? hint : null);
     reply.header("content-type", type).header("cache-control", "public, max-age=604800");
     return reply.send(bytes);
   } catch (error) {
-    sendError(reply, error);
+    return sendError(reply, error);
   }
 });
 
@@ -168,7 +185,7 @@ app.post("/api/prefetch", async (request, reply) => {
   const id = typeof body.beatmapId === "number" && Number.isInteger(body.beatmapId) && body.beatmapId > 0 ? body.beatmapId : null;
   const setId = typeof body.beatmapsetId === "number" && Number.isInteger(body.beatmapsetId) && body.beatmapsetId > 0 ? body.beatmapsetId : null;
   if (id != null) prefetch(id, setId);
-  reply.status(204).send();
+  return reply.status(204).send();
 });
 
 /* ---------- sign in with osu!, marks, top plays ---------- */
@@ -186,11 +203,16 @@ app.addHook("onSend", async (request, reply, payload) => {
   return payload;
 });
 
-app.get("/api/auth/login", async (_request, reply) => {
+app.get("/api/auth/login", async (request, reply) => {
   try {
-    return reply.redirect(loginRedirect());
+    // Start on the host osu! comes back to, or the cookie below would be on another one.
+    const moved = (request.query as { moved?: string }).moved === "1";
+    if (!moved && siteHost && request.headers.host !== siteHost) return reply.redirect(`${publicUrl()}/api/auth/login?moved=1`);
+    const { url, state } = loginRedirect();
+    reply.header("set-cookie", stateCookie(state));
+    return reply.redirect(url);
   } catch (error) {
-    sendError(reply, error);
+    return sendError(reply, error);
   }
 });
 
@@ -201,8 +223,8 @@ app.get("/api/auth/callback", async (request, reply) => {
     return reply.redirect("/");
   }
   try {
-    const session = await completeLogin(params.code, params.state);
-    reply.header("set-cookie", sessionCookie(session, SESSION_MAX_AGE));
+    const session = await completeLogin(params.code, params.state, stateFromCookie(request.headers.cookie));
+    reply.header("set-cookie", [sessionCookie(session, SESSION_MAX_AGE), stateCookie("")]);
     // 303: the browser lands on the home page with a clean address (no code in it).
     return reply.redirect("/", 303);
   } catch (error) {
@@ -223,7 +245,7 @@ app.get("/api/rank", async (request, reply) => {
     const anchor = profile?.pp && profile.rank ? { pp: profile.pp, rank: profile.rank } : undefined;
     return { result: await rankForPp(pp, anchor, profile?.mode ?? "osu") };
   } catch (error) {
-    sendError(reply, error);
+    return sendError(reply, error);
   }
 });
 
@@ -235,7 +257,7 @@ app.get("/api/recommend", async (request, reply) => {
     const skip = new Set(raw.split(",").slice(0, 400).map(Number).filter((id) => Number.isInteger(id) && id > 0));
     return await recommend(sessionFromCookie(request.headers.cookie), skip, askedMode(request.query));
   } catch (error) {
-    sendError(reply, error);
+    return sendError(reply, error);
   }
 });
 
@@ -251,7 +273,7 @@ app.get("/api/profile", async (request, reply) => {
     reply.header("cache-control", "no-store");
     return await profileInsights(sessionFromCookie(request.headers.cookie), askedMode(request.query));
   } catch (error) {
-    sendError(reply, error);
+    return sendError(reply, error);
   }
 });
 
@@ -311,7 +333,7 @@ for (const [path, record] of [
     } catch (error) {
       request.log.warn({ err: error }, "stats failed");
     }
-    reply.code(204).send();
+    return reply.code(204).send();
   });
 }
 
@@ -321,7 +343,7 @@ app.get("/api/stats", async (request, reply) => {
     reply.header("cache-control", "no-store");
     return await readStats(Number((request.query as { days?: string }).days ?? 30));
   } catch (error) {
-    sendError(reply, error);
+    return sendError(reply, error);
   }
 });
 
@@ -346,7 +368,7 @@ app.post("/api/feedback", async (request, reply) => {
     await addFeedback(request.body, clientIp(request), user ? { id: user.id, username: user.username } : null, lang);
     return { ok: true };
   } catch (error) {
-    sendError(reply, error);
+    return sendError(reply, error);
   }
 });
 
@@ -356,7 +378,7 @@ app.get("/api/feedback", async (request, reply) => {
     reply.header("cache-control", "no-store");
     return { items: await listFeedback() };
   } catch (error) {
-    sendError(reply, error);
+    return sendError(reply, error);
   }
 });
 
@@ -367,7 +389,7 @@ app.patch("/api/feedback/:id", async (request, reply) => {
     await updateFeedback(String((request.params as { id?: string }).id ?? ""), done);
     return { ok: true };
   } catch (error) {
-    sendError(reply, error);
+    return sendError(reply, error);
   }
 });
 
@@ -377,7 +399,7 @@ app.delete("/api/feedback/:id", async (request, reply) => {
     await deleteFeedback(String((request.params as { id?: string }).id ?? ""));
     return { ok: true };
   } catch (error) {
-    sendError(reply, error);
+    return sendError(reply, error);
   }
 });
 
@@ -392,7 +414,7 @@ app.get("/api/me", async (request, reply) => {
   try {
     return await me(sessionFromCookie(request.headers.cookie));
   } catch (error) {
-    sendError(reply, error);
+    return sendError(reply, error);
   }
 });
 
@@ -405,7 +427,7 @@ app.put("/api/me/marks", async (request, reply) => {
     const pins = body.pins && typeof body.pins === "object" && !Array.isArray(body.pins) ? (body.pins as Record<string, unknown>) : {};
     return await setMarks(sessionFromCookie(request.headers.cookie), body.marks as Record<string, "farm" | "done" | null>, pins);
   } catch (error) {
-    sendError(reply, error);
+    return sendError(reply, error);
   }
 });
 
@@ -413,13 +435,19 @@ app.post("/api/calculate", async (request, reply) => {
   try {
     return await calculate(parseCalculate(request.body));
   } catch (error) {
-    sendError(reply, error);
+    return sendError(reply, error);
   }
 });
 
 app.setErrorHandler((error, request, reply) => {
-  request.log.error(error);
   if (reply.sent) return;
+  // Malformed JSON, a body too large, a wrong content type: the request is at fault.
+  const status = (error as { statusCode?: number }).statusCode ?? 500;
+  if (status >= 400 && status < 500) {
+    reply.status(status).send({ error: { code: "invalid", message: tr("request.invalid") } });
+    return;
+  }
+  request.log.error(error);
   reply.status(500).send({ error: { code: "unavailable", message: tr("internal") } });
 });
 
@@ -438,6 +466,7 @@ if (existsSync(webRoot)) {
 }
 
 await app.listen({ port, host });
+handleShutdown();
 
 // The old index format kept whole ranges with tags and covers; bands replace it.
 void rm(join(repoRoot, "cache", "pp-index"), { recursive: true, force: true }).catch(() => undefined);

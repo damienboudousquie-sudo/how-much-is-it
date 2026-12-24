@@ -3,6 +3,7 @@ import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { StatsCount, StatsResponse } from "@osu-pp/shared";
 import { repoRoot } from "./env";
+import { onShutdown } from "./shutdown";
 
 /**
  * Visit counts for the owner's stats page. No cookie and no IP is stored: a visitor is a
@@ -28,6 +29,10 @@ const EVENTS = new Set([
   "feedback_sent",
   "lang_change",
   "foryou_refresh",
+  "foryou_mode",
+  "profile_mode",
+  "profile_card_download",
+  "changelog_open",
   "mode_change",
   "style_filter",
   "mod_filter",
@@ -92,9 +97,22 @@ function emptyDay(): Day {
   };
 }
 
-async function load(day: string): Promise<Day> {
-  let data = days.get(day);
-  if (data) return data;
+const loading = new Map<string, Promise<Day>>();
+
+/** Visits arriving together at midnight or after a restart must share the same day object. */
+function load(day: string): Promise<Day> {
+  const data = days.get(day);
+  if (data) return Promise.resolve(data);
+  let job = loading.get(day);
+  if (!job) {
+    job = readSaved(day).finally(() => loading.delete(day));
+    loading.set(day, job);
+  }
+  return job;
+}
+
+async function readSaved(day: string): Promise<Day> {
+  let data: Day;
   try {
     const saved = JSON.parse(await readFile(join(DIR, `${day}.json`), "utf8")) as Partial<Day>;
     data = { ...emptyDay(), ...saved };
@@ -107,8 +125,17 @@ async function load(day: string): Promise<Day> {
   return data;
 }
 
-async function daySalt(day: string): Promise<string> {
-  if (salt.day === day) return salt.value;
+let saltJob: Promise<string> | null = null;
+
+function daySalt(day: string): Promise<string> {
+  if (salt.day === day) return Promise.resolve(salt.value);
+  saltJob ??= readSalt(day).finally(() => {
+    saltJob = null;
+  });
+  return saltJob;
+}
+
+async function readSalt(day: string): Promise<string> {
   const file = join(DIR, "salt.json");
   try {
     const saved = JSON.parse(await readFile(file, "utf8")) as { day: string; value: string };
@@ -301,8 +328,15 @@ export async function recordEvent(input: HitInput): Promise<void> {
   dirty.add(day);
 }
 
-async function flush(): Promise<void> {
-  if (dirty.size === 0) return;
+let flushing: Promise<void> = Promise.resolve();
+
+/** One write at a time: the timer and the stats page can ask together. */
+function flush(): Promise<void> {
+  flushing = flushing.catch(() => undefined).then(writeDirty);
+  return flushing;
+}
+
+async function writeDirty(): Promise<void> {
   await mkdir(DIR, { recursive: true });
   for (const day of [...dirty]) {
     dirty.delete(day);
@@ -322,7 +356,7 @@ async function flush(): Promise<void> {
 }
 
 setInterval(() => void flush().catch(() => undefined), 30_000).unref();
-process.once("SIGTERM", () => void flush().finally(() => process.exit(0)));
+onShutdown(flush);
 
 const merge = (into: Record<string, number>, from: Record<string, number> | undefined) => {
   for (const [key, value] of Object.entries(from ?? {})) into[key] = (into[key] ?? 0) + value;

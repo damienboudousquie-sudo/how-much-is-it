@@ -175,6 +175,8 @@ export interface DiscoverHit {
   estimated: boolean;
   /** pp the signed-in player would really get (suggestions); the gain is counted on it. */
   expectedPp?: number;
+  /** pp the player's total would gain (suggestions), counted in the mode of the map. */
+  gain?: number;
 }
 
 export interface DiscoverResponse {

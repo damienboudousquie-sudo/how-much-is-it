@@ -43,8 +43,8 @@ function drawCombo(v: ModeView, combo: number, x: number, y: number, size: numbe
 
 /* ---------- taiko ---------- */
 
-/** Scroll speed of an object, in beats on screen: the BPM and slider velocity there. */
-function taikoWindow(map: OsuMap, time: number): number {
+/** Scroll time of an object across the lane: the BPM and slider velocity there. */
+function scrollTime(map: OsuMap, time: number): number {
   let beat = 500;
   let sv = 1;
   for (const tp of map.timing) {
@@ -56,6 +56,28 @@ function taikoWindow(map: OsuMap, time: number): number {
   }
   // Four beats across the lane at 1.4 slider multiplier and SV 1.
   return (beat * 3.2 * 1.4) / (map.sliderMultiplier * sv);
+}
+
+interface Scroll {
+  of: Map<HitObject, number>;
+  longest: number;
+}
+
+const scrollCache = new WeakMap<OsuMap, Scroll>();
+
+/** Scroll times never change: read once per map, not for every note of every frame. */
+function scrollOf(map: OsuMap): Scroll {
+  let kept = scrollCache.get(map);
+  if (!kept) {
+    kept = { of: new Map(), longest: 0 };
+    for (const o of map.objects) {
+      const window = scrollTime(map, o.time);
+      kept.of.set(o, window);
+      kept.longest = Math.max(kept.longest, window);
+    }
+    scrollCache.set(map, kept);
+  }
+  return kept;
 }
 
 export function drawTaiko(v: ModeView, map: OsuMap, t: number): void {
@@ -77,11 +99,12 @@ export function drawTaiko(v: ModeView, map: OsuMap, t: number): void {
   ctx.arc(hitX, laneY, r * 1.12, 0, Math.PI * 2);
   ctx.stroke();
 
+  const scroll = scrollOf(map);
   const visible: HitObject[] = [];
   for (const o of map.objects) {
-    const window = taikoWindow(map, o.time);
-    if (o.time - window > t) break;
-    if (o.endTime + 120 < t) continue;
+    if (o.time - scroll.longest > t) break;
+    // A slow note can be on screen before the faster ones ahead of it: skip, do not stop.
+    if (o.time - scroll.of.get(o)! > t || o.endTime + 120 < t) continue;
     visible.push(o);
   }
   // Drum flash on the latest hit.
@@ -98,15 +121,15 @@ export function drawTaiko(v: ModeView, map: OsuMap, t: number): void {
     ctx.fill();
   }
 
-  const xOf = (time: number, at: number) => hitX + ((time - t) / taikoWindow(map, at)) * (W - hitX);
+  const xOf = (time: number, o: HitObject) => hitX + ((time - t) / scroll.of.get(o)!) * (W - hitX);
   for (let i = visible.length - 1; i >= 0; i--) {
     const o = visible[i];
     const big = (o.sound & 4) !== 0;
     const radius = big ? r * 1.45 : r;
     if (o.kind === "slider") {
       // Drumroll: a yellow bar from start to end.
-      const x1 = Math.max(hitX, xOf(o.time, o.time));
-      const x2 = xOf(o.endTime, o.time);
+      const x1 = Math.max(hitX, xOf(o.time, o));
+      const x2 = xOf(o.endTime, o);
       if (x2 < hitX) continue;
       ctx.fillStyle = ROLL;
       ctx.globalAlpha = 0.85;
@@ -122,7 +145,7 @@ export function drawTaiko(v: ModeView, map: OsuMap, t: number): void {
     if (o.kind === "spinner") {
       // Denden: a big circle that shrinks at the target while it lasts.
       if (t < o.time) {
-        const x = xOf(o.time, o.time);
+        const x = xOf(o.time, o);
         ctx.fillStyle = "#d6d6d6";
         ctx.beginPath();
         ctx.arc(x, laneY, r * 1.2, 0, Math.PI * 2);
@@ -138,7 +161,7 @@ export function drawTaiko(v: ModeView, map: OsuMap, t: number): void {
       continue;
     }
     if (o.time < t) continue;
-    const x = xOf(o.time, o.time);
+    const x = xOf(o.time, o);
     if (x > W + radius) continue;
     const kat = (o.sound & (2 | 8)) !== 0;
     ctx.fillStyle = kat ? KAT : DON;

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { MAP_STYLES, type MapMark, type Mode, type PinInfo, type TopPlay, type UserProfile } from "@osu-pp/shared";
 import { repoRoot } from "./env";
 import { AppError } from "./errors";
+import { onShutdown } from "./shutdown";
 
 /**
  * Sign in with osu! (OAuth authorization code), sessions, and per-player data kept on
@@ -48,7 +49,7 @@ export function loginConfigured(): boolean {
   return Boolean(process.env.OSU_CLIENT_ID && process.env.OSU_CLIENT_SECRET && publicUrl());
 }
 
-function publicUrl(): string {
+export function publicUrl(): string {
   const configured = process.env.PUBLIC_URL?.trim();
   if (configured) return configured.replace(/\/+$/, "");
   const site = process.env.SITE_ADDRESS?.split(",")[0]?.trim();
@@ -92,6 +93,13 @@ function saveSessions(): void {
   }, 500);
 }
 
+onShutdown(() => {
+  if (!sessionsTimer) return;
+  clearTimeout(sessionsTimer);
+  sessionsTimer = null;
+  return writeJson(SESSIONS_FILE, Object.fromEntries(loadSessions()));
+});
+
 const players = new Map<number, PlayerFile>();
 
 function playerPath(userId: number): string {
@@ -118,11 +126,18 @@ async function savePlayer(userId: number, file: PlayerFile): Promise<void> {
 /* ---------- OAuth ---------- */
 
 const pendingStates = new Map<string, number>();
+const MAX_PENDING = 10_000;
 
-export function loginRedirect(): string {
+/** The osu! page to send the browser to, and the state its cookie must bring back. */
+export function loginRedirect(): { url: string; state: string } {
   if (!loginConfigured()) throw new AppError("login_off", "Sign-in with osu! is not set up on this server.", 503);
   const now = Date.now();
   for (const [state, at] of pendingStates) if (now - at > STATE_TTL_MS) pendingStates.delete(state);
+  // Maps keep insertion order: the oldest go first when someone hammers the page.
+  for (const state of pendingStates.keys()) {
+    if (pendingStates.size < MAX_PENDING) break;
+    pendingStates.delete(state);
+  }
   const state = randomBytes(16).toString("hex");
   pendingStates.set(state, now);
   const params = new URLSearchParams({
@@ -132,7 +147,7 @@ export function loginRedirect(): string {
     scope: "identify public",
     state,
   });
-  return `${AUTHORIZE_URL}?${params}`;
+  return { url: `${AUTHORIZE_URL}?${params}`, state };
 }
 
 interface TokenAnswer {
@@ -157,6 +172,7 @@ async function tokenRequest(body: Record<string, string>): Promise<TokenAnswer> 
   } catch {
     throw new AppError("unavailable", "osu! did not answer. Try again.", 502);
   }
+  if (response.status === 429 || response.status >= 500) throw new AppError("unavailable", "osu! did not answer. Try again.", 502);
   if (!response.ok) {
     let detail = "";
     try {
@@ -220,11 +236,15 @@ function pathMode(mode: Mode): string {
   return mode === "catch" ? "fruits" : mode;
 }
 
-/** Finishes the sign-in. Returns the new session id, to put in the cookie. */
-export async function completeLogin(code: string, state: string): Promise<string> {
+/**
+ * Finishes the sign-in. Returns the new session id, to put in the cookie. `browserState` is
+ * the state kept by the browser that started the sign-in: without this check, a link made by
+ * someone else could sign a visitor in to that person's account.
+ */
+export async function completeLogin(code: string, state: string, browserState: string | undefined): Promise<string> {
   const at = pendingStates.get(state);
   pendingStates.delete(state);
-  if (!at || Date.now() - at > STATE_TTL_MS) throw new AppError("login_failed", "This sign-in link expired. Try again.", 400);
+  if (!at || browserState !== state || Date.now() - at > STATE_TTL_MS) throw new AppError("login_failed", "This sign-in link expired. Try again.", 400);
   const token = await tokenRequest({ grant_type: "authorization_code", code, redirect_uri: callbackUrl() });
   // No mode in the path: osu! answers with the player's main mode (and its stats).
   const me = await apiGet<ApiUser>("/me", token.access_token);
@@ -244,6 +264,7 @@ export async function completeLogin(code: string, state: string): Promise<string
     pins: existing?.pins ?? {},
     top: existing?.top ?? [],
     topAt: 0,
+    modes: existing?.modes,
   });
   return id;
 }
@@ -252,8 +273,23 @@ export function logout(sessionId: string | undefined): void {
   if (sessionId && loadSessions().delete(sessionId)) saveSessions();
 }
 
-async function freshToken(sessionId: string, session: Session): Promise<string> {
-  if (session.expiresAt > Date.now() + 60_000) return session.accessToken;
+const refreshing = new Map<string, Promise<string>>();
+
+/**
+ * A valid access token. osu! accepts each refresh token once, so requests arriving together
+ * share one refresh: a second one would be refused and sign the player out for nothing.
+ */
+function freshToken(sessionId: string, session: Session): Promise<string> {
+  if (session.expiresAt > Date.now() + 60_000) return Promise.resolve(session.accessToken);
+  let pending = refreshing.get(sessionId);
+  if (!pending) {
+    pending = renewToken(sessionId, session).finally(() => refreshing.delete(sessionId));
+    refreshing.set(sessionId, pending);
+  }
+  return pending;
+}
+
+async function renewToken(sessionId: string, session: Session): Promise<string> {
   try {
     const token = await tokenRequest({ grant_type: "refresh_token", refresh_token: session.refreshToken });
     session.accessToken = token.access_token;
@@ -262,10 +298,10 @@ async function freshToken(sessionId: string, session: Session): Promise<string> 
     saveSessions();
     return session.accessToken;
   } catch (error) {
+    // osu! down or busy: the sign-in is still good, try again later.
+    if (!(error instanceof AppError) || error.code !== "login_failed") throw error;
     logout(sessionId);
-    throw error instanceof AppError && error.code === "unavailable"
-      ? error
-      : new AppError("signed_out", "Your osu! sign-in expired. Sign in again.", 401);
+    throw new AppError("signed_out", "Your osu! sign-in expired. Sign in again.", 401);
   }
 }
 
@@ -315,7 +351,19 @@ function toTop(scores: ApiScore[]): TopPlay[] {
     });
 }
 
-async function refreshTop(sessionId: string, session: Session, file: PlayerFile): Promise<void> {
+const topJobs = new Map<number, Promise<void>>();
+
+/** Requests arriving together (the header and the page) share one fetch. */
+function refreshTop(sessionId: string, session: Session, file: PlayerFile): Promise<void> {
+  let job = topJobs.get(session.userId);
+  if (!job) {
+    job = fetchTop(sessionId, session, file).finally(() => topJobs.delete(session.userId));
+    topJobs.set(session.userId, job);
+  }
+  return job;
+}
+
+async function fetchTop(sessionId: string, session: Session, file: PlayerFile): Promise<void> {
   // Saves from before score details were kept (no misses field) are fetched again at once.
   const detailed = (file.top.length === 0 || file.top[0].stats !== undefined) && file.profile?.coverUrl !== undefined && file.profile?.mode !== undefined;
   if (detailed && Date.now() - file.topAt < TOP_TTL_MS) return;
@@ -481,7 +529,8 @@ export async function setMarks(
       if (pin) file.pins[id] = { ...pin, at: file.pins[id]?.at ?? pin.at };
     }
   }
-  const ids = Object.keys(file.marks);
+  // Oldest pins first (object keys that look like numbers come sorted by id, not by age).
+  const ids = Object.keys(file.marks).sort((a, b) => (file.pins![a]?.at ?? 0) - (file.pins![b]?.at ?? 0));
   if (ids.length > MAX_MARKS) {
     for (const id of ids.slice(0, ids.length - MAX_MARKS)) {
       delete file.marks[id];
@@ -492,14 +541,35 @@ export async function setMarks(
   return { marks: file.marks, pins: file.pins };
 }
 
-/** Reads the session cookie from a Cookie header. */
-export function sessionFromCookie(header: string | undefined): string | undefined {
+/** Reads one cookie from a Cookie header; a malformed value counts as absent. */
+function readCookie(header: string | undefined, wanted: string): string | undefined {
   if (!header) return undefined;
   for (const part of header.split(";")) {
     const [name, ...rest] = part.trim().split("=");
-    if (name === SESSION_COOKIE) return decodeURIComponent(rest.join("="));
+    if (name !== wanted) continue;
+    try {
+      return decodeURIComponent(rest.join("="));
+    } catch {
+      return undefined;
+    }
   }
   return undefined;
+}
+
+export function sessionFromCookie(header: string | undefined): string | undefined {
+  return readCookie(header, SESSION_COOKIE);
+}
+
+const STATE_COOKIE = "hmi_login";
+
+export function stateFromCookie(header: string | undefined): string | undefined {
+  return readCookie(header, STATE_COOKIE);
+}
+
+/** Ties a sign-in to the browser that started it, for the ten minutes it may take. */
+export function stateCookie(state: string): string {
+  const secure = publicUrl().startsWith("https://") ? "; Secure" : "";
+  return `${STATE_COOKIE}=${state}; Path=/api/auth; HttpOnly; SameSite=Lax; Max-Age=${state ? STATE_TTL_MS / 1000 : 0}${secure}`;
 }
 
 export function sessionCookie(value: string, maxAgeSeconds: number): string {

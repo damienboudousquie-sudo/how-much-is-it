@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { DiscoverHit, Mode } from "@osu-pp/shared";
 import { repoRoot } from "./env";
 import { officialStars } from "./osuApi";
+import { onShutdown } from "./shutdown";
 
 /**
  * Star ratings shown on the map lists. The lists come from a mirror whose star ratings can
@@ -29,7 +30,7 @@ try {
   // First run.
 }
 
-setInterval(() => {
+async function save(): Promise<void> {
   if (!dirty) return;
   dirty = false;
   try {
@@ -38,10 +39,16 @@ setInterval(() => {
     // ignore
   }
   const tmp = `${FILE}.tmp`;
-  void writeFile(tmp, JSON.stringify(Object.fromEntries(known)))
-    .then(() => rename(tmp, FILE))
-    .catch(() => undefined);
-}, 30_000).unref?.();
+  try {
+    await writeFile(tmp, JSON.stringify(Object.fromEntries(known)));
+    await rename(tmp, FILE);
+  } catch {
+    dirty = true;
+  }
+}
+
+setInterval(() => void save(), 30_000).unref?.();
+onShutdown(save);
 
 function keyOf(hit: DiscoverHit): string {
   return `${hit.mode}:${hit.beatmapId}:${[...hit.mods].sort().join("")}`;

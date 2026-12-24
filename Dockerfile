@@ -22,4 +22,6 @@ VOLUME ["/app/cache"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s \
   CMD node -e "fetch('http://127.0.0.1:3001/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
-CMD ["npm", "start"]
+# node itself, not npm: npm does not pass the stop signal on, and what is in memory (sessions,
+# stats, players collected) has to be saved before the container ends.
+CMD ["node", "--import", "tsx", "server/src/index.ts"]

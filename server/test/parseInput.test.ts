@@ -47,6 +47,13 @@ describe("parseInput", () => {
     });
   });
 
+  it("reads links without https, old links and links to this site", () => {
+    expect(parseInput("osu.ppy.sh/beatmapsets/123#osu/456")).toMatchObject({ kind: "beatmap", beatmapId: 456 });
+    expect(parseInput("https://osu.ppy.sh/b/456&m=0")).toMatchObject({ kind: "beatmap", beatmapId: 456 });
+    expect(parseInput("https://how-much-is-it.com/#/taiko/b/456")).toEqual({ kind: "beatmap", beatmapId: 456, modeHint: "taiko" });
+    expect(parseInput("how-much-is-it.com/#/osu/b/456")).toMatchObject({ kind: "beatmap", beatmapId: 456 });
+  });
+
   it("treats a title as a text query", () => {
     expect(parseInput("freedom dive")).toEqual({ kind: "query", query: "freedom dive" });
   });

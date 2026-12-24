@@ -7,6 +7,91 @@ import { useI18n } from "./i18n";
  */
 export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & { en: string[] } }[] = [
   {
+    date: "2026-12-24",
+    text: {
+      en: [
+        "Maps for you now really takes map length into account (it was read as zero until now), and My profile shows your usual length.",
+        "You are no longer signed out for no reason when osu! is slow or when several pages load at once.",
+        "Taiko, catch and mania: My profile and Maps for you open on your main mode, the pp gain on the cards is counted in the right mode, and you can pin a map from its page.",
+        "Newly ranked maps now show within about a day for every mod combination and every mode, and maps edited by their mapper are computed again.",
+        "Search: Enter always opens a result for what you typed, and links pasted without https:// work.",
+        "Going back from a map returns to the same place in the list, and a muted preview stays muted.",
+      ],
+      fr: [
+        "Maps for you tient maintenant vraiment compte de la durée des maps (elle était lue comme nulle jusqu'ici), et Mon profil affiche ta durée habituelle.",
+        "Tu n'es plus déconnecté sans raison quand osu! est lent ou quand plusieurs pages chargent en même temps.",
+        "Taiko, catch et mania : Mon profil et Maps for you s'ouvrent sur ton mode principal, le gain de pp des cartes est compté dans le bon mode, et tu peux épingler une map depuis sa page.",
+        "Les maps tout juste ranked apparaissent en un jour environ pour toutes les combinaisons de mods et tous les modes, et les maps modifiées par leur mappeur sont recalculées.",
+        "Recherche : Entrée ouvre toujours un résultat de ce que tu as tapé, et les liens collés sans https:// fonctionnent.",
+        "Revenir d'une map te ramène au même endroit de la liste, et un aperçu coupé reste coupé.",
+      ],
+      es: [
+        "Mapas para ti ahora sí tiene en cuenta la duración de los mapas (hasta ahora se leía como cero), y Mi perfil muestra tu duración habitual.",
+        "Ya no se cierra tu sesión sin motivo cuando osu! va lento o cuando se cargan varias páginas a la vez.",
+        "Taiko, catch y mania: Mi perfil y Mapas para ti se abren en tu modo principal, la ganancia de pp de las tarjetas se cuenta en el modo correcto y puedes fijar un mapa desde su página.",
+        "Los mapas recién rankeados aparecen en un día aproximadamente para todas las combinaciones de mods y todos los modos, y los mapas editados por su mapper se vuelven a calcular.",
+        "Búsqueda: Enter siempre abre un resultado de lo que has escrito, y funcionan los enlaces pegados sin https://.",
+        "Al volver de un mapa regresas al mismo punto de la lista, y una vista previa silenciada sigue silenciada.",
+      ],
+      de: [
+        "Maps für dich berücksichtigt jetzt wirklich die Länge der Maps (sie wurde bisher als null gelesen), und Mein Profil zeigt deine übliche Länge.",
+        "Du wirst nicht mehr grundlos abgemeldet, wenn osu! langsam ist oder mehrere Seiten gleichzeitig laden.",
+        "Taiko, Catch und Mania: Mein Profil und Maps für dich öffnen in deinem Hauptmodus, der pp-Gewinn auf den Karten zählt im richtigen Modus, und du kannst eine Map auf ihrer Seite anpinnen.",
+        "Neu gerankte Maps erscheinen für alle Mod-Kombinationen und Modi innerhalb von etwa einem Tag, und vom Mapper geänderte Maps werden neu berechnet.",
+        "Suche: Enter öffnet immer ein Ergebnis zu deiner Eingabe, und Links ohne https:// funktionieren.",
+        "Zurück von einer Map landest du an derselben Stelle der Liste, und eine stummgeschaltete Vorschau bleibt stumm.",
+      ],
+      pt: [
+        "Mapas para você agora realmente considera a duração dos mapas (até agora era lida como zero), e Meu perfil mostra sua duração habitual.",
+        "Você não é mais desconectado sem motivo quando o osu! está lento ou quando várias páginas carregam ao mesmo tempo.",
+        "Taiko, catch e mania: Meu perfil e Mapas para você abrem no seu modo principal, o ganho de pp dos cartões é contado no modo certo, e você pode fixar um mapa na página dele.",
+        "Mapas recém-rankeados aparecem em cerca de um dia para todas as combinações de mods e todos os modos, e mapas editados pelo mapper são recalculados.",
+        "Busca: Enter sempre abre um resultado do que você digitou, e links colados sem https:// funcionam.",
+        "Ao voltar de um mapa você retorna ao mesmo ponto da lista, e uma prévia silenciada continua silenciada.",
+      ],
+      pl: [
+        "Mapy dla ciebie naprawdę uwzględniają teraz długość map (dotąd była odczytywana jako zero), a Mój profil pokazuje twoją typową długość.",
+        "Nie jesteś już wylogowywany bez powodu, gdy osu! działa wolno lub gdy kilka stron ładuje się naraz.",
+        "Taiko, catch i mania: Mój profil i Mapy dla ciebie otwierają się w twoim głównym trybie, zysk pp na kartach liczony jest we właściwym trybie, a mapę można przypiąć z jej strony.",
+        "Nowo zrankowane mapy pojawiają się w ciągu około doby dla wszystkich kombinacji modów i trybów, a mapy zmienione przez mappera są przeliczane.",
+        "Wyszukiwanie: Enter zawsze otwiera wynik dla wpisanego tekstu, a linki bez https:// działają.",
+        "Powrót z mapy prowadzi w to samo miejsce listy, a wyciszony podgląd pozostaje wyciszony.",
+      ],
+      ru: [
+        "Карты для вас теперь действительно учитывают длину карт (раньше она читалась как ноль), а Мой профиль показывает вашу обычную длину.",
+        "Вас больше не разлогинивает без причины, когда osu! отвечает медленно или когда загружается несколько страниц сразу.",
+        "Taiko, catch и mania: Мой профиль и Карты для вас открываются в вашем основном режиме, прирост pp на карточках считается в нужном режиме, а карту можно закрепить с её страницы.",
+        "Новые рейтинговые карты появляются примерно за день для всех сочетаний модов и всех режимов, а изменённые маппером карты пересчитываются.",
+        "Поиск: Enter всегда открывает результат по введённому тексту, а ссылки без https:// работают.",
+        "При возврате с карты вы попадаете в то же место списка, а выключенный звук превью остаётся выключенным.",
+      ],
+      ko: [
+        "추천 맵이 이제 맵 길이를 실제로 반영합니다(지금까지는 0으로 읽혔습니다). 내 프로필에도 평소 길이가 표시됩니다.",
+        "osu!가 느리거나 여러 페이지가 동시에 로드될 때 이유 없이 로그아웃되지 않습니다.",
+        "태고, 캐치, 매니아: 내 프로필과 추천 맵이 주 모드로 열리고, 카드의 pp 증가가 올바른 모드로 계산되며, 맵 페이지에서 맵을 고정할 수 있습니다.",
+        "새로 랭크된 맵이 모든 모드 조합과 모든 게임 모드에서 약 하루 안에 표시되고, 매퍼가 수정한 맵은 다시 계산됩니다.",
+        "검색: Enter가 항상 입력한 내용의 결과를 열고, https:// 없이 붙여넣은 링크도 작동합니다.",
+        "맵에서 돌아오면 목록의 같은 위치로 돌아가며, 음소거한 미리듣기는 음소거 상태로 유지됩니다.",
+      ],
+      ja: [
+        "おすすめマップがマップの長さを実際に考慮するようになりました（これまでは 0 と読まれていました）。マイプロフィールにも普段の長さが表示されます。",
+        "osu! が遅いときや複数のページを同時に読み込んだときに、理由なくログアウトされることがなくなりました。",
+        "太鼓・キャッチ・マニア：マイプロフィールとおすすめマップがメインモードで開き、カードの pp 増加は正しいモードで計算され、マップのページからピン留めできます。",
+        "新しいランクマップが、すべての Mod の組み合わせとモードで約 1 日以内に表示され、マッパーが更新したマップは再計算されます。",
+        "検索：Enter は常に入力した内容の結果を開き、https:// なしのリンクも使えます。",
+        "マップから戻るとリストの同じ位置に戻り、ミュートしたプレビューはミュートのままです。",
+      ],
+      zh: [
+        "为你推荐现在真正考虑谱面时长（之前一直被读成 0），我的资料也会显示你常玩的时长。",
+        "osu! 响应慢或同时加载多个页面时，不会再无故退出登录。",
+        "太鼓、接水果和下落式：我的资料和为你推荐会以你的主模式打开，卡片上的 pp 增长按正确的模式计算，并且可以在谱面页面标记谱面。",
+        "新 Ranked 谱面约一天内就会在所有 Mod 组合和所有模式中出现，被作者修改过的谱面会重新计算。",
+        "搜索：按 Enter 总会打开你所输入内容的结果，粘贴不带 https:// 的链接也可以。",
+        "从谱面返回时会回到列表的原位置，静音的试听会保持静音。",
+      ],
+    },
+  },
+  {
     date: "2026-11-15",
     text: {
       en: [
@@ -215,9 +300,9 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
 
 export const LAST_UPDATE = CHANGELOG[0].date;
 
-export function formatDay(date: string, lang: string): string {
+export function formatDay(date: string, lang: string, year = true): string {
   try {
-    return new Intl.DateTimeFormat(lang, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
+    return new Intl.DateTimeFormat(lang, { day: "numeric", month: "short", ...(year ? { year: "numeric" as const } : {}), timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
   } catch {
     return date;
   }

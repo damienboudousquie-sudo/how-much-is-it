@@ -207,6 +207,8 @@ export function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen
   }
 
   async function run(options: { append?: boolean; silent?: boolean; polls?: number } = {}) {
+    // Whatever comes next, a refresh planned with the previous settings must not run.
+    if (pollTimer.current != null) window.clearTimeout(pollTimer.current);
     const range = parseRange(ppMin, ppMax);
     if (!range) {
       controller.current?.abort();
@@ -215,7 +217,6 @@ export function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen
       setMeta(null);
       return;
     }
-    if (pollTimer.current != null) window.clearTimeout(pollTimer.current);
     controller.current?.abort();
     const current = new AbortController();
     controller.current = current;
@@ -265,9 +266,14 @@ export function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen
       }
     } catch (caught) {
       if (current.signal.aborted || gen !== generation.current) return;
-      if (options.silent) return;
+      const polls = options.polls ?? 0;
+      if (options.silent && polls > 0 && polls < MAX_POLLS) {
+        // One failed refresh: try again, or the "loading" line would stay there forever.
+        pollTimer.current = window.setTimeout(() => void run({ silent: true, polls: polls + 1 }), 4000);
+        return;
+      }
       setStatus({ kind: "error", message: caught instanceof Error ? caught.message : t.searchFailed });
-      if (!options.append) setHits([]);
+      if (!options.append && !options.silent) setHits([]);
     } finally {
       if (options.append) setAppending(false);
     }
@@ -723,7 +729,7 @@ export function MapCard(props: { hit: DiscoverHit; rank: number; showRank: boole
                 {t.styles[tag]}
               </span>
             ))}
-          <PlayerBadges beatmapId={hit.beatmapId} pp={hit.expectedPp ?? hit.pp} />
+          <PlayerBadges beatmapId={hit.beatmapId} mode={hit.mode} pp={hit.expectedPp ?? hit.pp} gain={hit.gain} />
         </span>
         <span className="map-stats">
           <span title={t.length}>{formatLength(hit.lengthSeconds)}</span>

@@ -19,8 +19,10 @@ let picked: Mode | null = null;
 
 export function usePlayerMode(): [Mode, (mode: Mode) => void] {
   const account = useAccount();
-  const [mode, setMode] = useState<Mode>(picked ?? account.profile?.mode ?? "osu");
-  const current = picked ?? mode ?? account.profile?.mode ?? "osu";
+  // Only a mode picked by hand is kept: the account often loads after the page, and a default
+  // read too early showed the osu! tab (and 0 pp) to taiko, catch and mania players.
+  const [, setMode] = useState<Mode | null>(picked);
+  const current = picked ?? account.profile?.mode ?? "osu";
   return [
     current,
     (next) => {

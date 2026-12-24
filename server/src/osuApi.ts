@@ -60,6 +60,8 @@ export interface RemoteBeatmap {
   stars: number | null;
   status: BeatmapStatus;
   totalLength: number | null;
+  /** MD5 of the current .osu file, when the source gives it. */
+  checksum: string | null;
   /** Plays on this difficulty, when the source gives it. */
   playcount: number | null;
 }
@@ -82,6 +84,7 @@ interface Token {
 }
 
 let token: Token | null = null;
+let tokenJob: Promise<string> | null = null;
 let limitedUntil = 0;
 const searchCache = new Lru<{ at: number; hits: SearchHit[] }>(200);
 const setCache = new Lru<{ at: number; set: RemoteSet }>(500);
@@ -135,6 +138,7 @@ function readBeatmaps(value: unknown): RemoteBeatmap[] {
       stars: typeof row.difficulty_rating === "number" ? row.difficulty_rating : null,
       status: readStatus(row),
       totalLength: typeof row.total_length === "number" ? row.total_length : null,
+      checksum: typeof row.checksum === "string" ? row.checksum : null,
       playcount: typeof row.playcount === "number" ? row.playcount : null,
     });
   }
@@ -267,7 +271,13 @@ async function getToken(): Promise<string> {
     );
   }
   if (token && token.expiresAt > Date.now() + 30_000) return token.access;
+  tokenJob ??= requestToken().finally(() => {
+    tokenJob = null;
+  });
+  return tokenJob;
+}
 
+async function requestToken(): Promise<string> {
   let response: Response;
   try {
     response = await fetch(TOKEN_URL, {

@@ -28,17 +28,24 @@ export function parseInput(raw: string): ParsedInput {
 
   let url: URL;
   try {
-    url = new URL(text);
+    // Links are often pasted without https://
+    url = new URL(/^(?:[a-z]+\.)?(?:ppy\.sh|how-much-is-it\.com)\//i.test(text) || /^osu\.ppy\.sh\//i.test(text) ? `https://${text}` : text);
   } catch {
     return { kind: "query", query: text.slice(0, 100) };
   }
 
   const host = url.hostname.toLowerCase();
+  if (host === "how-much-is-it.com" || host === "www.how-much-is-it.com") {
+    // A link to a map of this site.
+    const own = url.hash.match(/^#\/?(osu|taiko|catch|mania)\/b\/(\d+)$/);
+    const beatmapId = Number(own?.[2]);
+    if (own && validId(beatmapId)) return { kind: "beatmap", beatmapId, modeHint: own[1] as Mode };
+  }
   if (host !== "osu.ppy.sh" && !host.endsWith(".ppy.sh")) {
     return { kind: "query", query: text.slice(0, 100) };
   }
 
-  const beatmapPath = url.pathname.match(/^\/(?:beatmaps|b)\/(\d+)\/?$/);
+  const beatmapPath = url.pathname.match(/^\/(?:beatmaps|b)\/(\d+)(?=[/&]|$)/);
   if (beatmapPath) {
     const beatmapId = Number(beatmapPath[1]);
     if (!validId(beatmapId)) return { kind: "query", query: text.slice(0, 100) };

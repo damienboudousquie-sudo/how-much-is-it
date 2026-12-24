@@ -68,7 +68,8 @@ export function App() {
   const nav = useRef<Navigation | null>(null);
   const routeRef = useRef(route);
   const fromList = useRef(false);
-  const mapsScroll = useRef(0);
+  /** Where each list was scrolled to when it was left, by page. */
+  const scrolls = useRef<Record<string, number>>({});
   const mapsMode = useRef<Mode>(route.page === "maps" ? route.mode : "osu");
   routeRef.current = route;
 
@@ -84,17 +85,22 @@ export function App() {
     function onHash() {
       const next = parseRoute(window.location.hash, "");
       const previous = routeRef.current;
-      if ((previous.page === "maps" || previous.page === "pinned" || previous.page === "foryou" || previous.page === "profile") && next.page === "beatmap") {
-        fromList.current = true;
-        mapsScroll.current = window.scrollY;
-        window.scrollTo(0, 0);
-      } else if (next.page === "maps" && previous.page === "beatmap") {
-        fromList.current = false;
-        window.requestAnimationFrame(() => window.scrollTo(0, mapsScroll.current));
+      const isList = (page: AppRoute["page"]) => page === "maps" || page === "pinned" || page === "foryou" || page === "profile";
+      if (previous.page !== next.page) {
+        if (isList(previous.page)) scrolls.current[previous.page] = window.scrollY;
+        if (next.page === "beatmap") fromList.current = isList(previous.page);
+        // Back on a list, where it was left; any other page opens at its top.
+        const back = next.page === "maps" || (previous.page === "beatmap" && isList(next.page));
+        const top = back ? (scrolls.current[next.page] ?? 0) : 0;
+        window.requestAnimationFrame(() => window.scrollTo(0, top));
       }
+      // Until the next map has loaded, the tab must not carry the name of the last one.
+      if (next.page === "beatmap" && !(previous.page === "beatmap" && previous.id === next.id)) setTitle(null);
       routeRef.current = next;
       setRoute(next);
     }
+    // Scrolling is put back here, once the list is on screen again.
+    window.history.scrollRestoration = "manual";
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
@@ -251,7 +257,7 @@ export function App() {
           <a className="back" href={mapsPath(finderMode)}>
             ← {t.backToMaps}
           </a>
-          <ProfilePage onOpen={(choke) => open({ id: choke.beatmapId, mode: "osu", setId: choke.setId ?? undefined }, { mods: choke.mods })} />
+          <ProfilePage onOpen={(choke, mode) => open({ id: choke.beatmapId, mode, setId: choke.setId ?? undefined }, { mods: choke.mods })} />
         </>
       )}
 

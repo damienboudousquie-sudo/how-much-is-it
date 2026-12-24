@@ -14,6 +14,7 @@ import {
   type TopPlay,
 } from "@osu-pp/shared";
 import { playerData } from "./account";
+import { isPermanent } from "./errors";
 import { getProfile } from "./patternStore";
 import { calculatePlay } from "./pp";
 import { comboKey, neighbourScores } from "./neighbors";
@@ -61,8 +62,9 @@ async function ssInfo(beatmapId: number, mods: readonly string[], mode: Mode = "
   try {
     const result = await calculatePlay({ beatmapId, mode, mods: [...mods], clockRate: null, accuracy: 100, combo: null, misses: 0 }, mode, 0, true);
     value = result.score.pp > 0 ? { pp: result.score.pp, bpm: result.stats.bpm, length: result.stats.lengthSeconds } : null;
-  } catch {
-    value = null;
+  } catch (error) {
+    // A download that failed is asked again next time; only a map that cannot be computed is kept.
+    if (!isPermanent(error)) return null;
   }
   if (ssCache.size > 20000) ssCache.clear();
   ssCache.set(key, value);
@@ -83,8 +85,8 @@ async function fcPp(beatmapId: number, mods: readonly string[], accuracy: number
   try {
     const result = await calculatePlay({ beatmapId, mode, mods: [...mods], clockRate: null, accuracy, combo: null, misses: 0 }, mode, 0, true);
     value = result.score.pp > 0 ? result.score.pp : null;
-  } catch {
-    value = null;
+  } catch (error) {
+    if (!isPermanent(error)) return null;
   }
   if (fcCache.size > 20000) fcCache.clear();
   fcCache.set(key, value);
