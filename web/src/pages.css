@@ -1,4 +1,4 @@
-/* Pages added at the end of 2026: navigation, players, history, goal, lists, replays, collections. */
+/* Pages added at the end of 2026: navigation, players, history, lists, replays, collections. */
 
 /* ---------- navigation ---------- */
 
@@ -527,118 +527,8 @@ a.pcard-country:hover {
   font-size: 0.76rem;
 }
 
-/* ---------- goal ---------- */
+/* ---------- most played ---------- */
 
-.goal-form {
-  flex-basis: 100%;
-}
-
-.goal-form label {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-
-.goal-form input {
-  flex: none;
-  width: 170px;
-  padding-right: 44px;
-  font-size: 1.15rem;
-  font-weight: 800;
-}
-
-.goal-form .range-unit {
-  position: absolute;
-  right: 14px;
-  pointer-events: none;
-}
-
-.goal-sum {
-  display: grid;
-  gap: 14px;
-  margin-bottom: 16px;
-  padding: 20px 22px;
-}
-
-.goal-ends {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.goal-ends > span {
-  display: grid;
-  gap: 2px;
-}
-
-.goal-ends b {
-  font-size: 1.6rem;
-  font-weight: 800;
-  line-height: 1.1;
-  font-variant-numeric: tabular-nums;
-}
-
-.goal-ends small:last-child {
-  color: var(--light);
-  font-size: 0.85rem;
-}
-
-.goal-ends .is-target {
-  justify-items: end;
-}
-
-.goal-ends .is-target b {
-  color: var(--pink-2);
-}
-
-.goal-bar {
-  height: 10px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--bg-4);
-}
-
-.goal-bar span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, var(--violet), var(--pink));
-}
-
-.goal-verdict {
-  margin: 0;
-  font-weight: 700;
-}
-
-.goal-equal {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 14px;
-}
-
-.goal-equal ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.goal-equal li {
-  padding: 4px 12px;
-  border-radius: 999px;
-  background: var(--bg-3);
-  color: var(--light);
-  font-size: 0.85rem;
-}
-
-.goal-equal li b {
-  color: var(--text);
-}
-
-.goal-step,
 .popular-share {
   display: grid;
   justify-items: end;
@@ -653,11 +543,6 @@ a.pcard-country:hover {
   gap: 0;
   margin-top: -3px;
   line-height: 1.2;
-}
-
-.goal-step b {
-  color: var(--good);
-  font-size: 0.85rem;
 }
 
 .popular-share b {
@@ -701,11 +586,6 @@ a.pcard-country:hover {
 
 .list-count {
   margin: 0 0 12px;
-}
-
-.tag.ranked-on {
-  background: var(--bg-4);
-  color: var(--light);
 }
 
 .map-tools {

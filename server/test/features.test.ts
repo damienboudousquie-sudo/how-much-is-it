@@ -15,11 +15,9 @@ vi.mock("../src/env", () => ({
 import { rateKey, visitorOf } from "../src/cloudflare";
 import { splitTops } from "../src/compare";
 import { langOf, plainText, signedByDiscord } from "../src/discord";
-import { playsNeeded } from "../src/goal";
 import { estimatePast, historyOf, recordDay } from "../src/history";
 import { allowed, foreignPage, weightOf } from "../src/limits";
-import { arWith, type MapInfo } from "../src/mapMeta";
-import { takePage } from "../src/newMaps";
+import { arWith } from "../src/mapMeta";
 import { fillTemplate, mapPage } from "../src/pages";
 import { accuracyOf, asFullCombo, parseReplay } from "../src/replay";
 import { pageOf } from "../src/stats";
@@ -135,29 +133,9 @@ describe("players", () => {
     expect((await read(true)).pp).toEqual([{ day: "2026-12-01", value: 1010 }, { day: "2026-12-02", value: 1100 }]);
     expect((await read(false)).pp).toEqual([]);
   });
-
-  it("counts the plays a goal takes", () => {
-    const top = Array.from({ length: 100 }, (_, i) => play(i + 1, 200 - i));
-    expect(playsNeeded(top, 400, 100, 250)).toBe(1);
-    const few = playsNeeded(top, 400, 4200, 300)!;
-    const many = playsNeeded(top, 400, 4200, 250)!;
-    expect(few).toBeGreaterThan(0);
-    expect(many).toBeGreaterThan(few);
-    expect(playsNeeded(top, 400, 50_000, 300)).toBeNull();
-  });
 });
 
-describe("newly ranked maps", () => {
-  it("reads osu!'s list and stops at the wanted date", () => {
-    const row = (id: number) => ({ id, beatmapset_id: 1, mode: "osu", version: "X", difficulty_rating: 5, status: "ranked", hit_length: 60, bpm: 180, ar: 9, checksum: "a".repeat(32) });
-    const into = new Map<number, MapInfo & { rankedAt: string; tags: string; pp: Record<string, [number, number] | null> }>();
-    const page = { cursor_string: "next", beatmapsets: [{ id: 1, title: "T", artist: "A", creator: "C", ranked_date: "2026-12-20T00:00:00Z", beatmaps: [row(1), { ...row(2), status: "loved" }] }] };
-    expect(takePage(page, into, Date.parse("2026-12-01"))).toBe("next");
-    expect([...into.keys()]).toEqual([1]);
-    expect(into.get(1)).toMatchObject({ title: "T", creator: "C", rankedAt: "2026-12-20T00:00:00Z" });
-    expect(takePage(page, into, Date.parse("2026-12-21"))).toBeNull();
-  });
-
+describe("map figures", () => {
   it("knows how fast an AR feels with the mods", () => {
     expect(arWith(9, [])).toBe(9);
     expect(arWith(9, ["DT"])).toBeCloseTo(10.33, 1);

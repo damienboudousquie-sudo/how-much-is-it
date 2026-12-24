@@ -449,7 +449,7 @@ export interface ProfileInsights {
   history?: PlayerHistory;
 }
 
-/* ---------- players: history, comparison, goal ---------- */
+/* ---------- players: history, comparison ---------- */
 
 export interface PlayerHistory {
   /** Total pp per day, recorded by this site. */
@@ -500,44 +500,7 @@ export interface CompareResponse {
   onlyB: OnlyMap[];
 }
 
-/** One score to set on the way to a pp goal. */
-export interface GoalStep {
-  hit: DiscoverHit;
-  /** The score: a full combo at this accuracy, worth this much. */
-  accuracy: number;
-  pp: number;
-  /** What it adds to the total, and the total once it is set. */
-  gain: number;
-  total: number;
-}
-
-export interface GoalResponse {
-  profile: UserProfile;
-  mode: Mode;
-  current: number;
-  target: number;
-  /** Total after every step: the target, or as far as the suggestions go. */
-  reached: number;
-  /** Rank the target would give. */
-  rank: { rank: number; exact: boolean } | null;
-  steps: GoalStep[];
-  /** The same goal with equal plays: this many new plays worth this much each. */
-  equal: { pp: number; plays: number }[];
-}
-
-/* ---------- lists: newly ranked, most played ---------- */
-
-export interface NewMapHit extends DiscoverHit {
-  rankedAt: string;
-}
-
-export interface NewMapsResponse {
-  mode: Mode;
-  days: number;
-  /** Difficulties still being computed. */
-  pending: number;
-  results: NewMapHit[];
-}
+/* ---------- lists: most played ---------- */
 
 export interface PopularHit extends DiscoverHit {
   /** Share of the players looked at who have it in their top 100 (0-1). */

@@ -14,7 +14,7 @@ import { AccountButton, LoginError } from "./Marks";
 import { MainNav } from "./Nav";
 import { PageBoundary } from "./Safety";
 import { ReplayDrop } from "./Replay";
-import { beatmapPath, FEEDBACK_PATH, FOR_YOU_PATH, GOAL_PATH, LEGAL_PATH, mapsPath, navigate, onNavigate, parseRoute, pathOf, PINNED_PATH, playerPath, PROFILE_PATH, STATS_PATH, type AppRoute } from "./route";
+import { beatmapPath, FEEDBACK_PATH, FOR_YOU_PATH, LEGAL_PATH, mapsPath, navigate, onNavigate, parseRoute, pathOf, PINNED_PATH, playerPath, PROFILE_PATH, STATS_PATH, type AppRoute } from "./route";
 import { SearchBox, type OpenTarget } from "./SearchBox";
 import { Triangles } from "./Triangles";
 import { readJson, writeJson } from "./storage";
@@ -23,8 +23,6 @@ import { readJson, writeJson } from "./storage";
 const ForYou = lazy(() => import("./Recommend").then((module) => ({ default: module.ForYou })));
 const ProfilePage = lazy(() => import("./Profile").then((module) => ({ default: module.ProfilePage })));
 const PinnedMaps = lazy(() => import("./Pinned").then((module) => ({ default: module.PinnedMaps })));
-const GoalPage = lazy(() => import("./Goal").then((module) => ({ default: module.GoalPage })));
-const NewMapsPage = lazy(() => import("./Lists").then((module) => ({ default: module.NewMapsPage })));
 const PopularPage = lazy(() => import("./Lists").then((module) => ({ default: module.PopularPage })));
 const PlayersPage = lazy(() => import("./Players").then((module) => ({ default: module.PlayersPage })));
 const PlayerPage = lazy(() => import("./Players").then((module) => ({ default: module.PlayerPage })));
@@ -65,7 +63,7 @@ interface Navigation {
 const HOME_TITLE = "how much is it ? · osu! pp calculator & farm map finder";
 
 /** Pages holding a list, found again where it was left. */
-const LISTS = new Set<AppRoute["page"]>(["maps", "pinned", "foryou", "profile", "new", "popular", "goal", "player", "compare"]);
+const LISTS = new Set<AppRoute["page"]>(["maps", "pinned", "foryou", "profile", "popular", "player", "compare"]);
 
 export function App() {
   const { t } = useI18n();
@@ -145,10 +143,8 @@ export function App() {
   }, []);
 
   const pageTitles: Partial<Record<AppRoute["page"], string>> = {
-    new: t.newTitle,
     popular: t.popularTitle,
     players: t.playersTitle,
-    goal: t.goalTitle,
     foryou: t.forYou,
     profile: t.myProfile,
     pinned: t.pinnedMaps,
@@ -250,7 +246,6 @@ export function App() {
           onPinned={() => navigate(PINNED_PATH)}
           onFeedback={() => navigate(FEEDBACK_PATH)}
           onForYou={() => navigate(FOR_YOU_PATH)}
-          onGoal={() => navigate(GOAL_PATH)}
           onStats={() => navigate(STATS_PATH)}
           onProfile={() => navigate(PROFILE_PATH)}
         />
@@ -281,8 +276,6 @@ export function App() {
         {route.page === "stats" && <StatsPage />}
         {route.page === "profile" && <ProfilePage onOpen={openChoke} />}
         {route.page === "foryou" && <ForYou onOpen={openHit} />}
-        {route.page === "goal" && <GoalPage onOpen={openHit} />}
-        {route.page === "new" && <NewMapsPage onOpen={openHit} />}
         {route.page === "popular" && <PopularPage onOpen={openHit} />}
         {route.page === "pinned" && <PinnedMaps onOpen={openHit} />}
         {route.page === "players" && <PlayersPage />}

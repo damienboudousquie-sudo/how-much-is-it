@@ -682,8 +682,6 @@ export function MapCard(props: {
   showRank: boolean;
   hideFarm?: boolean;
   onOpen: (hit: DiscoverHit) => void;
-  /** One more label among the tags. */
-  badge?: ReactNode;
   /** Shown in place of the farm score. */
   note?: ReactNode;
   /** Adds a "not for me" button. */
@@ -754,7 +752,6 @@ export function MapCard(props: {
                 {t.styles[tag]}
               </span>
             ))}
-          {props.badge}
           <PlayerBadges beatmapId={hit.beatmapId} mode={hit.mode} pp={hit.expectedPp ?? hit.pp} gain={hit.gain} />
         </span>
         <span className="map-stats">

@@ -15,10 +15,8 @@ import { addFeedback, deleteFeedback, listFeedback, updateFeedback } from "./fee
 import { visitorOf, rateKey } from "./cloudflare";
 import { comparePlayers } from "./compare";
 import { discordInvite, registerCommands, registerDiscord } from "./discord";
-import { goal } from "./goal";
 import { allowed, foreignPage, tooMany, weightOf } from "./limits";
 import { mapInfos } from "./mapMeta";
-import { newMaps, startNewMapsJob } from "./newMaps";
 import { registerPages } from "./pages";
 import { publicPlayer } from "./players";
 import { popularMaps } from "./popular";
@@ -382,32 +380,12 @@ app.get("/api/compare", async (request, reply) => {
   }
 });
 
-/** Maps and scores that lead the signed-in player to a pp total. */
-app.get("/api/goal", async (request, reply) => {
-  try {
-    reply.header("cache-control", "no-store");
-    return await goal(sessionFromCookie(request.headers.cookie), Number((request.query as { pp?: string }).pp), askedMode(request.query));
-  } catch (error) {
-    return sendError(reply, error);
-  }
-});
-
 /* ---------- lists ---------- */
-
-app.get("/api/new", async (request, reply) => {
-  try {
-    const query = request.query as { mods?: string; days?: string };
-    const days = Math.max(1, Math.min(31, Math.round(Number(query.days) || 7)));
-    return newMaps(askedMode(request.query) ?? "osu", String(query.mods ?? "NM"), days);
-  } catch (error) {
-    return sendError(reply, error);
-  }
-});
 
 app.get("/api/popular", async (request, reply) => {
   try {
     const pp = Number((request.query as { pp?: string }).pp);
-    if (!Number.isFinite(pp) || pp <= 0 || pp > 40_000) throw new InputError("request.goal");
+    if (!Number.isFinite(pp) || pp <= 0 || pp > 40_000) throw new InputError("request.invalid");
     return await popularMaps(askedMode(request.query) ?? "osu", pp);
   } catch (error) {
     return sendError(reply, error);
@@ -632,10 +610,11 @@ handleShutdown();
 
 // The old index format kept whole ranges with tags and covers; bands replace it.
 void rm(join(repoRoot, "cache", "pp-index"), { recursive: true, force: true }).catch(() => undefined);
+// Left by the page of newly ranked maps, removed since.
+void rm(join(repoRoot, "cache", "new-maps-v1.json"), { force: true }).catch(() => undefined);
 warmFinderIndex();
 startNeighbourCrawler();
 startFullScan();
 startCatalogueWarmer();
-startNewMapsJob();
 if (apiKeyConfigured()) startHistoryJob();
 void registerCommands((message) => app.log.info(message));

@@ -90,7 +90,7 @@ function French() {
           bandeau de consentement.
         </li>
         <li>
-          Ton navigateur garde tes réglages : langue, volume, taille du lecteur, filtres, objectif de pp, maps et joueurs vus récemment, maps épinglées hors connexion. Ils
+          Ton navigateur garde tes réglages : langue, volume, taille du lecteur, filtres, maps et joueurs vus récemment, maps épinglées hors connexion. Ils
           restent sur ton appareil et ne servent à aucune statistique.
         </li>
       </ul>
@@ -116,7 +116,7 @@ function French() {
       <ul>
         <li>La connexion passe par osu! (OAuth) : le site ne voit jamais ton mot de passe et ne demande que la lecture de ton profil public.</li>
         <li>
-          Sont conservés : ton id et ton pseudo osu!, ton profil public et tes meilleurs scores (suggestions, objectif, carte de profil), tes maps épinglées ou marquées, tes pp
+          Sont conservés : ton id et ton pseudo osu!, ton profil public et tes meilleurs scores (suggestions, carte de profil), tes maps épinglées ou marquées, tes pp
           et ton rang relevés une fois par jour pour la courbe d'évolution (deux ans au plus), et les jetons de connexion fournis par osu!.
         </li>
         <li>
@@ -231,7 +231,7 @@ function English() {
           removed when you sign out), and <code>hmi_login_error</code> shows the message if the sign-in fails (2 minutes). They are needed for the service, so no consent banner.
         </li>
         <li>
-          Your browser keeps your settings: language, volume, player size, filters, pp goal, maps and players seen recently, maps pinned while signed out. They stay on your
+          Your browser keeps your settings: language, volume, player size, filters, maps and players seen recently, maps pinned while signed out. They stay on your
           device and are not used for any statistics.
         </li>
       </ul>
@@ -256,7 +256,7 @@ function English() {
       <ul>
         <li>Sign-in goes through osu! (OAuth): the site never sees your password and only asks to read your public profile.</li>
         <li>
-          Kept: your osu! id and username, your public profile and top plays (suggestions, goal, profile card), your pinned or marked maps, your pp and rank read once a day for
+          Kept: your osu! id and username, your public profile and top plays (suggestions, profile card), your pinned or marked maps, your pp and rank read once a day for
           the progress chart (two years at most), and the sign-in tokens osu! provides.
         </li>
         <li>

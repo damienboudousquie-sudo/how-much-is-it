@@ -1,15 +1,15 @@
 import { readUser, type Mode } from "@osu-pp/shared";
 
-/** The pages, and their addresses: how-much-is-it.com/b/129891, /u/TYROOOO, /new… */
+/** The pages, and their addresses: how-much-is-it.com/b/129891, /u/TYROOOO, /popular… */
 export type AppRoute =
   | { page: "maps"; mode: Mode }
   | { page: "beatmap"; id: number }
   | { page: "player"; name: string }
   | { page: "compare"; a: string; b: string }
-  | { page: "new" | "popular" | "players" | "foryou" | "goal" | "profile" | "pinned" | "feedback" | "stats" | "legal" | "changelog" };
+  | { page: "popular" | "players" | "foryou" | "profile" | "pinned" | "feedback" | "stats" | "legal" | "changelog" };
 
 const MODES = new Set<Mode>(["osu", "taiko", "catch", "mania"]);
-const SIMPLE = ["new", "popular", "players", "foryou", "goal", "profile", "pinned", "feedback", "stats", "legal", "changelog"] as const;
+const SIMPLE = ["popular", "players", "foryou", "profile", "pinned", "feedback", "stats", "legal", "changelog"] as const;
 
 function isMode(value: string | undefined): value is Mode {
   return MODES.has(value as Mode);
@@ -61,10 +61,8 @@ export const STATS_PATH = "/stats";
 export const LEGAL_PATH = "/legal";
 export const PROFILE_PATH = "/profile";
 export const CHANGELOG_PATH = "/changelog";
-export const NEW_PATH = "/new";
 export const POPULAR_PATH = "/popular";
 export const PLAYERS_PATH = "/players";
-export const GOAL_PATH = "/goal";
 
 export function mapsPath(mode: Mode): string {
   return mode === "osu" ? "/" : `/maps/${mode}`;

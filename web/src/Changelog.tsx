@@ -13,8 +13,6 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
       en: [
         "Every map has its own address (how-much-is-it.com/b/…), and a link pasted in Discord or on social media shows its pp for every mod.",
         "New Players page: open any osu! player's card (rank, map types, mods, chokes, progress) and compare two players, with the maps they share and the ones only one of them has.",
-        "New pp goal page: type a total and get the maps and scores that take you there.",
-        "New maps page: maps ranked in the last 7 or 30 days, with their pp and farm score within minutes of being ranked.",
         "Most played page: the maps players around your pp have most in their top 100, with the mods they use.",
         "My profile and player pages show how pp and rank changed over time.",
         "Maps for you: the × on a card, or “Not for me”, removes a map for good and brings fewer maps like it. They are kept in their own tab of your pinned maps.",
@@ -33,8 +31,6 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
       fr: [
         "Chaque map a sa propre adresse (how-much-is-it.com/b/…), et un lien collé sur Discord ou un réseau social affiche ses pp pour chaque mod.",
         "Nouvelle page Joueurs : ouvre la carte de n'importe quel joueur osu! (rang, types de maps, mods, chokes, évolution) et compare deux joueurs, avec les maps qu'ils ont en commun et celles qu'un seul des deux a.",
-        "Nouvelle page Objectif de pp : tape un total, et tu obtiens les maps et les scores qui t'y mènent.",
-        "Page Nouvelles maps : les maps classées ces 7 ou 30 derniers jours, avec leurs pp et leur score farm quelques minutes après leur classement.",
         "Page Les plus jouées : les maps que les joueurs proches de tes pp ont le plus dans leur top 100, avec les mods qu'ils utilisent.",
         "Mon profil et les pages de joueurs montrent l'évolution des pp et du rang.",
         "Maps pour toi : la croix sur une carte, ou « Pas pour moi », retire une map pour de bon et propose moins de maps du même genre. Elles sont rangées dans un onglet de tes maps épinglées.",
@@ -53,8 +49,6 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
       es: [
         "Cada mapa tiene su propia dirección (how-much-is-it.com/b/…), y un enlace pegado en Discord o en redes sociales muestra sus pp con cada mod.",
         "Nueva página Jugadores: abre la tarjeta de cualquier jugador de osu! (rango, tipos de mapas, mods, chokes, evolución) y compara dos jugadores, con los mapas que comparten y los que solo tiene uno de ellos.",
-        "Nueva página Meta de pp: escribe un total y obtén los mapas y las puntuaciones que te llevan hasta allí.",
-        "Página Mapas nuevos: los mapas rankeados en los últimos 7 o 30 días, con sus pp y su índice farm a los pocos minutos.",
         "Página Los más jugados: los mapas que más tienen en su top 100 los jugadores con pp parecidos a los tuyos, con los mods que usan.",
         "Mi perfil y las páginas de jugadores muestran la evolución de los pp y del rango.",
         "Mapas para ti: la × de una tarjeta, o «No es para mí», quita un mapa para siempre y propone menos mapas parecidos. Se guardan en una pestaña de tus mapas fijados.",
@@ -73,8 +67,6 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
       de: [
         "Jede Map hat eine eigene Adresse (how-much-is-it.com/b/…), und ein Link in Discord oder sozialen Netzwerken zeigt ihre pp für jeden Mod.",
         "Neue Seite Spieler: Öffne die Karte jedes osu!-Spielers (Rang, Map-Typen, Mods, Chokes, Verlauf) und vergleiche zwei Spieler, mit den gemeinsamen Maps und denen, die nur einer hat.",
-        "Neue Seite pp-Ziel: Gib eine Gesamtzahl ein und du bekommst die Maps und Scores, die dich dorthin bringen.",
-        "Seite Neue Maps: Maps, die in den letzten 7 oder 30 Tagen gerankt wurden, mit pp und Farm-Wert wenige Minuten nach dem Ranking.",
         "Seite Meistgespielt: die Maps, die Spieler mit ähnlichen pp am häufigsten in ihren Top 100 haben, mit den Mods, die sie nutzen.",
         "Mein Profil und die Spielerseiten zeigen, wie sich pp und Rang entwickelt haben.",
         "Maps für dich: Das × auf einer Karte oder „Nichts für mich“ entfernt eine Map endgültig und bringt weniger ähnliche Maps. Sie liegen in einem eigenen Tab deiner angepinnten Maps.",
@@ -93,8 +85,6 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
       pt: [
         "Cada mapa tem seu próprio endereço (how-much-is-it.com/b/…), e um link colado no Discord ou nas redes sociais mostra os pp com cada mod.",
         "Nova página Jogadores: abra o cartão de qualquer jogador de osu! (rank, tipos de mapas, mods, chokes, evolução) e compare dois jogadores, com os mapas em comum e os que só um deles tem.",
-        "Nova página Meta de pp: digite um total e veja os mapas e scores que levam você até lá.",
-        "Página Mapas novos: mapas rankeados nos últimos 7 ou 30 dias, com pp e índice farm poucos minutos depois.",
         "Página Mais jogados: os mapas que jogadores com pp parecidos com os seus mais têm no top 100, com os mods que usam.",
         "Meu perfil e as páginas de jogadores mostram a evolução dos pp e do rank.",
         "Mapas para você: o × de um cartão, ou “Não é para mim”, remove um mapa para sempre e traz menos mapas parecidos. Eles ficam em uma aba dos seus mapas fixados.",
@@ -113,8 +103,6 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
       pl: [
         "Każda mapa ma własny adres (how-much-is-it.com/b/…), a link wklejony na Discordzie lub w mediach społecznościowych pokazuje jej pp dla każdego moda.",
         "Nowa strona Gracze: otwórz kartę dowolnego gracza osu! (ranking, typy map, mody, choke'i, postępy) i porównaj dwóch graczy: wspólne mapy i te, które ma tylko jeden z nich.",
-        "Nowa strona Cel pp: wpisz sumę, a zobaczysz mapy i wyniki, które do niej prowadzą.",
-        "Strona Nowe mapy: mapy zrankowane w ostatnich 7 lub 30 dniach, z pp i wynikiem farm już po kilku minutach.",
         "Strona Najczęściej grane: mapy, które gracze o podobnych pp najczęściej mają w top 100, razem z używanymi modami.",
         "Mój profil i strony graczy pokazują, jak zmieniały się pp i ranking.",
         "Mapy dla ciebie: × na karcie albo „Nie dla mnie” usuwa mapę na stałe i ogranicza podobne propozycje. Takie mapy mają osobną kartę w przypiętych mapach.",
@@ -133,8 +121,6 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
       ru: [
         "У каждой карты свой адрес (how-much-is-it.com/b/…), а ссылка в Discord или соцсетях показывает её pp с каждым модом.",
         "Новая страница «Игроки»: откройте карточку любого игрока osu! (ранг, типы карт, моды, чоки, прогресс) и сравните двух игроков: общие карты и те, что есть только у одного.",
-        "Новая страница «Цель по pp»: введите сумму и получите карты и результаты, которые к ней приведут.",
-        "Страница «Новые карты»: карты, ставшие рейтинговыми за последние 7 или 30 дней, с pp и фарм-оценкой уже через несколько минут.",
         "Страница «Самые популярные»: карты, которые чаще всего встречаются в топ-100 игроков с близкими к вашим pp, и моды, которые они используют.",
         "«Мой профиль» и страницы игроков показывают, как менялись pp и ранг.",
         "«Карты для вас»: × на карточке или «Не для меня» убирает карту навсегда и предлагает меньше похожих. Они лежат в отдельной вкладке закреплённых карт.",
@@ -153,8 +139,6 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
       ko: [
         "모든 맵에 고유 주소(how-much-is-it.com/b/…)가 생겼고, Discord나 SNS에 링크를 붙여넣으면 모드별 pp가 표시됩니다.",
         "새 플레이어 페이지: 어떤 osu! 플레이어든 카드(순위, 맵 유형, 모드, 초크, 변화)를 열고, 두 플레이어의 공통 맵과 한쪽만 가진 맵을 비교할 수 있습니다.",
-        "새 pp 목표 페이지: 목표 pp를 입력하면 거기까지 가는 맵과 점수를 알려줍니다.",
-        "새 맵 페이지: 최근 7일 또는 30일 동안 랭크된 맵을 랭크 후 몇 분 안에 pp와 파밍 점수와 함께 보여줍니다.",
         "많이 플레이한 맵 페이지: pp가 비슷한 플레이어들이 상위 100개에 가장 많이 가진 맵과 사용한 모드를 보여줍니다.",
         "내 프로필과 플레이어 페이지에 pp와 순위의 변화가 표시됩니다.",
         "추천 맵: 카드의 × 또는 ‘내 취향 아님’을 누르면 그 맵은 다시 나오지 않고 비슷한 맵도 줄어듭니다. 고정한 맵의 별도 탭에 보관됩니다.",
@@ -173,8 +157,6 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
       ja: [
         "すべての譜面に専用アドレス（how-much-is-it.com/b/…）ができ、Discord や SNS にリンクを貼ると Mod ごとの pp が表示されます。",
         "新しい「プレイヤー」ページ：どの osu! プレイヤーでもカード（順位、譜面タイプ、Mod、チョーク、推移）を開け、2 人のプレイヤーを共通の譜面や片方だけの譜面で比較できます。",
-        "新しい「pp 目標」ページ：合計 pp を入力すると、そこに届くための譜面とスコアがわかります。",
-        "「新着譜面」ページ：直近 7 日または 30 日にランクされた譜面を、数分以内に pp とファーム度つきで表示します。",
         "「よく遊ばれる譜面」ページ：pp が近いプレイヤーのトップ 100 に多い譜面と、使われている Mod を表示します。",
         "マイプロフィールとプレイヤーページに pp と順位の推移が表示されます。",
         "あなたへのおすすめ：カードの ×、または「好みではない」で、その譜面は二度と出ず、似た譜面も減ります。ピン留めした譜面の専用タブに保存されます。",
@@ -193,8 +175,6 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
       zh: [
         "每张谱面都有自己的网址（how-much-is-it.com/b/…），把链接贴到 Discord 或社交网络会显示各个 Mod 的 pp。",
         "新的“玩家”页面：打开任意 osu! 玩家的卡片（排名、谱面类型、Mod、失误、变化），并比较两位玩家的共同谱面和只有其中一人拥有的谱面。",
-        "新的“pp 目标”页面：输入目标总 pp，就能得到帮你达到目标的谱面和成绩。",
-        "“新谱面”页面：最近 7 天或 30 天内 Ranked 的谱面，几分钟内就能看到 pp 和刷分指数。",
         "“热门谱面”页面：pp 与你相近的玩家前 100 中最常见的谱面，以及他们使用的 Mod。",
         "我的资料和玩家页面会显示 pp 和排名的变化。",
         "为你推荐：点击卡片上的 × 或“不适合我”，该谱面不会再出现，类似谱面也会减少。它们保存在已固定谱面的单独标签页中。",

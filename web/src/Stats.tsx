@@ -86,7 +86,7 @@ export function StatsPage() {
 
   const number = (value: number) => Math.round(value).toLocaleString(lang);
   const percent = (value: number) => `${Math.round(value * 100)} %`;
-  const named: Record<string, string> = { beatmap: t.statsMapPage, foryou: t.forYou, pinned: t.pinnedMaps, feedback: t.feedbackInbox, stats: t.stats, profile: t.myProfile, changelog: t.changelogTitle, legal: t.legalLink, new: t.navNew, popular: t.navPopular, players: t.navPlayers, player: t.playersTitle, compare: t.compareTitle, goal: t.navGoal };
+  const named: Record<string, string> = { beatmap: t.statsMapPage, foryou: t.forYou, pinned: t.pinnedMaps, feedback: t.feedbackInbox, stats: t.stats, profile: t.myProfile, changelog: t.changelogTitle, legal: t.legalLink, popular: t.navPopular, players: t.navPlayers, player: t.playersTitle, compare: t.compareTitle };
   const pageName = (key: string) => (key.startsWith("maps:") ? `${t.statsMapsList} (${key.slice(5)})` : (named[key] ?? key));
   const deviceName: Record<string, string> = { desktop: t.statsDesktop, mobile: t.statsMobile, tablet: t.statsTablet };
   const eventName: Record<string, string> = {
@@ -108,7 +108,6 @@ export function StatsPage() {
     changelog_open: t.changelogTitle,
     pin_no: t.markNo,
     search_shared: t.shareSearch,
-    goal_set: t.navGoal,
     compare: t.compareTitle,
     player_open: t.navPlayers,
     replay_read: t.replayButton,

@@ -223,7 +223,7 @@ function DeleteDialog(props: { onClose: () => void }) {
 }
 
 /** Sign in with osu!, or the signed-in player with a small menu. */
-export function AccountButton(props: { onPinned(): void; onFeedback(): void; onForYou(): void; onGoal(): void; onStats(): void; onProfile(): void }) {
+export function AccountButton(props: { onPinned(): void; onFeedback(): void; onForYou(): void; onStats(): void; onProfile(): void }) {
   const { t } = useI18n();
   const account = useAccount();
   const [open, setOpen] = useState(false);
@@ -280,16 +280,6 @@ export function AccountButton(props: { onPinned(): void; onFeedback(): void; onF
             >
               {t.forYou}
               <span className="beta-badge">{t.experimental}</span>
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                props.onGoal();
-              }}
-            >
-              {t.navGoal}
             </button>
             <button
               type="button"

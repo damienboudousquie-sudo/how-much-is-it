@@ -82,14 +82,6 @@ export function fetchCompare(a: string, b: string, mode: string | null, signal?:
   return request(`/api/compare?a=${enc(a)}&b=${enc(b)}${mode ? `&mode=${mode}` : ""}`, { signal });
 }
 
-export function fetchGoal(pp: number, mode: string, signal?: AbortSignal): Promise<import("@osu-pp/shared").GoalResponse> {
-  return request(`/api/goal?pp=${pp}&mode=${mode}`, { signal });
-}
-
-export function fetchNew(mode: string, mods: string, days: number, signal?: AbortSignal): Promise<import("@osu-pp/shared").NewMapsResponse> {
-  return request(`/api/new?mode=${mode}&mods=${mods}&days=${days}`, { signal });
-}
-
 export function fetchPopular(mode: string, pp: number, signal?: AbortSignal): Promise<import("@osu-pp/shared").PopularResponse> {
   return request(`/api/popular?mode=${mode}&pp=${pp}`, { signal });
 }

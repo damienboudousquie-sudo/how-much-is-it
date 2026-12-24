@@ -10,7 +10,7 @@ const RULES = {
   light: { max: 240, perMs: 60_000 },
   /** pp of a map, search, lists: work done here, sometimes a download. */
   normal: { max: 120, perMs: 60_000 },
-  /** Several calls to osu! or seconds of work: players, suggestions, goal, replays, songs. */
+  /** Several calls to osu! or seconds of work: players, suggestions, replays, songs. */
   heavy: { max: 24, perMs: 60_000 },
 } as const;
 
@@ -53,7 +53,7 @@ export function foreignPage(headers: { origin?: string; host?: string; "sec-fetc
 }
 
 const PATHS: [RegExp, Weight][] = [
-  [/^\/api\/(user|compare|goal|recommend|profile|replay|popular|audio|collection|patterns-seed\.json\.gz)(\/|\?|$)/, "heavy"],
+  [/^\/api\/(user|compare|recommend|profile|replay|popular|audio|collection|patterns-seed\.json\.gz)(\/|\?|$)/, "heavy"],
   [/^\/og\//, "normal"],
   [/^\/api\/(lookup|calculate|discover|search|rank|new|osu)(\/|\?|$)/, "normal"],
   [/^\/api\/(prefetch|hit|leave|event|feedback|me|auth|avatar|flag|cover)(\/|\?|$)/, "light"],

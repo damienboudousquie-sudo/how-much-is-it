@@ -2,7 +2,6 @@ export const LANGS = ["en", "fr", "es", "de", "pt", "pl", "ru", "ko", "ja", "zh"
 export type Lang = (typeof LANGS)[number];
 
 const en: Record<string, string> = {
-  "request.goal": "Enter a pp goal above zero.",
   "request.tooMany": "Too many requests at once. Wait a minute and try again.",
   "player.missing": "Player not found on osu!.",
   "player.same": "Pick two different players.",
@@ -59,7 +58,6 @@ const en: Record<string, string> = {
 };
 
 const fr: Record<string, string> = {
-  "request.goal": "Indique un objectif de pp supérieur à zéro.",
   "request.tooMany": "Trop de requêtes d'un coup. Attends une minute et réessaie.",
   "player.missing": "Joueur introuvable sur osu!.",
   "player.same": "Choisis deux joueurs différents.",
@@ -116,7 +114,6 @@ const fr: Record<string, string> = {
 };
 
 const es: Record<string, string> = {
-  "request.goal": "Escribe un objetivo de pp mayor que cero.",
   "request.tooMany": "Demasiadas peticiones a la vez. Espera un minuto e inténtalo de nuevo.",
   "player.missing": "Jugador no encontrado en osu!.",
   "player.same": "Elige dos jugadores distintos.",
@@ -173,7 +170,6 @@ const es: Record<string, string> = {
 };
 
 const de: Record<string, string> = {
-  "request.goal": "Gib ein pp-Ziel über null ein.",
   "request.tooMany": "Zu viele Anfragen auf einmal. Warte eine Minute und versuche es erneut.",
   "player.missing": "Spieler auf osu! nicht gefunden.",
   "player.same": "Wähle zwei verschiedene Spieler.",
@@ -230,7 +226,6 @@ const de: Record<string, string> = {
 };
 
 const pt: Record<string, string> = {
-  "request.goal": "Digite uma meta de pp maior que zero.",
   "request.tooMany": "Muitos pedidos de uma vez. Espere um minuto e tente de novo.",
   "player.missing": "Jogador não encontrado no osu!.",
   "player.same": "Escolha dois jogadores diferentes.",
@@ -287,7 +282,6 @@ const pt: Record<string, string> = {
 };
 
 const pl: Record<string, string> = {
-  "request.goal": "Podaj cel pp większy od zera.",
   "request.tooMany": "Za dużo zapytań naraz. Odczekaj minutę i spróbuj ponownie.",
   "player.missing": "Nie znaleziono gracza w osu!.",
   "player.same": "Wybierz dwóch różnych graczy.",
@@ -344,7 +338,6 @@ const pl: Record<string, string> = {
 };
 
 const ru: Record<string, string> = {
-  "request.goal": "Укажите цель по pp больше нуля.",
   "request.tooMany": "Слишком много запросов сразу. Подождите минуту и попробуйте снова.",
   "player.missing": "Игрок не найден в osu!.",
   "player.same": "Выберите двух разных игроков.",
@@ -401,7 +394,6 @@ const ru: Record<string, string> = {
 };
 
 const ko: Record<string, string> = {
-  "request.goal": "0보다 큰 pp 목표를 입력하세요.",
   "request.tooMany": "요청이 너무 많아요. 1분 뒤에 다시 시도하세요.",
   "player.missing": "osu!에서 플레이어를 찾을 수 없어요.",
   "player.same": "서로 다른 두 플레이어를 고르세요.",
@@ -458,7 +450,6 @@ const ko: Record<string, string> = {
 };
 
 const ja: Record<string, string> = {
-  "request.goal": "0 より大きい pp の目標を入力してください。",
   "request.tooMany": "リクエストが多すぎます。1 分待ってからもう一度お試しください。",
   "player.missing": "osu! でプレイヤーが見つかりません。",
   "player.same": "異なる 2 人のプレイヤーを選んでください。",
@@ -515,7 +506,6 @@ const ja: Record<string, string> = {
 };
 
 const zh: Record<string, string> = {
-  "request.goal": "请输入大于零的 pp 目标。",
   "request.tooMany": "请求过多，请等待一分钟后再试。",
   "player.missing": "在 osu! 上找不到该玩家。",
   "player.same": "请选择两名不同的玩家。",

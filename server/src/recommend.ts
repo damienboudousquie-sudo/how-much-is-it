@@ -79,7 +79,7 @@ async function ssPp(beatmapId: number, mods: readonly string[], mode: Mode = "os
 /** pp of a full combo at the given accuracy (no miss), cached like ssPp. */
 const fcCache = new Map<string, number | null>();
 
-export async function fcPp(beatmapId: number, mods: readonly string[], accuracy: number, mode: Mode = "osu"): Promise<number | null> {
+async function fcPp(beatmapId: number, mods: readonly string[], accuracy: number, mode: Mode = "osu"): Promise<number | null> {
   const key = `${mode}:${beatmapId}:${[...mods].sort().join("")}:${accuracy.toFixed(2)}`;
   if (fcCache.has(key)) return fcCache.get(key)!;
   let value: number | null = null;
@@ -171,7 +171,7 @@ function dislikeFactor(hit: DiscoverHit, no: readonly PinInfo[]): number {
   return Math.max(0.25, factor);
 }
 
-/** The same for any player (Discord bot, pp goal). `count`: how many maps to return. */
+/** The same for any player (Discord bot). `count`: how many maps to return. */
 export async function recommendFor(account: PlayerAccount, skip: ReadonlySet<number> = new Set(), count = 40): Promise<RecommendResponse> {
   const RESULTS = count;
   const { top, marks, mode, profile: player } = account;

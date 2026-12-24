@@ -67,7 +67,7 @@ onShutdown(save);
 const num = (value: unknown, fallback = 0) => (typeof value === "number" && Number.isFinite(value) ? value : fallback);
 const str = (value: unknown, fallback: string) => (typeof value === "string" && value ? value : fallback);
 
-export function readMapInfo(value: unknown, parent?: Record<string, unknown>): MapInfo | null {
+function readMapInfo(value: unknown, parent?: Record<string, unknown>): MapInfo | null {
   if (!value || typeof value !== "object") return null;
   const row = value as Record<string, unknown>;
   const set = (parent ?? row.beatmapset ?? {}) as Record<string, unknown>;
@@ -91,7 +91,7 @@ export function readMapInfo(value: unknown, parent?: Record<string, unknown>): M
   };
 }
 
-export function rememberInfo(info: MapInfo): void {
+function rememberInfo(info: MapInfo): void {
   const store = load();
   store.delete(info.id);
   store.set(info.id, info);
