@@ -50,6 +50,8 @@ export interface OsuMap {
   /** Rests of the map: from, to. */
   breaks: [number, number][];
   previewTime: number;
+  /** How much later than its notes the song's beats come in the file, in ms. */
+  songLag: number;
   sampleSet: string;
   stackLeniency: number;
   cs: number;
@@ -65,6 +67,14 @@ export interface OsuMap {
   start: number;
   duration: number;
 }
+
+/**
+ * Mappers time their notes by ear, with the ticks of the editor, and osu! plays those a little
+ * late: measured on ranked maps, the beat comes this much after its note in the song's file.
+ */
+const SONG_LAG = 22;
+/** The very first maps (before format 5) are this much further off: osu! makes up for it too. */
+const OLD_MAP_LAG = 40;
 
 export function parseOsu(text: string): OsuMap {
   let section = "";
@@ -160,6 +170,7 @@ export function parseOsu(text: string): OsuMap {
     creator: meta.Creator ?? "",
     breaks,
     previewTime: Number(meta.PreviewTime ?? -1),
+    songLag: SONG_LAG + (Number(/file format v(\d+)/.exec(text.slice(0, 60))?.[1] ?? 14) < 5 ? OLD_MAP_LAG : 0),
     sampleSet: meta.SampleSet ?? "Normal",
     stackLeniency: Number(meta.StackLeniency ?? 0.7),
     cs: Number(diff.CircleSize ?? 4),

@@ -28,6 +28,13 @@ interface SoundEvent {
   volume: number;
 }
 
+/**
+ * Slowed down with its pitch kept, a song comes out of Chrome ahead of the time Chrome gives:
+ * by this much of the song, in ms (measured from 0.25× to 0.8×). Faster, it is on time.
+ */
+const CHROME = typeof navigator !== "undefined" && /Chrom(e|ium)\//.test(navigator.userAgent);
+export const earlyBy = (rate: number, pitchKept: boolean, chrome = CHROME): number => (chrome && pitchKept && rate < 1 ? 41 - 16.5 * rate : 0);
+
 const SETS: Record<number, string> = { 1: "normal", 2: "soft", 3: "drum" };
 /** A note that was hit grows and fades for this long. */
 export const HIT_FADE = 240;
@@ -90,7 +97,18 @@ export class AutoPlayer {
   protected clock: number | null = null;
   /** When the last picture was drawn, to glide between two readings of the music clock. */
   private lastTick = 0;
-  private heard = { at: 0, time: -1 };
+  /** The last new reading of the music clock, and when it came. */
+  private heard = { at: -Infinity, time: 0 };
+  /** How long a picture lasts on this screen, in ms: what is drawn now is seen that much later. */
+  private pictureTime = 16;
+  /** How much later than the browser thinks the sound is heard (wireless headphones…), in ms. */
+  private soundDelay = 0;
+  /** Hitsounds handed over but not heard yet. */
+  private coming: { source: AudioBufferSourceNode; at: number; time: number }[] = [];
+  /** Map time up to which hitsounds were handed over; null: start from now. */
+  private handedTo: number | null = null;
+  /** The song being started. */
+  private starting: HTMLAudioElement | null = null;
   protected audio: AudioContext | null = null;
   protected buffers: Record<string, AudioBuffer> = {};
   protected music: HTMLAudioElement | null = null;
@@ -130,12 +148,14 @@ export class AutoPlayer {
   destroy(): void {
     cancelAnimationFrame(this.frame);
     this.observer?.disconnect();
+    this.starting = null;
     this.stopMusic();
     void this.audio?.close().catch(() => undefined);
     this.audio = null;
   }
 
   setMods(mods: PlayerMods): void {
+    if (mods.rate !== this.mods.rate) this.hush();
     this.mods = mods;
     if (this.music) {
       this.music.playbackRate = mods.rate * this.speed;
@@ -175,6 +195,7 @@ export class AutoPlayer {
   }
 
   setSpeed(speed: number): void {
+    this.hush();
     this.speed = speed;
     if (this.music) this.music.playbackRate = this.mods.rate * speed;
   }
@@ -187,7 +208,36 @@ export class AutoPlayer {
 
   protected jump(time: number): void {
     this.time = time;
-    if (this.music) this.music.currentTime = Math.max(0, time / 1000);
+    this.hush();
+    this.handedTo = null;
+    if (!this.music) return;
+    this.place(this.music);
+    // The song had stopped before the end of the map.
+    if (this.clock == null) return;
+    this.clock = null;
+    if (this.playing) void this.music.play().catch(() => undefined);
+  }
+
+  /** Map time per real time. */
+  private get pace(): number {
+    return this.mods.rate * this.speed;
+  }
+
+  /** The map time that goes with a moment of the song's clock, in seconds. */
+  private mapTime(moment: number): number {
+    return this.musicBase + moment * 1000 + earlyBy(this.pace, !this.mods.nc);
+  }
+
+  /** Puts the song where the map is. */
+  private place(music: HTMLAudioElement): void {
+    music.currentTime = Math.max(0, (this.time + this.soundDelay * this.pace - this.mapTime(0)) / 1000);
+    // The map waits for the song to really move.
+    this.heard = { at: -Infinity, time: music.currentTime };
+  }
+
+  /** Sound that takes its time to reach the ears: the picture waits for it. In ms. */
+  setSoundDelay(delay: number): void {
+    this.soundDelay = delay;
   }
 
   setVolume(volume: number): void {
@@ -202,6 +252,7 @@ export class AutoPlayer {
   togglePlay(): boolean {
     if (this.clock != null) {
       this.playing = !this.playing;
+      if (!this.playing) this.hush();
       this.clock = performance.now();
       this.report();
       return true;
@@ -213,7 +264,10 @@ export class AutoPlayer {
     }
     this.playing = !this.playing;
     if (this.playing) void this.music.play().catch(() => undefined);
-    else this.music.pause();
+    else {
+      this.music.pause();
+      this.hush();
+    }
     this.report();
     return true;
   }
@@ -226,25 +280,33 @@ export class AutoPlayer {
 
   /**
    * Plays music under the map. The whole song keeps the map where it is; the 10 s osu!
-   * preview clip jumps the map to where that clip starts.
+   * preview clip jumps the map to where that clip starts. False: the browser wants a click first.
    */
   async playMusic(url: string, fullSong: boolean): Promise<boolean> {
     this.stopMusic();
     const audio = new Audio(url);
+    this.starting = audio;
     audio.preservesPitch = !this.mods.nc;
     audio.playbackRate = this.mods.rate * this.speed;
     audio.volume = this.volume * this.musicVolume;
     this.fullSong = fullSong;
     if (fullSong) {
-      this.musicBase = 0;
-      audio.currentTime = Math.max(0, this.time / 1000);
+      this.musicBase = -this.map.songLag;
     } else {
-      this.musicBase = this.map.previewTime > 0 ? this.map.previewTime : this.map.start;
-      this.time = this.musicBase;
+      this.time = this.map.previewTime > 0 ? this.map.previewTime : this.map.start;
+      this.musicBase = this.time - this.map.songLag;
     }
+    this.place(audio);
     try {
       await audio.play();
-    } catch {
+    } catch (error) {
+      // Not a sound the browser can play. Otherwise, it only wants a click first.
+      if ((error as DOMException).name === "NotSupportedError") throw error;
+      return false;
+    }
+    // Closed, or another song asked for, while this one was starting.
+    if (this.starting !== audio) {
+      audio.pause();
       return false;
     }
     audio.addEventListener("ended", () => {
@@ -254,11 +316,11 @@ export class AutoPlayer {
         this.playing = false;
         return this.stopMusic();
       }
-      // Loop the whole map, like the silent player does.
-      this.time = this.map.start;
-      audio.currentTime = Math.max(0, this.map.start / 1000);
-      void audio.play().catch(() => undefined);
+      // The song can be shorter than the map: the rest plays without it.
+      this.clock = performance.now();
     });
+    this.clock = null;
+    this.handedTo = null;
     this.music = audio;
     this.playing = true;
     this.report();
@@ -277,6 +339,7 @@ export class AutoPlayer {
     if (!this.music) return;
     this.music.pause();
     this.music = null;
+    this.hush();
     this.report();
   }
 
@@ -291,33 +354,42 @@ export class AutoPlayer {
 
   // ---------- timing ----------
 
-  protected tick = (): void => {
+  protected tick = (now: number): void => {
+    const since = now - this.lastTick;
+    if (since > 1 && since < 40) this.pictureTime += (since - this.pictureTime) * 0.1;
+    this.lastTick = now;
     if (this.playing) {
-      const before = this.time;
-      // The map follows the music clock only: while the song loads or buffers, it waits.
-      const wall = performance.now();
+      const { pace } = this;
+      // This picture is seen a little after it is drawn, and the sound can be heard later than it is played.
+      const ahead = (this.pictureTime - this.soundDelay) * pace;
+      let sounding: number | null = null;
       if (this.music && !this.music.paused) {
-        // The music clock moves in small jumps: the time shown follows it smoothly, and only
-        // catches up at once when they are really apart (a seek, a pause in the download).
-        const heard = this.musicBase + this.music.currentTime * 1000;
-        if (heard !== this.heard.time) this.heard = { at: wall, time: heard };
-        const stuck = wall - this.heard.at > 80 || this.music.readyState < 3;
-        const next = this.time + Math.min(100, wall - this.lastTick) * this.music.playbackRate;
-        const apart = heard - next;
-        this.time = stuck || Math.abs(apart) > 45 * this.music.playbackRate ? heard : next + apart * 0.08;
+        // The map follows the music clock only: while the song starts or loads, it waits. That clock
+        // can move in small jumps: the time shown follows it smoothly, and only catches up at once
+        // when they are really apart (a seek, a pause in the download).
+        const wall = performance.now();
+        const read = this.music.currentTime;
+        const waited = wall - this.heard.at > 80;
+        if (read !== this.heard.time) this.heard = { at: wall, time: read };
+        if (wall - this.heard.at > 80 || this.music.readyState < 3) this.time = this.mapTime(read) - this.soundDelay * pace;
+        else {
+          sounding = this.mapTime(read) + (now - this.heard.at) * pace;
+          const next = this.time + Math.min(100, since) * pace;
+          const apart = sounding + ahead - next;
+          this.time = waited || Math.abs(apart) > 45 * pace ? sounding + ahead : next + apart * 0.08;
+        }
       } else if (this.clock != null) {
-        const now = performance.now();
-        this.time += Math.min(100, now - this.clock) * this.mods.rate * this.speed;
+        this.time += Math.max(0, Math.min(100, now - this.clock)) * pace;
         this.clock = now;
+        sounding = this.time - ahead;
       }
       if (this.loop && ((this.fullSong && this.music) || this.clock != null) && this.time >= this.loop.to) this.jump(this.loop.from);
       else if (this.time > this.map.duration) {
         if (this.atEnd()) return this.next();
-        this.time = this.map.start;
-        if (this.music && this.fullSong) this.music.currentTime = Math.max(0, this.map.start / 1000);
-      } else this.playSounds(before, this.time);
+        if (!this.music || this.fullSong) this.jump(this.map.start);
+        else this.time = this.map.start;
+      } else if (sounding != null) this.handSounds(sounding, now);
     }
-    this.lastTick = performance.now();
     this.next();
   };
 
@@ -391,42 +463,82 @@ export class AutoPlayer {
     return index > 0 ? out.sort((a, b) => a.time - b.time) : out;
   }
 
-  protected play(name: string, volume: number): void {
-    const buffer = this.buffers[name];
-    if (!buffer || !this.audio) return;
-    const source = this.audio.createBufferSource();
-    const gain = this.audio.createGain();
-    gain.gain.value = (volume / 100) * 0.55 * this.volume * this.soundVolume;
-    source.buffer = buffer;
-    source.connect(gain).connect(this.audio.destination);
-    source.start();
+  /** The moment of the audio clock being heard at `now`, in seconds: it runs ahead of the speakers. */
+  private audible(audio: AudioContext, now: number): number {
+    const stamp = audio.getOutputTimestamp?.();
+    if (stamp?.contextTime && stamp.performanceTime) {
+      const at = stamp.contextTime + (now - stamp.performanceTime) / 1000;
+      const ahead = audio.currentTime - at;
+      if (ahead > -0.05 && ahead < 0.6) return at;
+    }
+    return audio.currentTime - (audio.outputLatency || audio.baseLatency || 0);
   }
 
-  protected playSounds(from: number, to: number): void {
-    if (!this.hitsounds || !this.audio || to <= from || to - from > 250) return;
+  /** Hands the coming hitsounds over ahead of time, so that they are heard on the beat of the song. */
+  private handSounds(sounding: number, now: number): void {
+    const { audio, pace } = this;
+    if (!this.hitsounds || audio?.state !== "running") {
+      this.handedTo = null;
+      return;
+    }
+    const zero = this.audible(audio, now);
+    let from = this.handedTo ?? sounding - 1;
+    // The page was asleep: what was missed stays silent.
+    if (from < sounding - 60 * pace) from = sounding;
+    let to = sounding + (Math.max(0, audio.currentTime - zero) * 1000 + 70) * pace;
+    if (this.loop) to = Math.min(to, this.loop.to);
+    if (to <= from) return;
+    this.handedTo = to;
     const events = this.sounds;
     let lo = 0;
     let hi = events.length;
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
-      if (events[mid].time <= from) lo = mid + 1;
+      if (events[mid]!.time <= from) lo = mid + 1;
       else hi = mid;
     }
-    for (let i = lo; i < events.length && events[i].time <= to; i++) {
-      const e = events[i];
+    this.coming = this.coming.filter((sound) => sound.at > audio.currentTime);
+    for (let i = lo; i < events.length && events[i]!.time <= to; i++) {
+      const e = events[i]!;
+      const at = zero + (e.time - sounding) / pace / 1000;
       if (e.bits < 0) {
-        this.play("combobreak", e.volume);
+        this.play("combobreak", e, at);
         continue;
       }
       if (e.tick) {
-        this.play(`${e.set}-slidertick`, e.volume);
+        this.play(`${e.set}-slidertick`, e, at);
         continue;
       }
-      this.play(`${e.set}-hitnormal`, e.volume);
-      if (e.bits & 2) this.play(`${e.set}-hitwhistle`, e.volume);
-      if (e.bits & 4) this.play(`${e.set}-hitfinish`, e.volume);
-      if (e.bits & 8) this.play(`${e.set}-hitclap`, e.volume);
+      this.play(`${e.set}-hitnormal`, e, at);
+      if (e.bits & 2) this.play(`${e.set}-hitwhistle`, e, at);
+      if (e.bits & 4) this.play(`${e.set}-hitfinish`, e, at);
+      if (e.bits & 8) this.play(`${e.set}-hitclap`, e, at);
     }
+  }
+
+  private play(name: string, event: SoundEvent, at: number): void {
+    const { audio } = this;
+    const buffer = this.buffers[name];
+    if (!buffer || !audio) return;
+    const source = audio.createBufferSource();
+    const gain = audio.createGain();
+    gain.gain.value = (event.volume / 100) * 0.55 * this.volume * this.soundVolume;
+    source.buffer = buffer;
+    source.connect(gain).connect(audio.destination);
+    source.start(Math.max(0, at));
+    this.coming.push({ source, at, time: event.time });
+  }
+
+  /** Takes back the hitsounds that have not started (a pause, a jump, another speed). */
+  private hush(): void {
+    const from = (this.audio?.currentTime ?? 0) + 0.02;
+    for (const sound of this.coming) {
+      if (sound.at <= from) continue;
+      sound.source.stop();
+      // They come back when the map goes on from here.
+      if (this.handedTo != null) this.handedTo = Math.min(this.handedTo, sound.time - 0.01);
+    }
+    this.coming = [];
   }
 
   // ---------- positions ----------

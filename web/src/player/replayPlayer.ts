@@ -107,6 +107,7 @@ export class ReplayPlayer extends AutoPlayer {
     this.settings = settings;
     this.musicVolume = settings.music;
     this.soundVolume = settings.effects;
+    this.setSoundDelay(settings.soundDelay);
     this.setVolume(this.volume);
     this.colours = settings.mapColours && this.map.colours.length ? this.map.colours : this.skin.colours;
   }

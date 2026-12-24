@@ -101,6 +101,7 @@ export function SettingsPanel(props: { settings: ReplaySettings; mode: Mode; onC
   const percent = (value: number) => `${Math.round(value * 100)} %`;
   /** As in the game's own options: x1, x1.5… */
   const times = (value: number) => `x${value.toLocaleString(lang, { maximumFractionDigits: 1 })}`;
+  const signed = (value: number) => `${value > 0 ? "+" : ""}${value} ms`;
   const slide = (key: Slide, label: string, min: number, max: number, step = 0.05, text = percent) =>
     shown(key) && (
       <label key={key} className="setting-slide" style={{ "--at": (settings[key] - min) / (max - min) } as CSSProperties}>
@@ -127,6 +128,7 @@ export function SettingsPanel(props: { settings: ReplaySettings; mode: Mode; onC
       {slide("dim", t.setDim, 0, 1)}
       {slide("music", t.setMusic, 0, 1)}
       {slide("effects", t.setEffects, 0, 1)}
+      {slide("soundDelay", t.setSoundDelay, -300, 300, 5, signed)}
       <button type="button" className="ghost small" onClick={() => props.onChange(DEFAULTS)}>
         {t.setReset}
       </button>

@@ -10,6 +10,7 @@ import { parseOsu } from "./player/osuFile";
 import { ReplayPlayer } from "./player/replayPlayer";
 import type { ReplaySettings } from "./player/settings";
 import { loadSkin, type Skin } from "./player/skin";
+import { loadSong } from "./player/song";
 import { getSkin, type SkinChoice } from "./player/skins";
 import type { SavedReplay } from "./player/store";
 import { SpeedMenu } from "./SpeedMenu";
@@ -149,9 +150,7 @@ export function ReplayStage(props: { replay: SavedReplay; skin: SkinChoice; sett
       }
       p.unlockAudio();
       try {
-        const response = await fetch(`/api/audio/${replay.beatmapId}${replay.setId != null ? `?s=${replay.setId}` : ""}`, { signal: cancel.signal });
-        if (!response.ok) throw new Error(String(response.status));
-        song = URL.createObjectURL(await response.blob());
+        song = await loadSong(replay.beatmapId, replay.setId ?? null, cancel.signal);
         if (!alive) return URL.revokeObjectURL(song);
         if (await p.playMusic(song, true)) return setMusic("on");
         // The browser wants a click first: the play button starts it.

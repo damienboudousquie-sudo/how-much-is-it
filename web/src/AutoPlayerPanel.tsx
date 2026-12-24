@@ -5,7 +5,9 @@ import { useI18n } from "./i18n";
 import { trackEvent } from "./track";
 import { AutoPlayer, type PlayerStatus } from "./player/engine";
 import { parseOsu } from "./player/osuFile";
+import { loadSettings } from "./player/settings";
 import { loadSkin } from "./player/skin";
+import { loadSong } from "./player/song";
 import { VolumeSlider } from "./VolumeSlider";
 
 const VOLUME_KEY = "osu-pp-lookup:player-volume";
@@ -244,11 +246,10 @@ function AutoPlayerPanel(props: { beatmapId: number; setId: number | null; mods:
     setMusicState("loading");
     try {
       if (!song.current) {
-        const response = await fetch(`/api/audio/${props.beatmapId}${props.setId != null ? `?s=${props.setId}` : ""}`);
-        if (!response.ok) throw new Error(String(response.status));
-        song.current = URL.createObjectURL(await response.blob());
+        const url = await loadSong(props.beatmapId, props.setId);
+        if (player.current !== p) return URL.revokeObjectURL(url);
+        song.current = url;
       }
-      if (player.current !== p) return;
       const ok = await p.playMusic(song.current, true);
       setMusicState("idle");
       if (ok) return;
@@ -257,7 +258,7 @@ function AutoPlayerPanel(props: { beatmapId: number; setId: number | null; mods:
     }
     if (player.current !== p) return;
     setMusicState(props.setId != null ? "clip" : "idle");
-    if (props.setId != null) await p.playMusic(previewUrl(props.setId), false);
+    if (props.setId != null) await p.playMusic(previewUrl(props.setId), false).catch(() => false);
   }
 
   useEffect(() => {
@@ -284,6 +285,7 @@ function AutoPlayerPanel(props: { beatmapId: number; setId: number | null; mods:
         player.current.setMods(mods);
         player.current.setVolume(volume);
         player.current.setSpeed(speed);
+        player.current.setSoundDelay(loadSettings().soundDelay);
         setMarks({ from: null, to: null });
         setSpan({ start: map.start, end: map.duration });
         setState("ready");

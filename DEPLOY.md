@@ -177,7 +177,7 @@ Pour `/map`, `/pp`, `/score` et `/leaderboard`, un titre suffit : le bot propose
 
 Discord le demande à partir de 100 serveurs. Dans https://discord.com/developers/applications :
 
-1. **Teams** → **New Team**, donne un nom, puis active la double authentification de ton compte si ce n'est pas fait.
+1. Active la double authentification de ton compte Discord (application Discord, **Paramètres** → **Mon compte**) : sans elle, pas d'équipe. Ouvre ensuite directement https://discord.com/developers/teams → **New Team**, donne un nom.
 2. Ouvre l'application, page **General Information**, tout en bas : **Transfer App to Team**. C'est définitif : l'application reste ensuite dans une équipe. Les clés du `.env` ne changent pas.
 3. Même page : **Terms of Service URL** = `https://how-much-is-it.com/terms`, **Privacy Policy URL** = `https://how-much-is-it.com/privacy`, puis **Save Changes**.
 4. Page **App Verification** : les trois points sont cochés, la suite (pièce d'identité du propriétaire de l'équipe) se fait avec Discord.

@@ -14,6 +14,7 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
       en: [
         "New Replay tab (beta): drop a .osr and watch your play with the skin of your choice. Circles, sliders, cursor and results screen now follow the skin as they do in game.",
         "Replay settings: new sliders, and the cursor size as x1, x1.5…",
+        "Replays and auto player: music, hitsounds and picture now stay together, even after a jump in the song. For wireless headphones, set the sound delay in the replay settings.",
         "Discord bot: 31 commands, from /recent to /card. Type a map title and pick the right difficulty from the list. Start with /link; /help shows them all.",
         "Maps for you: combine the mods as in the search (with, without, or either). The × removes a map for good.",
         "Most played (beta): the maps players at your level have most in their top.",
@@ -29,6 +30,7 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
       fr: [
         "Nouvel onglet Replay (bêta) : dépose un .osr et regarde ta partie avec le skin de ton choix. Cercles, sliders, curseur et écran de résultats suivent maintenant le skin comme en jeu.",
         "Réglages du replay : de nouvelles barres, et la taille du curseur en x1, x1,5…",
+        "Replays et lecteur auto : la musique, les hitsounds et l'image restent ensemble, même après un saut dans la musique. Avec un casque sans fil, règle le retard du son dans les réglages du replay.",
         "Bot Discord : 31 commandes, de /recent à /card. Tape le titre d'une map et choisis la bonne difficulté dans la liste. Commence par /link ; /help les montre toutes.",
         "Maps pour toi : combine les mods comme dans la recherche (avec, sans, ou les deux). La croix retire une map pour de bon.",
         "Les plus jouées (bêta) : les maps que les joueurs de ton niveau ont le plus dans leur top.",
@@ -44,6 +46,7 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
       es: [
         "Nueva pestaña Replay (beta): suelta un .osr y mira tu partida con la skin que quieras. Círculos, sliders, cursor y pantalla de resultados siguen ahora la skin como en el juego.",
         "Ajustes del replay: nuevas barras, y el tamaño del cursor en x1, x1,5…",
+        "Replays y reproductor auto: la música, los hitsounds y la imagen van juntos, incluso tras un salto en la canción. Con auriculares inalámbricos, ajusta el retraso del sonido en los ajustes del replay.",
         "Bot de Discord: 31 comandos, de /recent a /card. Escribe el título de un mapa y elige la dificultad correcta en la lista. Empieza con /link; /help los muestra todos.",
         "Mapas para ti: combina los mods como en la búsqueda (con, sin o cualquiera). La × quita un mapa para siempre.",
         "Los más jugados (beta): los mapas que más tienen en su top los jugadores de tu nivel.",
@@ -59,6 +62,7 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
       de: [
         "Neuer Tab Replay (Beta): Zieh eine .osr hinein und sieh dir dein Spiel mit dem Skin deiner Wahl an. Kreise, Slider, Cursor und Ergebnisbildschirm folgen dem Skin jetzt wie im Spiel.",
         "Replay-Einstellungen: neue Regler, und die Cursorgröße als x1, x1,5…",
+        "Replays und Auto-Player: Musik, Hitsounds und Bild bleiben zusammen, auch nach einem Sprung im Song. Mit kabellosen Kopfhörern stellst du die Tonverzögerung in den Replay-Einstellungen ein.",
         "Discord-Bot: 31 Befehle, von /recent bis /card. Tippe den Titel einer Map und wähle die richtige Schwierigkeit aus der Liste. Fang mit /link an; /help zeigt alle.",
         "Maps für dich: Kombiniere die Mods wie in der Suche (mit, ohne oder egal). Das × entfernt eine Map endgültig.",
         "Meistgespielt (Beta): Die Maps, die Spieler auf deinem Niveau am häufigsten in ihrem Top haben.",
@@ -74,6 +78,7 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
       pt: [
         "Nova aba Replay (beta): solte um .osr e veja a sua partida com a skin que quiser. Círculos, sliders, cursor e tela de resultados agora seguem a skin como no jogo.",
         "Opções do replay: novas barras, e o tamanho do cursor em x1, x1,5…",
+        "Replays e reprodutor auto: a música, os hitsounds e a imagem ficam juntos, mesmo depois de um salto na música. Com fones sem fio, ajuste o atraso do som nas configurações do replay.",
         "Bot do Discord: 31 comandos, de /recent a /card. Digite o título de um mapa e escolha a dificuldade certa na lista. Comece com /link; /help mostra todos.",
         "Mapas para você: combine os mods como na busca (com, sem ou tanto faz). O × remove um mapa de vez.",
         "Mais jogados (beta): os mapas que os jogadores do seu nível mais têm no top.",
@@ -89,6 +94,7 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
       pl: [
         "Nowa zakładka Replay (beta): upuść plik .osr i obejrzyj swoją grę z wybranym skinem. Kółka, slidery, kursor i ekran wyników wyglądają teraz tak, jak w grze.",
         "Ustawienia replayu: nowe suwaki i rozmiar kursora jako x1, x1,5…",
+        "Replaye i odtwarzacz auto: muzyka, hitsoundy i obraz idą razem, nawet po przeskoczeniu w utworze. Do słuchawek bezprzewodowych ustaw opóźnienie dźwięku w ustawieniach replaya.",
         "Bot Discord: 31 komend, od /recent do /card. Wpisz tytuł mapy i wybierz właściwą trudność z listy. Zacznij od /link; /help pokazuje wszystkie.",
         "Mapy dla ciebie: łącz mody jak w wyszukiwarce (z modem, bez niego albo obojętnie). Znak × usuwa mapę na dobre.",
         "Najczęściej grane (beta): mapy, które gracze na twoim poziomie najczęściej mają w swoim topie.",
@@ -104,6 +110,7 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
       ru: [
         "Новая вкладка «Реплей» (бета): перетащите .osr и смотрите свою игру с любым скином. Круги, слайдеры, курсор и экран результатов теперь выглядят со скином так же, как в игре.",
         "Настройки реплея: новые ползунки и размер курсора в виде x1, x1,5…",
+        "Реплеи и автоплеер: музыка, хитсаунды и картинка идут вместе, даже после перемотки. Для беспроводных наушников настройте задержку звука в настройках реплея.",
         "Бот для Discord: 31 команда, от /recent до /card. Введите название карты и выберите нужную сложность из списка. Начните с /link, а /help покажет все.",
         "Карты для вас: сочетайте моды как в поиске (с модом, без него или как угодно). Крестик убирает карту навсегда.",
         "Самые популярные (бета): карты, которые чаще всего есть в топе у игроков вашего уровня.",
@@ -119,6 +126,7 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
       ko: [
         "새 리플레이 탭 (베타): .osr 파일을 끌어다 놓고 원하는 스킨으로 플레이를 보세요. 서클, 슬라이더, 커서, 결과 화면이 이제 게임과 똑같이 스킨을 따릅니다.",
         "리플레이 설정: 새로운 슬라이더 바, 그리고 x1, x1.5처럼 표시되는 커서 크기.",
+        "리플레이와 자동 플레이어: 곡을 건너뛰어도 음악, 히트사운드, 화면이 딱 맞습니다. 무선 이어폰을 쓴다면 리플레이 설정에서 소리 지연을 맞추세요.",
         "Discord 봇: /recent부터 /card까지 명령어 31개. 맵 제목을 입력하고 목록에서 원하는 난이도를 고르세요. /link부터 시작하고, /help에서 모두 볼 수 있습니다.",
         "추천 맵: 검색처럼 모드를 조합하세요 (포함, 제외, 상관없음). ×를 누르면 맵이 완전히 사라집니다.",
         "많이 플레이한 맵 (베타): 비슷한 실력의 플레이어들이 탑에 가장 많이 가진 맵입니다.",
@@ -134,6 +142,7 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
       ja: [
         "新しいリプレイタブ（ベータ）：.osr をドロップすると、好きなスキンで自分のプレイを見られます。サークル、スライダー、カーソル、リザルト画面がゲームと同じようにスキンに従うようになりました。",
         "リプレイの設定：新しいスライダーと、x1、x1.5 で表示されるカーソルサイズ。",
+        "リプレイとオートプレイヤー：曲を飛ばしても、音楽・ヒットサウンド・映像がずれなくなりました。ワイヤレスイヤホンの場合は、リプレイ設定の「音の遅れ」で調整できます。",
         "Discord ボット：/recent から /card まで 31 個のコマンド。譜面のタイトルを入力して、一覧から難易度を選べます。まずは /link。/help で全部見られます。",
         "あなたへのおすすめ：検索と同じように Mod を組み合わせられます（あり、なし、どちらでも）。× で譜面を完全に外せます。",
         "よく遊ばれる譜面（ベータ）：同じくらいの実力のプレイヤーがトップに多く持つ譜面。",
@@ -149,6 +158,7 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
       zh: [
         "新的回放标签页（测试版）：拖入 .osr，用你喜欢的皮肤观看自己的游玩。圆圈、滑条、光标和结算画面现在和游戏里一样跟随皮肤。",
         "回放设置：全新的滑块，光标大小以 x1、x1.5 显示。",
+        "回放和自动播放器：即使跳转歌曲，音乐、打击音效和画面也保持同步。使用无线耳机时，可在回放设置中调整声音延迟。",
         "Discord 机器人：31 个命令，从 /recent 到 /card。输入谱面标题，在列表中选择正确的难度。先用 /link，/help 查看全部。",
         "为你推荐：像搜索一样组合 Mod（带、不带或都可以）。点 × 可永久移除谱面。",
         "热门谱面（测试版）：与你水平相近的玩家最常放进最佳成绩的谱面。",

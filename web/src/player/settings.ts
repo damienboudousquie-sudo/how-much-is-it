@@ -32,6 +32,8 @@ export interface ReplaySettings {
   dim: number;
   music: number;
   effects: number;
+  /** How late the sound reaches the ears, in ms: the picture waits for it. */
+  soundDelay: number;
 }
 
 export const DEFAULTS: ReplaySettings = {
@@ -61,10 +63,11 @@ export const DEFAULTS: ReplaySettings = {
   dim: 0.8,
   music: 0.8,
   effects: 0.8,
+  soundDelay: 0,
 };
 
 const KEY = "osu-pp-lookup:replay-look";
-const LIMITS: Partial<Record<keyof ReplaySettings, [number, number]>> = { cursorSize: [0.5, 2], dim: [0, 1], music: [0, 1], effects: [0, 1] };
+const LIMITS: Partial<Record<keyof ReplaySettings, [number, number]>> = { cursorSize: [0.5, 2], dim: [0, 1], music: [0, 1], effects: [0, 1], soundDelay: [-300, 300] };
 
 export function loadSettings(): ReplaySettings {
   const saved = readJson<Record<string, unknown>>(KEY, {});

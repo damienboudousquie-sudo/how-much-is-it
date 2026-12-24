@@ -113,6 +113,7 @@ const en = {
   setDim: "Background dim",
   setMusic: "Music",
   setEffects: "Hitsounds",
+  setSoundDelay: "Sound delay",
   setReset: "Reset",
 };
 
@@ -230,6 +231,7 @@ const fr: PagesCopy = {
   setDim: "Fond assombri",
   setMusic: "Musique",
   setEffects: "Hitsounds",
+  setSoundDelay: "Retard du son",
   setReset: "Réinitialiser",
 };
 
@@ -345,6 +347,7 @@ const es: PagesCopy = {
   setDim: "Fondo oscurecido",
   setMusic: "Música",
   setEffects: "Hitsounds",
+  setSoundDelay: "Retraso del sonido",
   setReset: "Restablecer",
 };
 
@@ -460,6 +463,7 @@ const de: PagesCopy = {
   setDim: "Abdunklung",
   setMusic: "Musik",
   setEffects: "Hitsounds",
+  setSoundDelay: "Tonverzögerung",
   setReset: "Zurücksetzen",
 };
 
@@ -575,6 +579,7 @@ const pt: PagesCopy = {
   setDim: "Fundo escurecido",
   setMusic: "Música",
   setEffects: "Hitsounds",
+  setSoundDelay: "Atraso do som",
   setReset: "Redefinir",
 };
 
@@ -690,6 +695,7 @@ const pl: PagesCopy = {
   setDim: "Przyciemnienie tła",
   setMusic: "Muzyka",
   setEffects: "Hitsoundy",
+  setSoundDelay: "Opóźnienie dźwięku",
   setReset: "Resetuj",
 };
 
@@ -805,6 +811,7 @@ const ru: PagesCopy = {
   setDim: "Затемнение фона",
   setMusic: "Музыка",
   setEffects: "Хитсаунды",
+  setSoundDelay: "Задержка звука",
   setReset: "Сбросить",
 };
 
@@ -920,6 +927,7 @@ const ko: PagesCopy = {
   setDim: "배경 어둡게",
   setMusic: "음악",
   setEffects: "히트사운드",
+  setSoundDelay: "소리 지연",
   setReset: "초기화",
 };
 
@@ -1035,6 +1043,7 @@ const ja: PagesCopy = {
   setDim: "背景の暗さ",
   setMusic: "音楽",
   setEffects: "ヒットサウンド",
+  setSoundDelay: "音の遅れ",
   setReset: "リセット",
 };
 
@@ -1150,6 +1159,7 @@ const zh: PagesCopy = {
   setDim: "背景变暗",
   setMusic: "音乐",
   setEffects: "打击音效",
+  setSoundDelay: "声音延迟",
   setReset: "重置",
 };
 
