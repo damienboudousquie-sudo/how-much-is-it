@@ -133,6 +133,7 @@ const FIXED: Record<string, Omit<PageInfo, "path">> = {
   "/maps/osu": { title: HOME_TITLE, description: HOME_TEXT },
   "/popular": { title: "Most played osu! maps at your level · how much is it ?", description: "The maps players around your pp have most in their top 100, with the mods they use." },
   "/players": { title: "osu! player cards and comparison · how much is it ?", description: "Look up any osu! player: map types, favourite mods, chokes, and what their top would be worth with full combos. Or compare two players." },
+  "/replay": { title: "Watch your osu! replays in the browser · how much is it ?", description: "Drop a .osr replay and watch it with the skin you want: live pp, hit errors, keys, combo and more. Nothing to install." },
   "/foryou": { title: "osu! maps picked for you · how much is it ?", description: "Maps to farm picked from your top plays: same pp range, same mods, same kind of maps." },
   "/changelog": { title: "What's new · how much is it ?", description: "Every update of the site." },
   "/legal": { title: "Legal notice & privacy · how much is it ?", description: "Who runs the site, what it keeps and your rights.", hidden: true },

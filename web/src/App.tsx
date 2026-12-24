@@ -4,6 +4,7 @@ import { fetchHealth, fetchLookup } from "./api";
 import { BeatmapView, type MapPreview, type PlayPreset } from "./BeatmapView";
 import { Finder } from "./Finder";
 import { plainClick } from "./format";
+import { OsuLoader } from "./OsuLoader";
 import { useI18n } from "./i18n";
 import { LangMenu } from "./LangMenu";
 import { InfoButton } from "./InfoButton";
@@ -23,6 +24,7 @@ import { readJson, writeJson } from "./storage";
 const ForYou = lazy(() => import("./Recommend").then((module) => ({ default: module.ForYou })));
 const ProfilePage = lazy(() => import("./Profile").then((module) => ({ default: module.ProfilePage })));
 const PinnedMaps = lazy(() => import("./Pinned").then((module) => ({ default: module.PinnedMaps })));
+const ReplayPage = lazy(() => import("./ReplayPage").then((module) => ({ default: module.ReplayPage })));
 const PopularPage = lazy(() => import("./Lists").then((module) => ({ default: module.PopularPage })));
 const PlayersPage = lazy(() => import("./Players").then((module) => ({ default: module.PlayersPage })));
 const PlayerPage = lazy(() => import("./Players").then((module) => ({ default: module.PlayerPage })));
@@ -144,6 +146,7 @@ export function App() {
 
   const pageTitles: Partial<Record<AppRoute["page"], string>> = {
     popular: t.popularTitle,
+    replay: t.navReplay,
     players: t.playersTitle,
     foryou: t.forYou,
     profile: t.myProfile,
@@ -269,7 +272,7 @@ export function App() {
       )}
 
       <PageBoundary at={routeKey}>
-      <Suspense fallback={<div className="page-wait" aria-busy="true"><span className="loader-ring" /></div>}>
+      <Suspense fallback={<div className="page-wait" aria-busy="true"><OsuLoader /></div>}>
         {route.page === "feedback" && <FeedbackInbox />}
         {route.page === "changelog" && <ChangelogPage />}
         {route.page === "legal" && <LegalPage />}
@@ -278,6 +281,7 @@ export function App() {
         {route.page === "foryou" && <ForYou onOpen={openHit} />}
         {route.page === "popular" && <PopularPage onOpen={openHit} />}
         {route.page === "pinned" && <PinnedMaps onOpen={openHit} />}
+        {route.page === "replay" && <ReplayPage />}
         {route.page === "players" && <PlayersPage />}
         {route.page === "player" && <PlayerPage key={route.name} name={route.name} onOpen={openChoke} onTitle={onPageTitle} />}
         {route.page === "compare" && <ComparePage key={`${route.a}|${route.b}`} a={route.a} b={route.b} onTitle={onPageTitle} />}

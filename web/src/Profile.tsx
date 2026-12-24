@@ -7,6 +7,7 @@ import { HistoryCharts } from "./History";
 import { playerPath } from "./route";
 import { fetchProfile } from "./api";
 import { formatAccuracy } from "./format";
+import { OsuLoader } from "./OsuLoader";
 import { ModBadges, StarPill } from "./Badges";
 import { fill, useI18n } from "./i18n";
 import { ModeSwitch, usePlayerMode } from "./ModeSwitch";
@@ -408,7 +409,6 @@ export function IfFc(props: { data: ProfileInsights; own: boolean; onOpen: (chok
   return (
     <section className="iffc">
       <h2>{props.own ? t.ifFcTitle : t.ifFcTitleOther}</h2>
-      <p className="iffc-lead">{props.own ? t.ifFcLead : t.ifFcLeadOther}</p>
       {chokes.length === 0 ? (
         <p className="iffc-none">{t.ifFcNone}</p>
       ) : (
@@ -511,8 +511,7 @@ export function ProfilePage(props: { onOpen: (choke: ProfileChoke, mode: Mode) =
         <p className="profile-error">{error}</p>
       ) : (
         <div className="profile-loading">
-          <span className="loader-ring" />
-          <p key={step}>{loadingSteps[step]}</p>
+          <OsuLoader label={loadingSteps[step]} />
         </div>
       )}
     </div>

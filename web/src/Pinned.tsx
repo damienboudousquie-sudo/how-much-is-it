@@ -52,7 +52,6 @@ export function PinnedMaps(props: { onOpen(hit: DiscoverHit): void }) {
           </button>
         )}
         {exporting && <CollectionDialog ids={shown.map((item) => item.id)} name={`how much is it: ${filter === "all" ? t.pinnedMaps : filter === "farm" ? t.markFarm : filter === "done" ? t.markDone : t.markNo}`} onClose={() => setExporting(false)} />}
-        {!account.profile && list.length > 0 && <p className="help">{t.pinnedLocal}</p>}
       </div>
       {shown.length === 0 ? (
         <p className="empty">{t.pinnedEmpty}</p>

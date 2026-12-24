@@ -1,4 +1,6 @@
-import { resolveClockRate, sanitizeMods, type Mode, type ReplayRequest, type ReplayResponse } from "@osu-pp/shared";
+import { isClassic, resolveClockRate, sanitizeMods, type Mode, type ReplayLiveRequest, type ReplayLiveResponse, type ReplayRequest, type ReplayResponse } from "@osu-pp/shared";
+import { Difficulty, GradualPerformance } from "rosu-pp-js";
+import { loadBeatmapFile, openBeatmap } from "./beatmapCache";
 import { AppError } from "./errors";
 import { tr } from "./locale";
 import { mapByChecksum } from "./mapMeta";
@@ -12,6 +14,13 @@ const MODES = new Set<Mode>(["osu", "taiko", "catch", "mania"]);
 function count(value: unknown): number {
   if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 200_000) throw new AppError("invalid", tr("replay.unreadable"), 400);
   return value;
+}
+
+/** "Hit, out of how many". */
+function share(value: unknown): [number, number] {
+  const [hit, max] = Array.isArray(value) ? value.map(count) : [];
+  if (hit == null || max == null || hit > max) throw new AppError("invalid", tr("replay.unreadable"), 400);
+  return [hit, max];
 }
 
 export function parseReplay(body: unknown): ReplayRequest {
@@ -32,13 +41,21 @@ export function parseReplay(body: unknown): ReplayRequest {
     katu: count(raw.katu),
     misses: count(raw.misses),
     combo: count(raw.combo),
+    ...(typeof raw.rate === "number" && raw.rate >= 0.5 && raw.rate <= 2 ? { rate: raw.rate } : {}),
+    ...(raw.lazer === true && raw.tails ? { tails: share(raw.tails) } : {}),
+    ...(raw.lazer === true && raw.ticks ? { ticks: share(raw.ticks) } : {}),
   };
 }
 
 /** Accuracy in percent, as each mode counts it. */
-export function accuracyOf(mode: Mode, s: Pick<ReplayRequest, "n300" | "n100" | "n50" | "geki" | "katu" | "misses" | "lazer">): number {
+export function accuracyOf(mode: Mode, s: Pick<ReplayRequest, "n300" | "n100" | "n50" | "geki" | "katu" | "misses" | "lazer"> & Pick<ReplayRequest, "tails" | "ticks">): number {
   const of = (points: number, total: number) => (total > 0 ? Math.min(100, (points / total) * 100) : 0);
-  if (mode === "osu") return of(300 * s.n300 + 100 * s.n100 + 50 * s.n50, 300 * (s.n300 + s.n100 + s.n50 + s.misses));
+  if (mode === "osu") {
+    // On osu!lazer, slider ends count for half a hit and ticks for a tenth.
+    const [tail, tails] = s.tails ?? [0, 0];
+    const [tick, ticks] = s.ticks ?? [0, 0];
+    return of(300 * s.n300 + 100 * s.n100 + 50 * s.n50 + 150 * tail + 30 * tick, 300 * (s.n300 + s.n100 + s.n50 + s.misses) + 150 * tails + 30 * ticks);
+  }
   if (mode === "taiko") return of(s.n300 + 0.5 * s.n100, s.n300 + s.n100 + s.misses);
   // Catch: fruits, drops and droplets caught; katu are the droplets missed.
   if (mode === "catch") return of(s.n300 + s.n100 + s.n50, s.n300 + s.n100 + s.n50 + s.katu + s.misses);
@@ -50,7 +67,7 @@ export function accuracyOf(mode: Mode, s: Pick<ReplayRequest, "n300" | "n100" | 
 
 /** The score with its misses hit: 300s, or perfects in mania. */
 export function asFullCombo(mode: Mode, s: ReplayRequest): ReplayRequest {
-  return mode === "mania" ? { ...s, geki: s.geki + s.misses, misses: 0 } : { ...s, n300: s.n300 + s.misses, misses: 0 };
+  return mode === "mania" ? { ...s, geki: s.geki + s.misses, misses: 0 } : { ...s, n300: s.n300 + s.misses, misses: 0, ...(s.ticks ? { ticks: [s.ticks[1], s.ticks[1]] } : {}) };
 }
 
 function hitsOf(mode: Mode, s: ReplayRequest): HitCounts {
@@ -68,13 +85,15 @@ export async function replayPp(request: ReplayRequest): Promise<ReplayResponse> 
   const { mode } = request;
   // Scores set on osu!stable follow its rules (slider ends do not count): that is what CL says.
   const mods = sanitizeMods(request.lazer || mode !== "osu" ? request.mods : [...request.mods, "CL"], mode) as string[];
-  const found = await lookup({ beatmapId: info.id, beatmapsetId: info.setId || undefined, mode, mods, clockRate: null, accuracy: 100, misses: 0, combo: null });
+  const clockRate = resolveClockRate(mods, request.rate ?? null) ?? null;
+  const extra = { sliderEndMisses: request.tails ? request.tails[1] - request.tails[0] : 0, rate: request.rate };
+  const found = await lookup({ beatmapId: info.id, beatmapsetId: info.setId || undefined, mode, mods, clockRate, accuracy: 100, misses: 0, combo: null });
   const max = found.stats.maxCombo;
   const full = asFullCombo(mode, request);
   const [pp, fc, ss] = await Promise.all([
-    calculateHits(info.id, mode, mods, { hits: hitsOf(mode, request), combo: request.combo, misses: request.misses }),
-    calculateHits(info.id, mode, mods, { hits: hitsOf(mode, full), combo: max, misses: 0 }),
-    calculatePlay({ beatmapId: info.id, mode, mods, clockRate: resolveClockRate(mods, null) ?? null, accuracy: 100, combo: null, misses: 0 }, mode, 0, true),
+    calculateHits(info.id, mode, mods, { hits: hitsOf(mode, request), combo: request.combo, misses: request.misses, ...extra }),
+    calculateHits(info.id, mode, mods, { hits: hitsOf(mode, full), combo: max, misses: 0, ...extra }),
+    calculatePlay({ beatmapId: info.id, mode, mods, clockRate, accuracy: 100, combo: null, misses: 0 }, mode, 0, true),
   ]);
   return {
     meta: found.meta,
@@ -87,4 +106,83 @@ export async function replayPp(request: ReplayRequest): Promise<ReplayResponse> 
     fc: { accuracy: round(accuracyOf(mode, full)), pp: round(Math.max(pp, fc)) },
     ss: round(ss.score.pp),
   };
+}
+
+/* ---------- pp during the play ---------- */
+
+const MAX_OBJECTS = 20_000;
+/** Points on the pp curve, whatever the length of the map. */
+const POINTS = 800;
+
+function counts(value: unknown, length: number): number[] {
+  if (!Array.isArray(value) || value.length !== length) throw new AppError("invalid", tr("replay.unreadable"), 400);
+  return value.map(count);
+}
+
+export function parseLive(body: unknown): ReplayLiveRequest {
+  const raw = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+  const marks = raw.marks;
+  if (typeof raw.checksum !== "string" || !/^[0-9a-f]{32}$/i.test(raw.checksum) || !MODES.has(raw.mode as Mode) || typeof marks !== "string" || marks.length > MAX_OBJECTS || !/^[g3k150]+$/.test(marks)) {
+    throw new AppError("invalid", tr("replay.unreadable"), 400);
+  }
+  const mods = Array.isArray(raw.mods) ? raw.mods.filter((mod): mod is string => typeof mod === "string" && /^[A-Z0-9]{2}$/.test(mod)).slice(0, 12) : [];
+  return {
+    checksum: raw.checksum.toLowerCase(),
+    mode: raw.mode as Mode,
+    mods,
+    lazer: raw.lazer === true,
+    ...(typeof raw.rate === "number" && raw.rate >= 0.5 && raw.rate <= 2 ? { rate: raw.rate } : {}),
+    marks,
+    combos: counts(raw.combos, marks.length),
+    ...(raw.ends ? { ends: counts(raw.ends, marks.length) } : {}),
+    ...(raw.ticks ? { ticks: counts(raw.ticks, marks.length) } : {}),
+  };
+}
+
+const breathe = () => new Promise<void>((resolve) => setImmediate(resolve));
+/** One curve at a time: each takes a few hundred milliseconds of calculation. */
+let turn: Promise<unknown> = Promise.resolve();
+
+export function livePp(request: ReplayLiveRequest): Promise<ReplayLiveResponse> {
+  const mine = turn.then(() => computeLive(request));
+  turn = mine.catch(() => undefined);
+  return mine;
+}
+
+async function computeLive(request: ReplayLiveRequest): Promise<ReplayLiveResponse> {
+  const info = await mapByChecksum(request.checksum);
+  if (!info) throw new AppError("not_found", tr("replay.unknownMap"), 404);
+  await loadBeatmapFile(info.id);
+  const { mode, marks, combos } = request;
+  const mods = sanitizeMods(request.lazer || mode !== "osu" ? request.mods : [...request.mods, "CL"], mode) as string[];
+  return ppCurve(openBeatmap(info.id, mode), mods, marks, combos, request.ends, request.ticks, resolveClockRate(mods, request.rate ?? null));
+}
+
+/** The pp after every `step` objects. Leaves room for other requests along the way. */
+export async function ppCurve(map: ReturnType<typeof openBeatmap>, mods: string[], marks: string, combos: number[], ends?: number[], ticks?: number[], clockRate?: number): Promise<ReplayLiveResponse> {
+  const difficulty = new Difficulty({ mods: mods.map((acronym) => ({ acronym })), clockRate, lazer: !isClassic(mods) });
+  const gradual = new GradualPerformance(difficulty, map);
+  difficulty.free();
+  const step = Math.max(1, Math.ceil(marks.length / POINTS));
+  const pp: number[] = [];
+  const state = { maxCombo: 0, n300: 0, n100: 0, n50: 0, misses: 0, nGeki: 0, nKatu: 0, osuLargeTickHits: 0, osuSmallTickHits: 0, sliderEndHits: 0 };
+  const KEYS: Record<string, "n300" | "n100" | "n50" | "misses" | "nGeki" | "nKatu"> = { "3": "n300", "1": "n100", "5": "n50", "0": "misses", g: "nGeki", k: "nKatu" };
+  try {
+    let next = 0;
+    for (let from = 0; from < marks.length; from += step) {
+      const to = Math.min(marks.length, from + step);
+      for (; next < to; next++) state[KEYS[marks[next]!]!]++;
+      state.maxCombo = combos[to - 1]!;
+      state.sliderEndHits = ends?.[to - 1] ?? 0;
+      state.osuLargeTickHits = ticks?.[to - 1] ?? 0;
+      const attrs = gradual.nth(state, to - from - 1);
+      if (!attrs) break;
+      pp.push(Math.round(attrs.pp * 10) / 10);
+      attrs.free();
+      if (pp.length % 40 === 0) await breathe();
+    }
+  } finally {
+    gradual.free();
+  }
+  return { step, pp };
 }

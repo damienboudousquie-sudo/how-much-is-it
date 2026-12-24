@@ -54,6 +54,9 @@ export interface OsuMap {
   od: number;
   sliderMultiplier: number;
   tickRate: number;
+  hp: number;
+  /** The map's own combo colours, in the order osu! uses them. */
+  colours: string[];
   timing: TimingPoint[];
   objects: HitObject[];
   start: number;
@@ -65,6 +68,7 @@ export function parseOsu(text: string): OsuMap {
   const meta: Record<string, string> = {};
   const diff: Record<string, string> = {};
   const timing: TimingPoint[] = [];
+  const colours: string[] = [];
   const objects: HitObject[] = [];
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
@@ -76,6 +80,10 @@ export function parseOsu(text: string): OsuMap {
     if (section === "General" || section === "Metadata" || section === "Difficulty") {
       const at = line.indexOf(":");
       if (at > 0) (section === "Difficulty" ? diff : meta)[line.slice(0, at).trim()] = line.slice(at + 1).trim();
+    } else if (section === "Colours") {
+      const [, index, value] = line.match(/^Combo(\d)\s*:\s*([\d\s,]+)/) ?? [];
+      const parts = value?.split(",").map(Number);
+      if (index && parts && parts.length >= 3) colours[Number(index) - 1] = `rgb(${parts.slice(0, 3).join(",")})`;
     } else if (section === "TimingPoints") {
       const p = line.split(",");
       if (p.length < 2) continue;
@@ -150,6 +158,9 @@ export function parseOsu(text: string): OsuMap {
     sliderMultiplier: Number(diff.SliderMultiplier ?? 1.4),
     od: Number(diff.OverallDifficulty ?? 5),
     tickRate: Number(diff.SliderTickRate ?? 1),
+    hp: Number(diff.HPDrainRate ?? 5),
+    // Combo1 comes last: the first note takes the second colour.
+    colours: colours.filter(Boolean).length ? [...colours.filter(Boolean).slice(1), colours.filter(Boolean)[0]!] : [],
     timing,
     objects,
     start: 0,
@@ -316,4 +327,34 @@ export function pointAt(o: HitObject, dist: number): Point {
   }
   const k = (dist - cum[lo]) / (cum[hi] - cum[lo] || 1);
   return { x: path[lo].x + (path[hi].x - path[lo].x) * k, y: path[lo].y + (path[hi].y - path[lo].y) * k };
+}
+
+/** osu!'s own stacking: notes on the same spot shift up and to the left. */
+export function stackNotes(map: OsuMap, preempt: number): void {
+  const objs = map.objects;
+  for (const o of objs) o.stack = 0;
+  if (map.mode !== 0) return;
+  const window = preempt * map.stackLeniency;
+  const near = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y) < 3;
+  const tail = (o: HitObject): Point => (o.kind === "slider" ? pointAt(o, o.slides % 2 ? o.length : 0) : o);
+  for (let i = objs.length - 1; i > 0; i--) {
+    let top = objs[i];
+    if (top.stack !== 0 || top.kind === "spinner") continue;
+    const slider = top.kind === "slider";
+    for (let n = i - 1; n >= 0; n--) {
+      const o = objs[n];
+      if (o.kind === "spinner") continue;
+      if (top.time - (slider ? o.time : o.endTime) > window) break;
+      if (!slider && o.kind === "slider" && near(tail(o), top)) {
+        // Notes under the end of a slider go down instead: the slider stays where it is.
+        const by = top.stack - o.stack + 1;
+        for (let j = n + 1; j <= i; j++) if (near(tail(o), objs[j])) objs[j].stack -= by;
+        break;
+      }
+      if (near(slider ? tail(o) : o, top)) {
+        o.stack = top.stack + 1;
+        top = o;
+      }
+    }
+  }
 }

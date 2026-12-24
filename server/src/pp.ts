@@ -218,22 +218,23 @@ export async function calculateHits(
   beatmapId: number,
   mode: Mode,
   modList: string[],
-  play: { hits: HitCounts; combo: number; misses: number },
+  play: { hits: HitCounts; combo: number; misses: number; sliderEndMisses?: number; rate?: number },
 ): Promise<number> {
   try {
     await loadBeatmapFile(beatmapId);
     const map = openBeatmap(beatmapId, mode);
     const mods = sanitizeMods(modList, mode);
     const arg = modArg(mods);
-    const difficulty = getDifficulty(beatmapId, `${mode}|${mods.join(".")}|mod`, () => {
-      const calculator = new Difficulty({ mods: arg, lazer: !isClassic(mods) });
+    const clockRate = resolveClockRate(mods, play.rate ?? null);
+    const difficulty = getDifficulty(beatmapId, `${mode}|${mods.join(".")}|${clockRate ?? "mod"}`, () => {
+      const calculator = new Difficulty({ mods: arg, clockRate, lazer: !isClassic(mods) });
       try {
         return calculator.calculate(map);
       } finally {
         calculator.free();
       }
     });
-    return runPerf(difficulty, arg, undefined, { accuracy: 100, combo: Math.min(play.combo, difficulty.maxCombo), misses: play.misses, hits: play.hits }).pp;
+    return runPerf(difficulty, arg, clockRate, { accuracy: 100, combo: Math.min(play.combo, difficulty.maxCombo), misses: play.misses, sliderEndMisses: play.sliderEndMisses, hits: play.hits }).pp;
   } catch (error) {
     throw asError(error);
   }

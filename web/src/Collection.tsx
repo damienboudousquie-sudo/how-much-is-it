@@ -72,7 +72,6 @@ export function CollectionDialog(props: { ids: number[]; name: string; onClose: 
             ×
           </button>
         </div>
-        <p className="help">{fill(t.collectionLead, { n: props.ids.length })}</p>
         <label className="field">
           <span className="pcard-label">{t.collectionName}</span>
           <input value={name} maxLength={60} onChange={(event) => setName(event.target.value)} />
@@ -125,7 +124,6 @@ export function CollectionDialog(props: { ids: number[]; name: string; onClose: 
             {done.missing > 0 ? ` ${fill(t.collectionMissing, { n: done.missing })}` : ""}
           </p>
         )}
-        <p className="help">{t.collectionNote}</p>
       </div>
     </div>,
     document.body,

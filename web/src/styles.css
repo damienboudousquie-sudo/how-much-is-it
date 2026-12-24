@@ -360,28 +360,53 @@ button:disabled {
 }
 
 .spinner {
+  position: relative;
   display: inline-block;
-  width: 14px;
-  height: 14px;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
+  width: 16px;
+  height: 16px;
+  vertical-align: -3px;
+}
+
+/* A hit circle and its approach circle, like the big loader. */
+.spinner::before,
+.spinner::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
   border-radius: 50%;
-  vertical-align: -2px;
-  animation: spin 0.7s linear infinite;
+}
+
+.spinner::before {
+  background: currentColor;
+  animation: spinner-note 0.8s linear infinite;
+}
+
+.spinner::after {
+  inset: 1px;
+  border: 1.5px solid currentColor;
+  animation: spinner-approach 0.8s linear infinite;
+}
+
+@keyframes spinner-note {
+  0% { opacity: 0.35; transform: scale(1); }
+  70% { opacity: 1; transform: scale(1); }
+  80% { opacity: 0.9; transform: scale(1.35); }
+  100% { opacity: 0.35; transform: scale(1); }
+}
+
+@keyframes spinner-approach {
+  0% { opacity: 0; transform: scale(1.7); }
+  30% { opacity: 1; }
+  70% { opacity: 1; transform: scale(0.8); }
+  80%, 100% { opacity: 0; transform: scale(0.8); }
 }
 
 .spinner.small {
-  width: 10px;
-  height: 10px;
-  border-width: 1.5px;
-  vertical-align: 0;
+  width: 13px;
+  height: 13px;
+  vertical-align: -2px;
 }
 
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
 
 .notice {
   margin: 10px 0 0;
@@ -2748,14 +2773,6 @@ button:disabled {
   color: var(--text);
 }
 
-.top-updated .dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--good);
-  box-shadow: 0 0 8px var(--good);
-}
-
 .changelog-page {
   max-width: 760px;
   margin: 22px auto 48px;
@@ -2768,13 +2785,13 @@ button:disabled {
 }
 
 .changelog-entry + .changelog-entry {
-  margin-top: 22px;
-  padding-top: 18px;
+  margin-top: 26px;
+  padding-top: 22px;
   border-top: 1px solid var(--line);
 }
 
 .changelog-entry h2 {
-  margin: 0 0 10px;
+  margin: 0 0 12px;
   color: var(--pink-2);
   font-size: 1.05rem;
 }
@@ -2785,6 +2802,30 @@ button:disabled {
   margin: 0;
   padding-left: 20px;
   line-height: 1.5;
+}
+
+/* A title in its own column, and what changed beside it. */
+.changelog-entry li.has-title {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr);
+  gap: 2px 18px;
+  margin-left: -20px;
+  padding: 9px 0;
+}
+
+.changelog-entry li.has-title + li.has-title {
+  margin-top: -8px;
+  border-top: 1px solid var(--line);
+}
+
+.changelog-entry li.has-title span {
+  color: var(--light);
+}
+
+@media (max-width: 560px) {
+  .changelog-entry li.has-title {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .top-feedback {
@@ -3040,17 +3081,14 @@ button:disabled {
 
 /* ---------- maps for you ---------- */
 
-.for-you-head {
-  position: relative;
+.for-you-head h2 {
+  margin-right: auto;
 }
 
 .for-you-head > .button.small {
-  position: absolute;
-  top: 16px;
-  right: 16px;
-  min-height: 30px;
-  padding: 0 12px;
-  font-size: 0.8rem;
+  min-height: 34px;
+  padding: 0 14px;
+  font-size: 0.82rem;
 }
 
 .for-you-profile {
@@ -3468,12 +3506,6 @@ button:disabled {
   vertical-align: middle;
   /* Trim the line box to the capitals so the letters sit exactly in the middle. */
   text-box: trim-both cap alphabetic;
-}
-
-h2 .beta-badge {
-  position: relative;
-  top: -2px;
-  font-size: 0.68rem;
 }
 
 .account-menu button,
@@ -4565,15 +4597,6 @@ a.stats-key:hover {
   font-weight: 600;
 }
 
-.loader-ring {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  border: 3px solid var(--bg-4);
-  border-top-color: var(--pink);
-  animation: spin 0.9s linear infinite;
-}
-
 @media (max-width: 760px) {
   .pcard-banner {
     height: 120px;
@@ -4639,10 +4662,6 @@ a.stats-key:hover {
   border-radius: 999px;
   background: var(--bg-1);
   border: 1px solid var(--line);
-}
-
-.for-you-head .mode-switch {
-  margin-top: 10px;
 }
 
 .mode-switch button {

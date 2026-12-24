@@ -454,7 +454,6 @@ export function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen
                   </button>
                 )}
               </div>
-              <p className="help">{t.rangesHelp}</p>
             </div>
           </div>
 
@@ -500,10 +499,6 @@ export function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen
                 })}
               </div>
               )}
-              <p className="help">
-                {mode === "osu" && styles.length > 0 ? styles.map((style) => t.typeHelp[style]).join(" ") : t.typeHelp.any}{" "}
-                {mode === "osu" ? `${t.typeMulti} ${t.typeTagsHelp}` : ""}
-              </p>
             </div>
           </div>
 
@@ -528,7 +523,6 @@ export function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen
                   );
                 })}
               </div>
-              <p className="help">{t.modHelp}</p>
             </div>
           </div>
 
@@ -566,7 +560,6 @@ export function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen
                   );
                 })}
               </div>
-              <p className="help">{t.sortHelp}</p>
             </div>
           </div>
         </div>
@@ -584,7 +577,6 @@ export function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen
           <>
             <p className="count">
               <strong>{fill(t.resultsCount, { total: formatCount(meta.total) })}</strong>
-              <span className="muted"> · {t.ssNote}</span>
             </p>
             <CopyLink className="link-button share-search" path={`/maps/${mode}?${toQuery(settings)}`} label={t.shareSearch} />
             {meta.catalog && (

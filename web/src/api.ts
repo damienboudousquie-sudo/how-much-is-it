@@ -90,6 +90,14 @@ export function sendReplay(replay: import("@osu-pp/shared").ReplayRequest): Prom
   return request("/api/replay", { method: "POST", body: JSON.stringify(replay) });
 }
 
+export function fetchLivePp(play: import("@osu-pp/shared").ReplayLiveRequest): Promise<import("@osu-pp/shared").ReplayLiveResponse> {
+  return request("/api/replay/live", { method: "POST", body: JSON.stringify(play) });
+}
+
+export function fetchSkins(): Promise<import("@osu-pp/shared").SkinsResponse> {
+  return request("/api/skins");
+}
+
 export function fetchChecksums(ids: number[]): Promise<import("@osu-pp/shared").CollectionResponse> {
   return request("/api/collection", { method: "POST", body: JSON.stringify({ ids }) });
 }

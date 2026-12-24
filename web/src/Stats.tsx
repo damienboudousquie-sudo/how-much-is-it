@@ -86,7 +86,7 @@ export function StatsPage() {
 
   const number = (value: number) => Math.round(value).toLocaleString(lang);
   const percent = (value: number) => `${Math.round(value * 100)} %`;
-  const named: Record<string, string> = { beatmap: t.statsMapPage, foryou: t.forYou, pinned: t.pinnedMaps, feedback: t.feedbackInbox, stats: t.stats, profile: t.myProfile, changelog: t.changelogTitle, legal: t.legalLink, popular: t.navPopular, players: t.navPlayers, player: t.playersTitle, compare: t.compareTitle };
+  const named: Record<string, string> = { beatmap: t.statsMapPage, foryou: t.forYou, pinned: t.pinnedMaps, feedback: t.feedbackInbox, stats: t.stats, profile: t.myProfile, changelog: t.changelogTitle, legal: t.legalLink, popular: t.navPopular, players: t.navPlayers, replay: t.navReplay, player: t.playersTitle, compare: t.compareTitle };
   const pageName = (key: string) => (key.startsWith("maps:") ? `${t.statsMapsList} (${key.slice(5)})` : (named[key] ?? key));
   const deviceName: Record<string, string> = { desktop: t.statsDesktop, mobile: t.statsMobile, tablet: t.statsTablet };
   const eventName: Record<string, string> = {
@@ -103,6 +103,7 @@ export function StatsPage() {
     lang_change: t.statsEvLang,
     foryou_refresh: t.statsEvForYou,
     foryou_mode: `${t.forYou} · ${t.modeSwitch}`,
+    foryou_mods: `${t.forYou} · ${t.mods}`,
     profile_mode: `${t.myProfile} · ${t.modeSwitch}`,
     profile_card_download: `${t.myProfile} · PNG`,
     changelog_open: t.changelogTitle,
@@ -110,7 +111,8 @@ export function StatsPage() {
     search_shared: t.shareSearch,
     compare: t.compareTitle,
     player_open: t.navPlayers,
-    replay_read: t.replayButton,
+    replay_read: t.navReplay,
+    replay_skin: `${t.navReplay} · ${t.replaySkin}`,
     collection_export: t.collectionButton,
     auto_speed: `${t.watchAuto} · ${t.playerSpeed}`,
     auto_loop: `${t.watchAuto} · ${t.playerLoop}`,

@@ -536,6 +536,11 @@ export interface ReplayRequest {
   katu: number;
   misses: number;
   combo: number;
+  /** osu!lazer: another speed than the mod's own (DT at 1.3×…). */
+  rate?: number;
+  /** osu!lazer: slider ends, then slider ticks and repeats: how many were hit, out of how many. */
+  tails?: [number, number];
+  ticks?: [number, number];
 }
 
 export interface ReplayResponse {
@@ -549,6 +554,41 @@ export interface ReplayResponse {
   /** The same score with its misses hit and the combo kept. */
   fc: { accuracy: number; pp: number };
   ss: number;
+}
+
+/** What every object of a replay gave, in map order, to follow the pp during the play. */
+export interface ReplayLiveRequest {
+  checksum: string;
+  mode: Mode;
+  mods: string[];
+  lazer: boolean;
+  rate?: number;
+  /** One letter per object: 3, 1, 5, 0 (miss); mania adds g (perfect) and k (200). */
+  marks: string;
+  /** Best combo so far, after each object. */
+  combos: number[];
+  /** osu!lazer only: slider ends, then slider ticks and repeats, hit so far. */
+  ends?: number[];
+  ticks?: number[];
+}
+
+export interface ReplayLiveResponse {
+  /** pp after objects step, 2 × step, 3 × step… */
+  step: number;
+  pp: number[];
+}
+
+/** A skin of o!rdr's public list. */
+export interface SkinEntry {
+  id: number;
+  name: string;
+  author: string;
+  file: string;
+  preview: string;
+}
+
+export interface SkinsResponse {
+  skins: SkinEntry[];
 }
 
 export interface CollectionResponse {

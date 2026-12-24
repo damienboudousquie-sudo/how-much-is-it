@@ -1,3 +1,4 @@
+import type { NoteResult } from "./judge";
 import { pointAt, type HitObject, type OsuMap } from "./osuFile";
 
 /**
@@ -18,6 +19,17 @@ export interface ModeView {
   height: number;
   dpr: number;
   colours: string[];
+}
+
+/** What a real player did, when a replay is shown instead of auto. */
+export interface Played {
+  /** One result per note (per fruit in catch), in map order. */
+  notes: readonly NoteResult[];
+  presses: readonly { time: number; key: number; up: number }[];
+  /** Keys down now (mania: a bit per column). */
+  keys: number;
+  /** Where the plate is (catch). */
+  x: number;
 }
 
 function comboAt(map: OsuMap, t: number): number {
@@ -80,7 +92,15 @@ function scrollOf(map: OsuMap): Scroll {
   return kept;
 }
 
-export function drawTaiko(v: ModeView, map: OsuMap, t: number): void {
+const resultCache = new WeakMap<readonly NoteResult[], Map<HitObject, NoteResult>>();
+
+function resultsOf(map: OsuMap, notes: readonly NoteResult[]): Map<HitObject, NoteResult> {
+  let kept = resultCache.get(notes);
+  if (!kept) resultCache.set(notes, (kept = new Map(map.objects.map((o, i) => [o, notes[i]!]))));
+  return kept;
+}
+
+export function drawTaiko(v: ModeView, map: OsuMap, t: number, play?: Played): void {
   const { ctx, width: W, height: H } = v;
   ctx.clearRect(0, 0, W, H);
   const laneH = Math.min(H * 0.26, W * 0.17);
@@ -101,10 +121,11 @@ export function drawTaiko(v: ModeView, map: OsuMap, t: number): void {
 
   const scroll = scrollOf(map);
   const visible: HitObject[] = [];
+  const results = play ? resultsOf(map, play.notes) : null;
   for (const o of map.objects) {
     if (o.time - scroll.longest > t) break;
     // A slow note can be on screen before the faster ones ahead of it: skip, do not stop.
-    if (o.time - scroll.of.get(o)! > t || o.endTime + 120 < t) continue;
+    if (o.time - scroll.of.get(o)! > t || o.endTime + (play ? 700 : 120) < t) continue;
     visible.push(o);
   }
   // Drum flash on the latest hit.
@@ -113,7 +134,14 @@ export function drawTaiko(v: ModeView, map: OsuMap, t: number): void {
     if (o.time > t) break;
     lastHit = o;
   }
-  if (lastHit && t - lastHit.time < 120 && lastHit.kind === "circle") {
+  const press = play?.presses.filter((item) => item.time <= t && t - item.time < 120).pop();
+  if (press) {
+    ctx.fillStyle = press.key === 1 || press.key === 3 ? "rgba(68,141,171,0.5)" : "rgba(235,69,44,0.5)";
+    ctx.beginPath();
+    ctx.arc(hitX, laneY, r * 1.12 * (1 + (t - press.time) / 400), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (!play && lastHit && t - lastHit.time < 120 && lastHit.kind === "circle") {
     const kat = (lastHit.sound & (2 | 8)) !== 0;
     ctx.fillStyle = kat ? "rgba(68,141,171,0.45)" : "rgba(235,69,44,0.45)";
     ctx.beginPath();
@@ -160,9 +188,13 @@ export function drawTaiko(v: ModeView, map: OsuMap, t: number): void {
       }
       continue;
     }
-    if (o.time < t) continue;
+    const result = results?.get(o);
+    if (result ? result.hitAt != null && result.hitAt <= t : o.time < t) continue;
     const x = xOf(o.time, o);
-    if (x > W + radius) continue;
+    if (x > W + radius || x < -radius) continue;
+    // A missed note goes on, faded.
+    const missed = result != null && result.at <= t;
+    ctx.globalAlpha = missed ? 0.35 : 1;
     const kat = (o.sound & (2 | 8)) !== 0;
     ctx.fillStyle = kat ? KAT : DON;
     ctx.beginPath();
@@ -171,49 +203,129 @@ export function drawTaiko(v: ModeView, map: OsuMap, t: number): void {
     ctx.strokeStyle = "#ffffff";
     ctx.lineWidth = Math.max(2, radius * 0.16);
     ctx.stroke();
+    ctx.globalAlpha = 1;
   }
-  drawCombo(v, comboAt(map, t), (hitX - laneH * 0.62) / 2, laneY, laneH * 0.3);
+  if (!play) drawCombo(v, comboAt(map, t), (hitX - laneH * 0.62) / 2, laneY, laneH * 0.3);
 }
 
 /* ---------- catch ---------- */
 
-interface Fruit {
+export interface Fruit {
   time: number;
   x: number;
-  size: number; // 1 fruit, 0.5 drop, 0.3 droplet
+  kind: "fruit" | "drop" | "tiny";
+  /** Next to a whole fruit. */
+  size: number;
   colour: number;
 }
 
-const fruitCache = new WeakMap<OsuMap, Fruit[]>();
+/** osu!'s own dice: droplets (and, with HR, fruits) are thrown off their line by it, the same way each time. */
+class Dice {
+  private x = 1337;
+  private y = 842502087;
+  private z = 3579807591;
+  private w = 273326509;
+  private bits = 0;
+  private used = 32;
+  private whole(): number {
+    const t = (this.x ^ (this.x << 11)) >>> 0;
+    this.x = this.y;
+    this.y = this.z;
+    this.z = this.w;
+    this.w = (this.w ^ (this.w >>> 19) ^ t ^ (t >>> 8)) >>> 0;
+    return this.w;
+  }
+  next(from = 0, to = 1): number {
+    return from + ((this.whole() & 0x7fffffff) / 0x80000000) * (to - from);
+  }
+  flip(): boolean {
+    if (this.used === 32) {
+      this.bits = this.whole();
+      this.used = 1;
+    } else {
+      this.used++;
+      this.bits >>>= 1;
+    }
+    return (this.bits & 1) === 1;
+  }
+}
 
-/** Fruits, drops and droplets of a catch map, sorted by time (spinners' bananas left out). */
-function fruitsOf(map: OsuMap): Fruit[] {
-  const kept = fruitCache.get(map);
+const fruitCache = new WeakMap<OsuMap, Map<boolean, Fruit[]>>();
+
+/** Fruits, drops and droplets of a catch map, sorted by time (spinners' bananas left out). HR moves some of them. */
+export function fruitsOf(map: OsuMap, hr = false): Fruit[] {
+  const kept = fruitCache.get(map)?.get(hr);
   if (kept) return kept;
   const out: Fruit[] = [];
+  const dice = new Dice();
+  let last: { x: number; time: number } | null = null;
   for (const o of map.objects) {
-    if (o.kind === "circle") out.push({ time: o.time, x: o.x, size: 1, colour: o.colour });
-    else if (o.kind === "slider" && o.path.length > 1) {
-      const span = o.slideTime * o.slides;
-      const step = Math.max(40, o.beat / 4);
-      for (let at = 0; at <= span + 1; at += step) {
-        const pass = Math.min(o.slides - 1, Math.floor(at / Math.max(1, o.slideTime)));
-        const within = (at - pass * o.slideTime) / Math.max(1, o.slideTime);
-        const f = pass % 2 ? 1 - within : within;
-        const p = pointAt(o, Math.max(0, Math.min(1, f)) * o.length);
-        const edge = at === 0 || Math.abs(at % o.slideTime) < 1 || at >= span - 1;
-        out.push({ time: o.time + at, x: p.x, size: edge ? 1 : 0.35, colour: o.colour });
+    if (o.kind === "spinner") {
+      let gap = o.endTime - o.time;
+      while (gap > 100) gap /= 2;
+      if (gap > 0) for (let at = o.time; at <= o.endTime; at += gap) for (let i = 0; i < 4; i++) dice.next();
+    } else if (o.kind === "circle") {
+      let x = o.x;
+      if (hr) {
+        if (!last || o.time - last.time > 1000) last = { x, time: o.time };
+        else {
+          const move = x - last.x;
+          const wait = Math.trunc(o.time - last.time);
+          if (move === 0) {
+            const right = dice.flip();
+            const by = Math.min(20, Math.trunc(dice.next(0, Math.max(0, wait / 4))));
+            x += right ? (x + by <= 512 ? by : -by) : x - by >= 0 ? -by : by;
+          } else {
+            if (Math.abs(move) < Math.trunc(wait / 3) && (move > 0 ? x + move < 512 : x + move > 0)) x += move;
+            last = { x, time: o.time };
+          }
+        }
       }
-      const end = pointAt(o, (o.slides % 2 ? 1 : 0) * o.length);
-      out.push({ time: o.time + span, x: end.x, size: 1, colour: o.colour });
+      out.push({ time: o.time, x, kind: "fruit", size: 1, colour: o.colour });
+    } else if (o.kind === "slider" && o.path.length > 0) {
+      const at = (time: number) => {
+        const passed = Math.max(0, Math.min(o.endTime, time) - o.time) / (o.slideTime || 1);
+        const pass = Math.min(o.slides - 1, Math.floor(passed));
+        const f = passed - pass;
+        return pointAt(o, (pass % 2 ? 1 - f : f) * o.length).x;
+      };
+      const end = o.points[o.points.length - 1] ?? o;
+      last = { x: end.x, time: o.time };
+      const events: { time: number; kind: Fruit["kind"] | "last" }[] = [{ time: o.time, kind: "fruit" }];
+      for (let s = 0; s < o.slides; s++) {
+        const ticks: number[] = [];
+        const edge = o.length - (o.length / (o.slideTime || 1)) * 10;
+        if (o.tickDist > 0) for (let d = o.tickDist; d < edge; d += o.tickDist) ticks.push(s % 2 ? 1 - d / o.length : d / o.length);
+        ticks.sort((a, b) => a - b).forEach((f) => events.push({ time: o.time + (s + f) * o.slideTime, kind: "drop" }));
+        // An old osu! habit: the last stretch is cut in two, 36 ms before the end.
+        if (s === o.slides - 1) events.push({ time: Math.max(o.time + (o.endTime - o.time) / 2, o.endTime - 36), kind: "last" });
+        events.push({ time: o.time + (s + 1) * o.slideTime, kind: "fruit" });
+      }
+      events.forEach((event, i) => {
+        const before = events[i - 1];
+        const wait = before ? Math.trunc(event.time) - Math.trunc(before.time) : 0;
+        if (before && wait > 80) {
+          let gap = wait;
+          while (gap > 100) gap /= 2;
+          for (let t = gap; t < wait; t += gap) {
+            const x = at(before.time + t);
+            const by = Math.max(-x, Math.min(512 - x, Math.trunc(dice.next(-20, 20))));
+            out.push({ time: before.time + t, x: x + by, kind: "tiny", size: 0.35, colour: o.colour });
+          }
+        }
+        if (event.kind === "last") return;
+        if (event.kind === "drop") dice.next();
+        out.push({ time: event.time, x: at(event.time), kind: event.kind, size: event.kind === "drop" ? 0.6 : 1, colour: o.colour });
+      });
     }
   }
   out.sort((a, b) => a.time - b.time);
-  fruitCache.set(map, out);
+  const byMod = fruitCache.get(map) ?? new Map<boolean, Fruit[]>();
+  fruitCache.set(map, byMod.set(hr, out));
   return out;
 }
 
-export function drawCatch(v: ModeView, map: OsuMap, t: number, preempt: number): void {
+export function drawCatch(v: ModeView, map: OsuMap, t: number, preempt: number, play?: Played, hr = false): void {
   const { ctx, width: W, height: H } = v;
   ctx.clearRect(0, 0, W, H);
   const fieldW = Math.min(W * 0.92, H * 1.25);
@@ -221,7 +333,7 @@ export function drawCatch(v: ModeView, map: OsuMap, t: number, preempt: number):
   const scale = fieldW / 512;
   const catchY = H * 0.86;
   const fruitR = Math.max(6, (54.4 - 4.48 * map.cs) * scale * 0.55);
-  const fruits = fruitsOf(map);
+  const fruits = fruitsOf(map, hr);
 
   // Catcher: right under the fruit being caught, moving straight between fruits.
   let lo = 0;
@@ -237,6 +349,9 @@ export function drawCatch(v: ModeView, map: OsuMap, t: number, preempt: number):
   if (prev && next) cx = prev.x + (next.x - prev.x) * Math.min(1, (t - prev.time) / Math.max(1, next.time - prev.time));
   else if (next) cx = next.x;
   else if (prev) cx = prev.x;
+  if (play) cx = play.x;
+  // Fruits that were dropped go on falling past the plate.
+  const dropped = play ? fruits.filter((f, i) => f.time <= t && t - f.time < 400 && play.notes[i]?.hitAt == null) : [];
 
   ctx.strokeStyle = "rgba(255,255,255,0.08)";
   ctx.lineWidth = v.dpr;
@@ -259,6 +374,15 @@ export function drawCatch(v: ModeView, map: OsuMap, t: number, preempt: number):
     }
   }
 
+  for (const f of dropped) {
+    ctx.globalAlpha = 0.5 * (1 - (t - f.time) / 400);
+    ctx.fillStyle = v.colours[f.colour % v.colours.length] ?? PINK;
+    ctx.beginPath();
+    ctx.arc(left + f.x * scale, catchY * (1 + (t - f.time) / preempt), fruitR * f.size, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
   // Plate.
   const plateW = fruitR * 4.2;
   const x = left + cx * scale;
@@ -271,7 +395,7 @@ export function drawCatch(v: ModeView, map: OsuMap, t: number, preempt: number):
   // Fruits just caught sit on the plate for a moment.
   for (let i = lo - 1; i >= 0 && t - fruits[i].time < 160; i--) {
     const f = fruits[i];
-    if (f.size < 1) continue;
+    if (f.size < 1 || dropped.includes(f)) continue;
     const off = (f.x - cx) * scale * 0.25;
     ctx.globalAlpha = 1 - (t - f.time) / 160;
     ctx.fillStyle = v.colours[f.colour % v.colours.length] ?? PINK;
@@ -280,12 +404,17 @@ export function drawCatch(v: ModeView, map: OsuMap, t: number, preempt: number):
     ctx.fill();
     ctx.globalAlpha = 1;
   }
-  drawCombo(v, comboAt(map, t), W / 2, H * 0.28, Math.min(W, H) * 0.08);
+  if (!play) drawCombo(v, comboAt(map, t), W / 2, H * 0.28, Math.min(W, H) * 0.08);
 }
 
 /* ---------- mania ---------- */
 
-export function drawMania(v: ModeView, map: OsuMap, t: number, rate: number): void {
+/** The column of a mania note. */
+export function columnOf(o: HitObject, keys: number): number {
+  return Math.max(0, Math.min(keys - 1, Math.floor((o.x * keys) / 512)));
+}
+
+export function drawMania(v: ModeView, map: OsuMap, t: number, rate: number, play?: Played): void {
   const { ctx, width: W, height: H } = v;
   ctx.clearRect(0, 0, W, H);
   const keys = Math.max(1, Math.min(18, Math.round(map.cs) || 4));
@@ -294,7 +423,7 @@ export function drawMania(v: ModeView, map: OsuMap, t: number, rate: number): vo
   const hitY = H * 0.88;
   // Scroll: notes take ~650 ms (at 1x) to fall to the keys.
   const fall = 650 * rate;
-  const column = (o: HitObject) => Math.max(0, Math.min(keys - 1, Math.floor((o.x * keys) / 512)));
+  const column = (o: HitObject) => columnOf(o, keys);
   const colour = (c: number) => {
     const mid = (keys - 1) / 2;
     if (keys % 2 === 1 && c === mid) return "#f2c94c";
@@ -314,12 +443,25 @@ export function drawMania(v: ModeView, map: OsuMap, t: number, rate: number): vo
 
   const pressed = new Array<number>(keys).fill(0);
   const noteH = Math.max(6, colW * 0.32);
-  for (const o of map.objects) {
+  if (play) for (let c = 0; c < keys; c++) if (play.keys & (1 << c)) pressed[c] = 1;
+  for (const [i, o] of map.objects.entries()) {
     if (o.time - fall > t) break;
     const c = column(o);
+    const result = play?.notes[i];
+    if (result && o.endTime + 400 < t) continue;
+    if (result && result.hitAt == null && o.time < t) {
+      // Missed: it goes on past the keys, faded.
+      const y = hitY - ((o.time - t) / fall) * hitY;
+      const top = o.kind === "hold" ? hitY - ((o.endTime - t) / fall) * hitY : y - noteH;
+      ctx.globalAlpha = 0.35;
+      ctx.fillStyle = colour(c);
+      if (top < H) ctx.fillRect(left + c * colW + 3, Math.max(0, top), colW - 6, Math.min(H, y) - Math.max(0, top));
+      ctx.globalAlpha = 1;
+      continue;
+    }
     if (o.kind === "hold") {
       if (o.endTime < t) continue;
-      if (o.time <= t) pressed[c] = 1;
+      if (!play && o.time <= t) pressed[c] = 1;
       const yHead = o.time <= t ? hitY : hitY - ((o.time - t) / fall) * hitY;
       const yTail = hitY - ((o.endTime - t) / fall) * hitY;
       ctx.fillStyle = colour(c);
@@ -329,8 +471,8 @@ export function drawMania(v: ModeView, map: OsuMap, t: number, rate: number): vo
       ctx.fillRect(left + c * colW + 3, yHead - noteH, colW - 6, noteH);
       continue;
     }
-    if (o.time < t) {
-      if (t - o.time < 90) pressed[c] = Math.max(pressed[c], 1 - (t - o.time) / 90);
+    if (result ? result.hitAt != null && result.hitAt <= t : o.time < t) {
+      if (!play && t - o.time < 90) pressed[c] = Math.max(pressed[c], 1 - (t - o.time) / 90);
       continue;
     }
     const y = hitY - ((o.time - t) / fall) * hitY;
@@ -355,5 +497,5 @@ export function drawMania(v: ModeView, map: OsuMap, t: number, rate: number): vo
       ctx.fillRect(x + 3, hitY + 6, colW - 6, H - hitY - 10);
     }
   }
-  drawCombo(v, comboAt(map, t), W / 2, H * 0.3, Math.min(W, H) * 0.06);
+  if (!play) drawCombo(v, comboAt(map, t), W / 2, H * 0.3, Math.min(W, H) * 0.06);
 }

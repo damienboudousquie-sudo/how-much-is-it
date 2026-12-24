@@ -1,6 +1,6 @@
 import { drawCatch, drawMania, drawTaiko } from "./modes";
-import { pointAt, type HitObject, type OsuMap, type Point } from "./osuFile";
-import { tinted, type Skin } from "./skin";
+import { pointAt, stackNotes, type HitObject, type OsuMap, type Point } from "./osuFile";
+import { tinted, type Skin, type Sprite } from "./skin";
 
 export interface PlayerMods {
   /** Clock rate: 1.5 for DT, 0.75 for HT. */
@@ -44,41 +44,51 @@ export class AutoPlayer {
   dance = true;
   hitsounds = true;
   /** Overall volume, music and hitsounds together (0–1). */
-  private volume = 0.6;
+  protected volume = 0.6;
   /** Practice speed, on top of the mods: 0.5 plays everything at half speed. */
-  private speed = 1;
+  protected speed = 1;
   /** Part of the map played over and over, in map time. */
-  private loop: { from: number; to: number } | null = null;
-  private mods: PlayerMods = { rate: 1, hr: false, ez: false, hd: false, nc: false };
-  private frame = 0;
-  private scale = 1;
-  private ox = 0;
-  private oy = 0;
-  private dpr = 1;
-  private radius = 32;
-  private preempt = 1200;
-  private fadeIn = 800;
-  private sounds: SoundEvent[];
-  private audio: AudioContext | null = null;
-  private buffers: Record<string, AudioBuffer> = {};
-  private music: HTMLAudioElement | null = null;
-  private musicBase = 0;
+  protected loop: { from: number; to: number } | null = null;
+  protected mods: PlayerMods = { rate: 1, hr: false, ez: false, hd: false, nc: false };
+  protected frame = 0;
+  protected scale = 1;
+  protected ox = 0;
+  protected oy = 0;
+  protected dpr = 1;
+  protected radius = 32;
+  protected preempt = 1200;
+  protected fadeIn = 800;
+  protected sounds: SoundEvent[];
+  /** Music and hitsounds, each on top of the overall volume. */
+  protected soundSkin: Skin;
+  protected musicVolume = 1;
+  protected soundVolume = 1;
+  /** Without any music, a replay runs on this clock instead: the last moment read from it. */
+  protected clock: number | null = null;
+  protected audio: AudioContext | null = null;
+  protected buffers: Record<string, AudioBuffer> = {};
+  protected music: HTMLAudioElement | null = null;
+  protected musicBase = 0;
   /** True when the music is the whole song, so map time is the song time. */
-  private fullSong = false;
-  private observer: ResizeObserver | null = null;
-  private readonly ctx: CanvasRenderingContext2D;
+  protected fullSong = false;
+  protected observer: ResizeObserver | null = null;
+  /** Combo colours in use: the skin's. */
+  protected colours: string[];
+  protected readonly ctx: CanvasRenderingContext2D;
   /** Slider bodies are drawn here first, then laid on the playfield see-through. */
-  private readonly layer = document.createElement("canvas");
+  protected readonly layer = document.createElement("canvas");
 
   constructor(
-    private readonly canvas: HTMLCanvasElement,
-    private readonly map: OsuMap,
-    private readonly skin: Skin,
-    private readonly onStatus: (status: PlayerStatus) => void,
+    protected readonly canvas: HTMLCanvasElement,
+    protected readonly map: OsuMap,
+    protected skin: Skin,
+    protected readonly onStatus: (status: PlayerStatus) => void,
   ) {
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Canvas is not available.");
     this.ctx = ctx;
+    this.colours = skin.colours;
+    this.soundSkin = skin;
     this.time = map.start;
     this.sounds = this.soundEvents();
     this.applyMods();
@@ -118,11 +128,20 @@ export class AutoPlayer {
     } catch {
       return;
     }
-    for (const [name, data] of Object.entries(this.skin.sounds)) {
-      this.audio
+    this.loadSounds();
+  }
+
+  /** Decodes the sounds of the skin in use. */
+  protected loadSounds(): void {
+    const { audio, soundSkin: skin } = this;
+    if (!audio) return;
+    this.buffers = {};
+    for (const [name, data] of Object.entries(skin.sounds)) {
+      if (data.byteLength < 45) continue;
+      audio
         .decodeAudioData(data.slice(0))
         .then((buffer) => {
-          this.buffers[name] = buffer;
+          if (this.soundSkin === skin) this.buffers[name] = buffer;
         })
         .catch(() => undefined);
     }
@@ -139,14 +158,14 @@ export class AutoPlayer {
     if (this.loop && this.fullSong && this.music && (this.time < this.loop.from || this.time >= this.loop.to)) this.jump(this.loop.from);
   }
 
-  private jump(time: number): void {
+  protected jump(time: number): void {
     this.time = time;
     if (this.music) this.music.currentTime = Math.max(0, time / 1000);
   }
 
   setVolume(volume: number): void {
     this.volume = Math.max(0, Math.min(1, volume));
-    if (this.music) this.music.volume = this.volume;
+    if (this.music) this.music.volume = this.volume * this.musicVolume;
   }
 
   /**
@@ -154,6 +173,12 @@ export class AutoPlayer {
    * the clip ended) this does nothing and returns false, so the caller starts the music.
    */
   togglePlay(): boolean {
+    if (this.clock != null) {
+      this.playing = !this.playing;
+      this.clock = performance.now();
+      this.report();
+      return true;
+    }
     if (!this.music) {
       this.playing = false;
       this.report();
@@ -168,7 +193,7 @@ export class AutoPlayer {
 
   /** Seeking needs the whole song (the 10 s clip only covers its own part of the map). */
   seek(fraction: number): void {
-    if (!this.music || !this.fullSong) return;
+    if (this.clock == null && (!this.music || !this.fullSong)) return;
     this.jump(this.map.start + Math.max(0, Math.min(1, fraction)) * (this.map.duration - this.map.start));
   }
 
@@ -181,7 +206,7 @@ export class AutoPlayer {
     const audio = new Audio(url);
     audio.preservesPitch = !this.mods.nc;
     audio.playbackRate = this.mods.rate * this.speed;
-    audio.volume = this.volume;
+    audio.volume = this.volume * this.musicVolume;
     this.fullSong = fullSong;
     if (fullSong) {
       this.musicBase = 0;
@@ -213,11 +238,24 @@ export class AutoPlayer {
     return true;
   }
 
+  /** Plays without music, on the computer's own clock (the song could not be found). */
+  playSilent(): void {
+    this.stopMusic();
+    this.clock = performance.now();
+    this.playing = true;
+    this.report();
+  }
+
   stopMusic(): void {
     if (!this.music) return;
     this.music.pause();
     this.music = null;
     this.report();
+  }
+
+  /** First and last moment of the map shown. */
+  get span(): { start: number; end: number } {
+    return { start: this.map.start, end: this.map.duration };
   }
 
   get hasMusic(): boolean {
@@ -226,27 +264,42 @@ export class AutoPlayer {
 
   // ---------- timing ----------
 
-  private tick = (): void => {
+  protected tick = (): void => {
     if (this.playing) {
       const before = this.time;
       // The map follows the music clock only: while the song loads or buffers, it waits.
       if (this.music && !this.music.paused) this.time = this.musicBase + this.music.currentTime * 1000;
-      if (this.loop && this.fullSong && this.music && this.time >= this.loop.to) this.jump(this.loop.from);
+      else if (this.clock != null) {
+        const now = performance.now();
+        this.time += Math.min(100, now - this.clock) * this.mods.rate * this.speed;
+        this.clock = now;
+      }
+      if (this.loop && ((this.fullSong && this.music) || this.clock != null) && this.time >= this.loop.to) this.jump(this.loop.from);
       else if (this.time > this.map.duration) {
+        if (this.atEnd()) return this.next();
         this.time = this.map.start;
         if (this.music && this.fullSong) this.music.currentTime = Math.max(0, this.map.start / 1000);
       } else this.playSounds(before, this.time);
     }
+    this.next();
+  };
+
+  protected next(): void {
     this.draw();
     this.report();
     this.frame = requestAnimationFrame(this.tick);
-  };
+  }
 
-  private report(): void {
+  /** What happens after the last note: the map starts again, unless this says it is dealt with. */
+  protected atEnd(): boolean {
+    return false;
+  }
+
+  protected report(): void {
     this.onStatus({ time: this.time, start: this.map.start, duration: this.map.duration, playing: this.playing, music: this.music != null });
   }
 
-  private applyMods(): void {
+  protected applyMods(): void {
     const m = this.map;
     let cs = m.cs;
     let ar = m.ar;
@@ -261,12 +314,12 @@ export class AutoPlayer {
     this.preempt = ar < 5 ? 1200 + (600 * (5 - ar)) / 5 : 1200 - (750 * (ar - 5)) / 5;
     this.fadeIn = ar < 5 ? 800 + (400 * (5 - ar)) / 5 : 800 - (500 * (ar - 5)) / 5;
     this.radius = 54.4 - 4.48 * cs;
-    this.stack();
+    stackNotes(this.map, this.preempt);
   }
 
   // ---------- hitsounds ----------
 
-  private soundEvents(): SoundEvent[] {
+  protected soundEvents(): SoundEvent[] {
     const map = this.map;
     const general = SETS[{ Normal: 1, Soft: 2, Drum: 3 }[map.sampleSet] ?? 1] ?? "normal";
     const out: SoundEvent[] = [];
@@ -300,18 +353,18 @@ export class AutoPlayer {
     return index > 0 ? out.sort((a, b) => a.time - b.time) : out;
   }
 
-  private play(name: string, volume: number): void {
+  protected play(name: string, volume: number): void {
     const buffer = this.buffers[name];
     if (!buffer || !this.audio) return;
     const source = this.audio.createBufferSource();
     const gain = this.audio.createGain();
-    gain.gain.value = (volume / 100) * 0.55 * this.volume;
+    gain.gain.value = (volume / 100) * 0.55 * this.volume * this.soundVolume;
     source.buffer = buffer;
     source.connect(gain).connect(this.audio.destination);
     source.start();
   }
 
-  private playSounds(from: number, to: number): void {
+  protected playSounds(from: number, to: number): void {
     if (!this.hitsounds || !this.audio || to <= from || to - from > 250) return;
     const events = this.sounds;
     let lo = 0;
@@ -323,6 +376,10 @@ export class AutoPlayer {
     }
     for (let i = lo; i < events.length && events[i].time <= to; i++) {
       const e = events[i];
+      if (e.bits < 0) {
+        this.play("combobreak", e.volume);
+        continue;
+      }
       if (e.tick) {
         this.play(`${e.set}-slidertick`, e.volume);
         continue;
@@ -336,31 +393,16 @@ export class AutoPlayer {
 
   // ---------- positions ----------
 
-  /** Simplified osu!stable stacking: notes on the same spot shift up-left. */
-  private stack(): void {
-    const objs = this.map.objects;
-    for (const o of objs) o.stack = 0;
-    const window = this.preempt * this.map.stackLeniency;
-    for (let i = objs.length - 1; i > 0; i--) {
-      const a = objs[i];
-      if (a.kind === "spinner") continue;
-      for (let j = i - 1; j >= 0; j--) {
-        const b = objs[j];
-        if (b.kind === "spinner") continue;
-        if (a.time - b.endTime > window) break;
-        if (Math.hypot(b.x - a.x, b.y - a.y) < 3) {
-          b.stack = a.stack + 1;
-          break;
-        }
-      }
-    }
-  }
-
-  private offset(o: HitObject): number {
+  protected offset(o: HitObject): number {
     return (o.stack * this.radius) / 10;
   }
 
-  private objectPos(o: HitObject, t: number): Point {
+  /** Upwards on the screen, so the other way on a map turned over by HR. */
+  protected offsetY(o: HitObject): number {
+    return this.mods.hr ? -this.offset(o) : this.offset(o);
+  }
+
+  protected objectPos(o: HitObject, t: number): Point {
     const off = this.offset(o);
     if (o.kind === "slider" && t >= o.time) {
       const e = Math.min(t, o.endTime) - o.time;
@@ -368,37 +410,37 @@ export class AutoPlayer {
       let f = (e - slide * o.slideTime) / (o.slideTime || 1);
       if (slide % 2 === 1) f = 1 - f;
       const p = pointAt(o, f * o.length);
-      return { x: p.x - off, y: p.y - off };
+      return { x: p.x - off, y: p.y - this.offsetY(o) };
     }
     if (o.kind === "spinner" && t >= o.time) {
       const a = (t - o.time) / 30;
       const r = 55 * Math.min(1, (t - o.time) / 200);
       return { x: 256 + r * Math.cos(a), y: 192 + r * Math.sin(a) };
     }
-    return { x: o.x - off, y: o.y - off };
+    return { x: o.x - off, y: o.y - this.offsetY(o) };
   }
 
-  private endPos(o: HitObject): Point {
+  protected endPos(o: HitObject): Point {
     if (o.kind === "slider") {
       const p = pointAt(o, o.slides % 2 ? o.length : 0);
       const off = this.offset(o);
-      return { x: p.x - off, y: p.y - off };
+      return { x: p.x - off, y: p.y - this.offsetY(o) };
     }
     if (o.kind === "spinner") return this.objectPos(o, o.endTime);
     return this.startPos(o);
   }
 
-  private startPos(o: HitObject): Point {
+  protected startPos(o: HitObject): Point {
     if (o.kind === "spinner") return { x: 256, y: 192 };
     const off = this.offset(o);
-    return { x: o.x - off, y: o.y - off };
+    return { x: o.x - off, y: o.y - this.offsetY(o) };
   }
 
   /**
    * Danser-style "momentum" move: leave each note in the direction the cursor was already
    * going and arrive heading towards the note after, so the path flows.
    */
-  private curve(from: Point, to: Point, before: Point, after: Point, k: number): Point {
+  protected curve(from: Point, to: Point, before: Point, after: Point, k: number): Point {
     const dx = to.x - from.x;
     const dy = to.y - from.y;
     const d = Math.hypot(dx, dy);
@@ -415,7 +457,7 @@ export class AutoPlayer {
     };
   }
 
-  private cursorAt(t: number): Point {
+  protected cursorAt(t: number): Point {
     const objs = this.map.objects;
     let lo = 0;
     let hi = objs.length - 1;
@@ -445,7 +487,7 @@ export class AutoPlayer {
 
   // ---------- drawing ----------
 
-  private resize(): void {
+  protected resize(): void {
     const box = this.canvas.getBoundingClientRect();
     this.dpr = window.devicePixelRatio || 1;
     this.canvas.width = Math.max(1, Math.round(box.width * this.dpr));
@@ -456,43 +498,49 @@ export class AutoPlayer {
     this.oy = (this.canvas.height - 384 * this.scale) / 2 + 8 * this.scale;
   }
 
-  private X(x: number): number {
+  protected X(x: number): number {
     return this.ox + x * this.scale;
   }
 
-  private Y(y: number): number {
+  protected Y(y: number): number {
     return this.oy + (this.mods.hr ? 384 - y : y) * this.scale;
   }
 
-  private sprite(image: CanvasImageSource | undefined, x: number, y: number, k: number, alpha = 1, rotation = 0): void {
-    if (!image || alpha <= 0) return;
-    const source = image as HTMLImageElement;
-    const w = source.width * k * this.scale;
-    const h = source.height * k * this.scale;
+  protected sprite(sprite: Sprite | undefined, x: number, y: number, k: number, alpha = 1, rotation = 0): void {
+    if (!sprite || alpha <= 0) return;
+    const w = sprite.w * k * this.scale;
+    const h = sprite.h * k * this.scale;
     const ctx = this.ctx;
     ctx.save();
     ctx.globalAlpha = Math.min(1, alpha);
     ctx.translate(this.X(x), this.Y(y));
     if (rotation) ctx.rotate(rotation);
-    ctx.drawImage(image, -w / 2, -h / 2, w, h);
+    ctx.drawImage(sprite.image, -w / 2, -h / 2, w, h);
     ctx.restore();
   }
 
-  private colour(o: HitObject): string {
-    const list = this.skin.colours;
+  /** The picture of the skin with this name (the right one of an animation, `age` ms after it started). */
+  protected image(name: string, age = 0, once = false): Sprite | undefined {
+    const list = this.skin.sprites[name];
+    if (!list || list.length < 2) return list?.[0];
+    const at = Math.floor((Math.max(0, age) / 1000) * (this.skin.framerate ?? (once ? 60 : list.length)));
+    return list[once ? Math.min(list.length - 1, at) : at % list.length];
+  }
+
+  protected colour(o: HitObject): string {
+    const list = this.colours;
     return list[((o.colour % list.length) + list.length) % list.length];
   }
 
-  private drawNumber(n: number, x: number, y: number, alpha: number): void {
-    const images = this.skin.images;
+  protected drawNumber(n: number, x: number, y: number, alpha: number): void {
     const digits = String(n)
       .split("")
-      .map((d) => images[`default-${d}`])
-      .filter(Boolean);
+      .map((d) => this.image(`default-${d}`))
+      .filter((d): d is Sprite => d != null);
     if (digits.length === 0) return;
     const k = (this.radius / 64) * 0.8;
     const overlap = this.skin.hitCircleOverlap * k;
-    const widths = digits.map((d) => d.width * k);
+    const widths = digits.map((d) => d.w * k);
     const total = widths.reduce((a, b) => a + b, 0) - overlap * (digits.length - 1);
     let cx = x - total / 2;
     digits.forEach((d, i) => {
@@ -501,57 +549,82 @@ export class AutoPlayer {
     });
   }
 
-  private drawHitCircle(o: HitObject, p: Point, alpha: number, slider: boolean, grow = 1, number = true): void {
+  protected drawHitCircle(o: HitObject, p: Point, alpha: number, slider: boolean, grow = 1, number = true): void {
     const k = (this.radius / 64) * grow;
-    const images = this.skin.images;
-    this.sprite(tinted(this.skin, "hitcircle", this.colour(o)), p.x, p.y, k, alpha);
-    if (number) this.drawNumber(o.combo, p.x, p.y, alpha);
-    this.sprite(slider && images.sliderstartcircleoverlay ? images.sliderstartcircleoverlay : images.hitcircleoverlay, p.x, p.y, k, alpha);
+    const head = slider && this.skin.sprites.sliderstartcircle ? "sliderstartcircle" : "hitcircle";
+    const over = slider && this.skin.sprites.sliderstartcircleoverlay ? "sliderstartcircleoverlay" : head === "hitcircle" ? "hitcircleoverlay" : "";
+    this.sprite(tinted(this.skin, head, this.colour(o)), p.x, p.y, k, alpha);
+    if (number && this.skin.overlayAboveNumber) this.drawNumber(o.combo, p.x, p.y, alpha);
+    if (over) this.sprite(this.image(over, this.time), p.x, p.y, k, alpha);
+    if (number && !this.skin.overlayAboveNumber) this.drawNumber(o.combo, p.x, p.y, alpha);
   }
 
+  /** Slider bodies already drawn, for as long as nothing about them changes. */
+  protected bodies = new Map<HitObject, { canvas: HTMLCanvasElement; x: number; y: number; key: string }>();
+
   /**
-   * The body is drawn opaque on its own layer, then laid on the playfield at 70 %, so
+   * The body is drawn opaque on its own canvas, then laid on the playfield see-through, so
    * notes under the end of a slider stay visible without the border showing through.
+   * `from`–`to`: the part of the path shown, for sliders that grow in or shrink out.
    */
-  private drawSliderBody(o: HitObject, alpha: number): void {
-    if (alpha <= 0) return;
-    if (this.layer.width !== this.canvas.width || this.layer.height !== this.canvas.height) {
-      this.layer.width = this.canvas.width;
-      this.layer.height = this.canvas.height;
+  protected drawSliderBody(o: HitObject, alpha: number, from = 0, to = 1): void {
+    if (alpha <= 0 || to <= from || o.path.length === 0) return;
+    const whole = from === 0 && to === 1;
+    const key = `${this.scale}|${this.ox}|${this.oy}|${this.radius}|${this.mods.hr}|${o.stack}|${this.colour(o)}`;
+    let body = whole ? this.bodies.get(o) : undefined;
+    if (!body || body.key !== key) {
+      const path = whole ? o.path : partOf(o, from, to);
+      const offX = this.offset(o);
+      const offY = this.offsetY(o);
+      const points = path.map((p) => ({ x: this.X(p.x - offX), y: this.Y(p.y - offY) }));
+      const margin = this.radius * this.scale + 2;
+      const left = Math.floor(Math.min(...points.map((p) => p.x)) - margin);
+      const top = Math.floor(Math.min(...points.map((p) => p.y)) - margin);
+      const canvas = whole ? document.createElement("canvas") : this.layer;
+      canvas.width = Math.min(8000, Math.ceil(Math.max(...points.map((p) => p.x)) + margin) - left);
+      canvas.height = Math.min(8000, Math.ceil(Math.max(...points.map((p) => p.y)) + margin) - top);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.translate(-left, -top);
+      this.strokeSliderBody(ctx, points, this.skin.sliderTrack ?? this.colour(o));
+      body = { canvas, x: left, y: top, key };
+      if (whole) {
+        this.bodies.set(o, body);
+        // Only the sliders around the current moment are kept.
+        if (this.bodies.size > 40) this.bodies.delete(this.bodies.keys().next().value!);
+      }
     }
-    const ctx = this.layer.getContext("2d");
-    if (!ctx) return;
-    ctx.clearRect(0, 0, this.layer.width, this.layer.height);
-    this.strokeSliderBody(ctx, o);
     this.ctx.save();
     this.ctx.globalAlpha = Math.min(1, alpha) * 0.7;
-    this.ctx.drawImage(this.layer, 0, 0);
+    this.ctx.drawImage(body.canvas, body.x, body.y);
     this.ctx.restore();
   }
 
-  private strokeSliderBody(ctx: CanvasRenderingContext2D, o: HitObject): void {
-    const off = this.offset(o);
+  /** Border, then the track from its darker edge to its lighter middle, as osu! shades it. */
+  protected strokeSliderBody(ctx: CanvasRenderingContext2D, points: Point[], track: string): void {
     const width = this.radius * 2 * this.scale;
-    ctx.save();
+    const [r, g, b] = (track.match(/\d+/g) ?? ["0", "0", "0"]).map(Number) as [number, number, number];
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     ctx.beginPath();
-    o.path.forEach((p, i) => (i ? ctx.lineTo(this.X(p.x - off), this.Y(p.y - off)) : ctx.moveTo(this.X(p.x - off), this.Y(p.y - off))));
+    points.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    // A slider with no length is a dot, not nothing.
+    if (points.length === 1) ctx.lineTo(points[0].x + 0.01, points[0].y);
     ctx.strokeStyle = this.skin.sliderBorder;
-    ctx.lineWidth = width * 0.97;
+    ctx.lineWidth = width * 0.96;
     ctx.stroke();
-    ctx.strokeStyle = this.skin.sliderTrack;
-    ctx.lineWidth = width * 0.84;
-    ctx.stroke();
-    ctx.globalAlpha = 0.35;
-    ctx.strokeStyle = "rgb(48,48,56)";
-    ctx.lineWidth = width * 0.45;
-    ctx.stroke();
-    ctx.restore();
+    const STEPS = 12;
+    for (let i = 0; i < STEPS; i++) {
+      const k = i / (STEPS - 1);
+      const shade = (c: number) => Math.round((c / 1.1) * (1 - k) + Math.min(255, c * 1.125 + 48) * k);
+      ctx.strokeStyle = `rgb(${shade(r)},${shade(g)},${shade(b)})`;
+      ctx.lineWidth = width * 0.83 * (1 - k * 0.92);
+      ctx.stroke();
+    }
   }
 
-  private drawTicks(o: HitObject, t: number, alpha: number): void {
-    const tick = this.skin.images.sliderscorepoint;
+  protected drawTicks(o: HitObject, t: number, alpha: number): void {
+    const tick = this.image("sliderscorepoint");
     if (!tick || o.tickDist <= 0 || o.tickDist >= o.length) return;
     if (t >= o.time && Math.floor((t - o.time) / o.slideTime) % 2 === 1) return;
     const ball = t < o.time ? -1 : (((Math.min(t, o.endTime) - o.time) / o.slideTime) % 1) * o.length;
@@ -559,7 +632,7 @@ export class AutoPlayer {
     for (let d = o.tickDist; d < o.length - 10; d += o.tickDist) {
       if (d <= ball) continue;
       const p = pointAt(o, d);
-      this.sprite(tick, p.x - off, p.y - off, (this.radius / 64) * 0.8, alpha);
+      this.sprite(tick, p.x - off, p.y - this.offsetY(o), (this.radius / 64) * 0.8, alpha);
     }
   }
 
@@ -567,9 +640,8 @@ export class AutoPlayer {
    * Reverse arrows at each end that still has a turn to come: at the tail before the
    * slider is hit, and at the head too once the ball has left it.
    */
-  private drawReverseArrows(o: HitObject, t: number, alpha: number): void {
+  protected drawReverseArrows(o: HitObject, t: number, alpha: number): void {
     if (o.slides < 2 || t >= o.endTime || alpha <= 0) return;
-    const images = this.skin.images;
     const off = this.offset(o);
     const flip = this.mods.hr ? -1 : 1;
     const pulse = 1 + 0.12 * Math.max(0, 1 - ((((t % o.beat) + o.beat) % o.beat) / o.beat) * 2);
@@ -586,14 +658,14 @@ export class AutoPlayer {
       const q = pointAt(o, atEnd ? o.length - near : near);
       // Pointing back along the slider; a slider with no length points left.
       const angle = near > 0.5 ? Math.atan2((q.y - e.y) * flip, q.x - e.x) : Math.PI;
-      this.sprite(images["reversearrow@2x"], e.x - off, e.y - off, (this.radius / 64) * 0.5 * pulse, alpha, angle);
+      this.sprite(this.image("reversearrow"), e.x - off, e.y - this.offsetY(o), (this.radius / 64) * pulse, alpha, angle);
     };
     if (tailTurn) draw(true);
     if (headTurn && t >= o.time) draw(false);
   }
 
   /** Opacity of a note: fades in, and with HD fades out before it is hit. */
-  private opacity(o: HitObject, t: number): number {
+  protected opacity(o: HitObject, t: number): number {
     const appear = o.time - this.preempt;
     if (this.mods.hd) {
       const fadeIn = this.preempt * 0.4;
@@ -607,18 +679,17 @@ export class AutoPlayer {
     return Math.max(0, Math.min(inAlpha, out));
   }
 
-  private draw(): void {
+  protected draw(): void {
     if (this.map.mode !== 0) {
       // taiko, catch, mania: their own playfields (player/modes.ts).
-      const view = { ctx: this.ctx, width: this.canvas.width, height: this.canvas.height, dpr: this.dpr, colours: this.skin.colours };
+      const view = { ctx: this.ctx, width: this.canvas.width, height: this.canvas.height, dpr: this.dpr, colours: this.colours };
       if (this.map.mode === 1) drawTaiko(view, this.map, this.time);
-      else if (this.map.mode === 2) drawCatch(view, this.map, this.time, this.preempt);
+      else if (this.map.mode === 2) drawCatch(view, this.map, this.time, this.preempt, undefined, this.mods.hr);
       else drawMania(view, this.map, this.time, 1);
       return;
     }
     const ctx = this.ctx;
     const t = this.time;
-    const images = this.skin.images;
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
 
     const objs = this.map.objects;
@@ -637,14 +708,7 @@ export class AutoPlayer {
       const p = this.startPos(o);
       if (o.kind === "spinner") {
         if (t > o.endTime) continue;
-        const k = Math.max(0, Math.min(1, (t - o.time) / (o.endTime - o.time || 1)));
-        const size = 384 / 1.1 / (images["spinner-circle"]?.width || 689);
-        const a = t > o.time ? (t - o.time) / 90 : 0;
-        const fade = Math.min(1, (t - (o.time - this.preempt)) / this.fadeIn);
-        this.sprite(images["spinner-glow"], 256, 192, size, fade * 0.35 * k);
-        this.sprite(images["spinner-background"], 256, 192, size, fade * 0.8);
-        this.sprite(images["spinner-circle"], 256, 192, size, fade, a);
-        this.sprite(images["spinner-approachcircle"], 256, 192, size * 1.7 * (1 - k) + 0.01, fade);
+        this.drawSpinner(o, t, t > o.time ? (t - o.time) / 90 : 0, Math.max(0, Math.min(1, (t - o.time) / (o.endTime - o.time || 1))));
         continue;
       }
       if (o.kind === "slider") {
@@ -662,8 +726,8 @@ export class AutoPlayer {
         if (t >= o.time && t <= o.endTime) {
           const b = this.objectPos(o, t);
           const grow = Math.min(1, (t - o.time) / 120);
-          this.sprite(images["sliderfollowcircle@2x"], b.x, b.y, (this.radius / 64) * 0.5 * (0.6 + 0.4 * grow), grow);
-          this.sprite(tinted(this.skin, "sliderb0@2x", this.colour(o)), b.x, b.y, (this.radius / 64) * 0.5, 1);
+          this.sprite(this.image("sliderfollowcircle", t - o.time), b.x, b.y, (this.radius / 64) * (0.6 + 0.4 * grow), grow);
+          this.drawBall(o, t, b);
         }
       } else if (t <= o.time) {
         this.drawHitCircle(o, p, alpha, false);
@@ -681,12 +745,35 @@ export class AutoPlayer {
     this.drawCombo(combo);
   }
 
-  private drawCursor(t: number): void {
-    const images = this.skin.images;
+  protected drawSpinner(o: HitObject, t: number, angle: number, progress: number): void {
+    const { sprites } = this.skin;
+    const fade = Math.min(1, (t - (o.time - this.preempt)) / this.fadeIn);
+    const left = Math.max(0, Math.min(1, (t - o.time) / (o.endTime - o.time || 1)));
+    // Skins draw spinners on a 1024 × 768 screen: 0.625 brings that back to the playfield.
+    const size = sprites["spinner-circle"] ? Math.min(0.625, 349 / (sprites["spinner-circle"][0].h || 689)) : 0.625;
+    this.sprite(this.image("spinner-glow"), 256, 192, size, fade * 0.35 * progress);
+    this.sprite(this.image("spinner-background"), 256, 192, size, fade * 0.8);
+    this.sprite(this.image("spinner-bottom"), 256, 192, size, fade, angle / 3);
+    this.sprite(this.image("spinner-top"), 256, 192, size, fade, angle / 2);
+    this.sprite(this.image("spinner-middle2"), 256, 192, size, fade, angle);
+    this.sprite(this.image("spinner-middle"), 256, 192, size, fade);
+    this.sprite(this.image("spinner-circle"), 256, 192, size, fade, angle);
+    const ring = this.image("spinner-approachcircle");
+    if (ring && !this.mods.hd) this.sprite(ring, 256, 192, (size * 1.7 * 349 * (1 - left)) / (ring.h * size || 1) + 0.01, fade);
+  }
+
+  protected drawBall(o: HitObject, t: number, at: Point): void {
+    const list = this.skin.sprites.sliderb;
+    if (!list?.length) return;
+    const frame = list.length > 1 ? Math.floor(((t - o.time) / 1000) * 60) % list.length : 0;
+    this.sprite(this.skin.tintBall ? tinted(this.skin, "sliderb", this.colour(o), frame) : list[frame], at.x, at.y, this.radius / 64, 1);
+  }
+
+  protected drawCursor(t: number): void {
     const step = 4 * this.mods.rate;
     const points: Point[] = [];
     for (let back = 0; back <= 110 * this.mods.rate; back += step) points.push(this.cursorAt(t - back));
-    const trail = images.cursortrail;
+    const trail = this.image("cursortrail");
     for (let i = points.length - 1; i >= 1; i--) {
       const a = points[i];
       const b = points[i - 1];
@@ -697,23 +784,39 @@ export class AutoPlayer {
         this.sprite(trail, a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, 0.62, life * 0.9);
       }
     }
-    this.sprite(images.cursor, points[0].x, points[0].y, 0.62, 1);
+    this.sprite(this.image("cursor"), points[0].x, points[0].y, 0.62, 1);
   }
 
-  private drawCombo(n: number): void {
-    const images = this.skin.images;
-    const digits = String(n)
-      .split("")
-      .map((d) => images[`berlin-${d}`]);
-    if (images["score-x"]) digits.push(images["score-x"]);
-    const h = 30 * this.dpr;
-    let x = 12 * this.dpr;
-    const y = this.canvas.height - h - 10 * this.dpr;
-    for (const d of digits) {
-      if (!d) continue;
-      const w = (d.width / d.height) * h;
-      this.ctx.drawImage(d, x, y, w, h);
-      x += w - 2 * this.dpr;
+  /** A number in one of the skin's fonts. `x` is its left edge, or its right one with `right`. Returns its width. */
+  protected drawDigits(text: string, font: "combo" | "score", x: number, y: number, height: number, right = false, alpha = 1): number {
+    const names: Record<string, string> = { ".": "score-dot", ",": "score-comma", "%": "score-percent", x: "combo-x" };
+    const signs = [...text].map((sign) => this.image(names[sign] ?? `${font}-${sign}`)).filter((sign): sign is Sprite => sign != null && sign.h > 0);
+    const tallest = this.image(`${font}-0`)?.h || 1;
+    const k = height / tallest;
+    const overlap = (font === "combo" ? this.skin.comboOverlap : this.skin.scoreOverlap) * k;
+    const total = signs.reduce((sum, sign) => sum + sign.w * k - overlap, overlap);
+    let at = right ? x - total : x;
+    this.ctx.save();
+    this.ctx.globalAlpha = alpha;
+    for (const sign of signs) {
+      // Signs smaller than the digits (dot, comma, x) stand on the same line.
+      this.ctx.drawImage(sign.image, at, y + (tallest - sign.h) * k, sign.w * k, sign.h * k);
+      at += sign.w * k - overlap;
     }
+    this.ctx.restore();
+    return total;
   }
+
+  protected drawCombo(n: number): void {
+    const h = 30 * this.dpr;
+    this.drawDigits(`${n}x`, "combo", 12 * this.dpr, this.canvas.height - h - 10 * this.dpr, h);
+  }
+}
+
+/** The part of a slider's path between two shares of its length. */
+function partOf(o: HitObject, from: number, to: number): Point[] {
+  const a = from * o.length;
+  const b = to * o.length;
+  const inside = o.path.filter((_, i) => (o.cum[i] ?? 0) > a && (o.cum[i] ?? 0) < b);
+  return [pointAt(o, a), ...inside, pointAt(o, b)];
 }

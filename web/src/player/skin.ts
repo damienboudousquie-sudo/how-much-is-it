@@ -1,70 +1,87 @@
-/** The vv_idke_trail skin, served from /skin/vv/. Loaded once, on first use of the player. */
+import { Zip } from "./zip";
 
-const BASE = "/skin/vv/";
+/**
+ * Skins: vv_idke_trail, served by the site, and any .osk file. Both end up as the same set of
+ * sprites, named after osu!'s own files, whatever fonts or folders the skin uses.
+ */
 
-const IMAGES = [
-  "hitcircle",
-  "hitcircleoverlay",
-  "approachcircle",
-  "cursor",
-  "cursortrail",
-  "reversearrow@2x",
-  "sliderb0@2x",
-  "sliderfollowcircle@2x",
-  "sliderscorepoint",
-  "sliderstartcircleoverlay",
-  "spinner-circle",
-  "spinner-approachcircle",
-  "spinner-background",
-  "spinner-glow",
-  "score-x",
-  ...Array.from({ length: 10 }, (_, i) => `default-${i}`),
-  ...Array.from({ length: 10 }, (_, i) => `berlin-${i}`),
-];
-
-const SOUNDS = [
-  "normal-hitnormal",
-  "normal-hitclap",
-  "normal-hitwhistle",
-  "normal-hitfinish",
-  "normal-slidertick",
-  "soft-hitnormal",
-  "soft-hitclap",
-  "soft-hitwhistle",
-  "soft-hitfinish",
-  "drum-hitnormal",
-  "drum-hitclap",
-  "drum-hitwhistle",
-  "drum-hitfinish",
-];
+/** A picture and its size in osu! units: a "@2x" file is drawn at half its pixels. */
+export interface Sprite {
+  image: CanvasImageSource;
+  w: number;
+  h: number;
+}
 
 export interface Skin {
-  images: Record<string, HTMLImageElement>;
+  name: string;
+  author: string;
+  /** Pictures by name; several when the skin animates them. */
+  sprites: Record<string, Sprite[]>;
   /** Raw sound files, decoded once an AudioContext exists. */
   sounds: Record<string, ArrayBuffer>;
   colours: string[];
   sliderBorder: string;
-  sliderTrack: string;
+  /** Null: the track takes the combo colour, as osu! does. */
+  sliderTrack: string | null;
   hitCircleOverlap: number;
+  scoreOverlap: number;
+  comboOverlap: number;
+  /** The number is drawn under the overlay (true) or over it. */
+  overlayAboveNumber: boolean;
+  cursorCentre: boolean;
+  cursorRotate: boolean;
+  cursorExpand: boolean;
+  tintBall: boolean;
+  /** Pictures per second of the animations; null: osu!'s own pace. */
+  framerate: number | null;
 }
+
+const BASE = "/skin/vv/";
+
+/** File on the site → name in osu!. */
+const OWN: Record<string, string> = {
+  hitcircle: "hitcircle",
+  hitcircleoverlay: "hitcircleoverlay",
+  approachcircle: "approachcircle",
+  cursor: "cursor",
+  cursortrail: "cursortrail",
+  "reversearrow@2x": "reversearrow",
+  "sliderb0@2x": "sliderb",
+  "sliderfollowcircle@2x": "sliderfollowcircle",
+  sliderscorepoint: "sliderscorepoint",
+  sliderstartcircleoverlay: "sliderstartcircleoverlay",
+  "spinner-circle": "spinner-circle",
+  "spinner-approachcircle": "spinner-approachcircle",
+  "spinner-background": "spinner-background",
+  "spinner-glow": "spinner-glow",
+  "score-x": "combo-x",
+  ...Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`default-${i}`, `default-${i}`])),
+  ...Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`berlin-${i}`, `combo-${i}`])),
+};
+
+const SETS = ["normal", "soft", "drum"];
+const HITS = ["hitnormal", "hitclap", "hitwhistle", "hitfinish", "slidertick"];
+const SOUNDS = SETS.flatMap((set) => HITS.map((hit) => `${set}-${hit}`)).filter((name) => name !== "soft-slidertick" && name !== "drum-slidertick");
 
 let loading: Promise<Skin> | null = null;
 
+/** The skin of the site: vv_idke_trail. Loaded once, on first use of a player. */
 export function loadSkin(): Promise<Skin> {
   loading ??= (async () => {
-    const images: Record<string, HTMLImageElement> = {};
+    const sprites: Record<string, Sprite[]> = {};
     const sounds: Record<string, ArrayBuffer> = {};
     await Promise.all([
-      ...IMAGES.map(
-        (name) =>
+      ...Object.entries(OWN).map(
+        ([file, name]) =>
           new Promise<void>((done) => {
             const image = new Image();
             image.onload = () => {
-              images[name] = image;
+              const k = file.endsWith("@2x") ? 0.5 : 1;
+              sprites[name] = [{ image, w: image.width * k, h: image.height * k }];
               done();
             };
             image.onerror = () => done();
-            image.src = `${BASE}${name}.png`;
+            image.src = `${BASE}${file}.png`;
           }),
       ),
       ...SOUNDS.map(async (name) => {
@@ -76,38 +93,320 @@ export function loadSkin(): Promise<Skin> {
         }
       }),
     ]);
-    return {
-      images,
+    // Its × is drawn far bigger than its digits.
+    for (const sprite of sprites["combo-x"] ?? []) {
+      sprite.w *= 0.68;
+      sprite.h *= 0.68;
+    }
+    return complete({
+      name: "vv_idke_trail",
+      author: "[Garin] + Aristia + Various",
+      sprites,
       sounds,
       colours: ["rgb(26,116,242)", "rgb(164,32,240)", "rgb(37,185,239)", "rgb(23,209,116)", "rgb(255,75,255)"],
       sliderBorder: "rgb(120,120,120)",
       sliderTrack: "rgb(3,3,12)",
       hitCircleOverlap: 6,
-    };
+      scoreOverlap: 2,
+      comboOverlap: 2,
+      overlayAboveNumber: true,
+      cursorCentre: true,
+      cursorRotate: false,
+      cursorExpand: false,
+      tintBall: true,
+      framerate: null,
+    });
   })();
   return loading;
 }
 
-const tints = new Map<string, HTMLCanvasElement>();
+/* ---------- .osk ---------- */
+
+/** Pictures the players draw. The ones marked true may be animated: name-0, name-1… */
+const WANTED: [string, boolean][] = [
+  ["hitcircle", false],
+  ["hitcircleoverlay", true],
+  ["sliderstartcircle", false],
+  ["sliderstartcircleoverlay", true],
+  ["approachcircle", false],
+  ["reversearrow", false],
+  ["sliderfollowcircle", true],
+  ["sliderscorepoint", false],
+  ["cursor", false],
+  ["cursormiddle", false],
+  ["cursortrail", false],
+  ["followpoint", true],
+  ["hit0", true],
+  ["hit50", true],
+  ["hit100", true],
+  ["hit300", true],
+  ["spinner-circle", false],
+  ["spinner-background", false],
+  ["spinner-approachcircle", false],
+  ["spinner-glow", false],
+  ["spinner-bottom", false],
+  ["spinner-top", false],
+  ["spinner-middle", false],
+  ["spinner-middle2", false],
+];
+
+const MAX_FRAMES = 60;
+const MAX_SIDE = 4096;
+
+function readIni(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  let section = "";
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.replace(/\/\/.*$/, "").trim();
+    const head = line.match(/^\[(.+)\]$/);
+    if (head) section = head[1]!.toLowerCase();
+    else if (section === "mania") continue;
+    else {
+      const at = line.indexOf(":");
+      if (at > 0) out[`${section}.${line.slice(0, at).trim().toLowerCase()}`] ??= line.slice(at + 1).trim();
+    }
+  }
+  return out;
+}
+
+const colour = (value: string | undefined): string | null => {
+  const parts = value?.split(",").map((part) => Number(part.trim()));
+  return parts && parts.length >= 3 && parts.slice(0, 3).every((part) => part >= 0 && part <= 255) ? `rgb(${parts.slice(0, 3).join(",")})` : null;
+};
+
+export async function skinFromOsk(bytes: ArrayBuffer, name: string, author = ""): Promise<Skin> {
+  const zip = new Zip(new Uint8Array(bytes));
+  // Some skins are zipped with their folder: everything is read from where skin.ini (or the circles) is.
+  const lower = zip.entries.map((entry) => ({ entry, path: entry.name.toLowerCase() }));
+  const anchor = lower.filter((item) => /(^|\/)(skin\.ini|hitcircle(@2x)?\.png)$/.test(item.path)).sort((a, b) => a.path.split("/").length - b.path.split("/").length)[0];
+  if (!anchor) throw new Error("skin");
+  const root = anchor.path.slice(0, anchor.path.lastIndexOf("/") + 1);
+  const files = new Map(lower.filter((item) => item.path.startsWith(root)).map((item) => [item.path.slice(root.length), item.entry]));
+
+  const iniFile = files.get("skin.ini");
+  const ini = iniFile ? readIni(new TextDecoder().decode(await zip.read(iniFile))) : {};
+
+  const picture = async (file: string): Promise<Sprite | null> => {
+    for (const [suffix, k] of [["@2x.png", 0.5], [".png", 1], ["@2x.jpg", 0.5], [".jpg", 1]] as const) {
+      const entry = files.get(file + suffix);
+      if (!entry) continue;
+      try {
+        const image = await createImageBitmap(new Blob([await zip.read(entry)]));
+        if (image.width > MAX_SIDE || image.height > MAX_SIDE) return null;
+        return { image, w: image.width * k, h: image.height * k };
+      } catch {
+        // A broken picture: the plain version, if the skin has one.
+      }
+    }
+    return null;
+  };
+  const exists = (file: string) => [".png", "@2x.png", ".jpg", "@2x.jpg"].some((suffix) => files.has(file + suffix));
+
+  const sprites: Record<string, Sprite[]> = {};
+  const frames = async (key: string, file: string, dash = "-") => {
+    const list: Sprite[] = [];
+    for (let i = 0; i < MAX_FRAMES && exists(`${file}${dash}${i}`); i++) {
+      const one = await picture(`${file}${dash}${i}`);
+      if (one) list.push(one);
+    }
+    if (list.length === 0) {
+      const one = await picture(file);
+      if (one) list.push(one);
+    }
+    if (list.length) sprites[key] = list;
+  };
+  const single = async (key: string, file: string) => {
+    const one = await picture(file);
+    if (one) sprites[key] = [one];
+  };
+  const font = (key: string, fallback: string) => (ini[`fonts.${key}`] || fallback).toLowerCase().replace(/\\/g, "/");
+  const circleFont = font("hitcircleprefix", "default");
+  const scoreFont = font("scoreprefix", "score");
+  const comboFont = font("comboprefix", "score");
+  await Promise.all([
+    ...WANTED.map(([file, animated]) => (animated ? frames(file, file) : single(file, file))),
+    frames("sliderb", "sliderb", ""),
+    ...Array.from({ length: 10 }, (_, i) => single(`default-${i}`, `${circleFont}-${i}`)),
+    ...Array.from({ length: 10 }, (_, i) => single(`score-${i}`, `${scoreFont}-${i}`)),
+    ...Array.from({ length: 10 }, (_, i) => single(`combo-${i}`, `${comboFont}-${i}`)),
+    single("score-dot", `${scoreFont}-dot`),
+    single("score-comma", `${scoreFont}-comma`),
+    single("score-percent", `${scoreFont}-percent`),
+    single("combo-x", `${comboFont}-x`),
+  ]);
+
+  const own = await loadSkin();
+  // A sound the skin leaves out is taken from the site's skin; an empty file means "no sound".
+  const sounds: Record<string, ArrayBuffer> = { ...own.sounds };
+  await Promise.all(
+    [...SETS.flatMap((set) => HITS.map((hit) => `${set}-${hit}`)), "combobreak"].map(async (sound) => {
+      const entry = [".wav", ".ogg", ".mp3"].map((suffix) => files.get(sound + suffix)).find(Boolean);
+      if (!entry) return;
+      try {
+        sounds[sound] = (await zip.read(entry)).buffer;
+      } catch {
+        // Keeps the site's own sound.
+      }
+    }),
+  );
+
+  const colours = Array.from({ length: 8 }, (_, i) => colour(ini[`colours.combo${i + 1}`])).filter((item): item is string => item != null);
+  const number = (key: string, fallback: number) => {
+    const value = Number(ini[key]);
+    return ini[key] != null && Number.isFinite(value) ? value : fallback;
+  };
+  return complete({
+    name: name || ini["general.name"] || "?",
+    author: author || ini["general.author"] || "",
+    sprites,
+    sounds,
+    // Combo1 is the second colour osu! uses: the first note takes the last of the list.
+    colours: colours.length ? [...colours.slice(1), colours[0]!] : ["rgb(255,192,0)", "rgb(0,202,0)", "rgb(18,124,255)", "rgb(242,24,57)"],
+    sliderBorder: colour(ini["colours.sliderborder"]) ?? "rgb(255,255,255)",
+    sliderTrack: colour(ini["colours.slidertrackoverride"]),
+    hitCircleOverlap: number("fonts.hitcircleoverlap", -2),
+    scoreOverlap: number("fonts.scoreoverlap", 0),
+    comboOverlap: number("fonts.combooverlap", 0),
+    overlayAboveNumber: (ini["general.hitcircleoverlayabovenumber"] ?? ini["general.hitcircleoverlayabovenumer"] ?? "1") !== "0",
+    cursorCentre: ini["general.cursorcentre"] !== "0",
+    cursorRotate: ini["general.cursorrotate"] !== "0",
+    cursorExpand: ini["general.cursorexpand"] !== "0",
+    tintBall: ini["general.allowsliderballtint"] === "1",
+    framerate: number("general.animationframerate", -1) > 0 ? number("general.animationframerate", -1) : null,
+  });
+}
+
+/* ---------- what a skin leaves out ---------- */
+
+function drawn(size: number, draw: (g: CanvasRenderingContext2D, middle: number) => void, wide = size): Sprite[] {
+  const canvas = document.createElement("canvas");
+  canvas.width = wide * 2;
+  canvas.height = size * 2;
+  const g = canvas.getContext("2d");
+  if (g) {
+    g.scale(2, 2);
+    draw(g, size / 2);
+  }
+  return [{ image: canvas, w: wide, h: size }];
+}
+
+const ring = (g: CanvasRenderingContext2D, middle: number, radius: number, width: number, style: string) => {
+  g.beginPath();
+  g.arc(middle, middle, radius, 0, Math.PI * 2);
+  g.lineWidth = width;
+  g.strokeStyle = style;
+  g.stroke();
+};
+
+const disc = (g: CanvasRenderingContext2D, middle: number, radius: number, style: string) => {
+  g.beginPath();
+  g.arc(middle, middle, radius, 0, Math.PI * 2);
+  g.fillStyle = style;
+  g.fill();
+};
+
+const letter = (text: string, size: number, wide: number, style = "#fff", weight = 800) =>
+  drawn(
+    size,
+    (g) => {
+      g.font = `${weight} ${size * 0.86}px Inter, system-ui, sans-serif`;
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillStyle = style;
+      g.fillText(text, wide / 2, size * 0.54);
+    },
+    wide,
+  );
+
+/** Plain shapes for the pictures a skin does not have (osu! would take them from its default skin). */
+function complete(skin: Skin): Skin {
+  const { sprites } = skin;
+  const need = (name: string, make: () => Sprite[]) => {
+    if (!sprites[name]?.length) sprites[name] = make();
+  };
+  if (!sprites.hitcircle) sprites.hitcircleoverlay ??= drawn(128, (g, m) => ring(g, m, 56, 5, "#fff"));
+  need("hitcircle", () => drawn(128, (g, m) => disc(g, m, 57, "#e9e9e9")));
+  need("hitcircleoverlay", () => drawn(128, () => undefined));
+  need("approachcircle", () => drawn(128, (g, m) => ring(g, m, 60, 4, "#fff")));
+  need("reversearrow", () =>
+    drawn(128, (g, m) => {
+      g.beginPath();
+      g.moveTo(m - 18, m - 26);
+      g.lineTo(m + 14, m);
+      g.lineTo(m - 18, m + 26);
+      g.lineWidth = 11;
+      g.lineJoin = "round";
+      g.lineCap = "round";
+      g.strokeStyle = "#fff";
+      g.stroke();
+    }),
+  );
+  need("sliderb", () => drawn(128, (g, m) => ring(g, m, 50, 8, "#fff")));
+  need("sliderfollowcircle", () => drawn(256, (g, m) => ring(g, m, 118, 6, "rgba(255,255,255,.75)")));
+  need("sliderscorepoint", () => drawn(16, (g, m) => disc(g, m, 6, "#fff")));
+  if (!sprites.cursor) {
+    sprites.cursor = drawn(56, (g, m) => {
+      disc(g, m, 24, "rgba(255,102,171,.35)");
+      disc(g, m, 13, "#fff");
+    });
+    sprites.cursortrail ??= drawn(20, (g, m) => disc(g, m, 7, "rgba(255,142,196,.8)"));
+  }
+  if (!sprites["spinner-circle"] && !sprites["spinner-bottom"] && !sprites["spinner-top"]) {
+    sprites["spinner-circle"] = drawn(512, (g, m) => {
+      ring(g, m, 240, 6, "rgba(255,255,255,.7)");
+      for (let i = 0; i < 6; i++) {
+        g.save();
+        g.translate(m, m);
+        g.rotate((i * Math.PI) / 3);
+        g.fillStyle = "rgba(255,255,255,.35)";
+        g.fillRect(-3, 40, 6, 150);
+        g.restore();
+      }
+      disc(g, m, 12, "#fff");
+    });
+  }
+  need("spinner-approachcircle", () => drawn(384, (g, m) => ring(g, m, 186, 5, "#fff")));
+  need("hit0", () => letter("×", 92, 92, "#ff4d5e", 900));
+  need("hit50", () => letter("50", 44, 70, "#ffcc4d"));
+  need("hit100", () => letter("100", 44, 90, "#7be36b"));
+  need("hit300", () => letter("300", 44, 90, "#66ccff"));
+  for (let i = 0; i < 10; i++) {
+    need(`default-${i}`, () => letter(String(i), 52, 34));
+    need(`score-${i}`, () => letter(String(i), 46, 29));
+    need(`combo-${i}`, () => sprites[`score-${i}`]!);
+  }
+  need("score-dot", () => letter(".", 46, 14));
+  need("score-comma", () => letter(",", 46, 14));
+  need("score-percent", () => letter("%", 46, 42));
+  need("combo-x", () => letter("x", 46, 28));
+  return skin;
+}
+
+const tints = new WeakMap<Skin, Map<string, Sprite>>();
 
 /** A copy of a sprite multiplied by a colour, as osu! tints hit circles with the combo colour. */
-export function tinted(skin: Skin, name: string, colour: string): CanvasImageSource | undefined {
-  const source = skin.images[name];
-  if (!source) return undefined;
-  const key = `${name}|${colour}`;
-  let canvas = tints.get(key);
-  if (canvas) return canvas;
-  canvas = document.createElement("canvas");
-  canvas.width = source.width;
-  canvas.height = source.height;
+export function tinted(skin: Skin, name: string, tint: string, frame = 0): Sprite | undefined {
+  const list = skin.sprites[name];
+  const source = list?.[frame % list.length];
+  if (!source || source.w < 1 || source.h < 1) return source;
+  let known = tints.get(skin);
+  if (!known) tints.set(skin, (known = new Map()));
+  const key = `${name}|${frame}|${tint}`;
+  const kept = known.get(key);
+  if (kept) return kept;
+  const canvas = document.createElement("canvas");
+  const { width, height } = source.image as HTMLCanvasElement;
+  canvas.width = width;
+  canvas.height = height;
   const g = canvas.getContext("2d");
   if (!g) return source;
-  g.drawImage(source, 0, 0);
+  g.drawImage(source.image, 0, 0);
   g.globalCompositeOperation = "multiply";
-  g.fillStyle = colour;
-  g.fillRect(0, 0, canvas.width, canvas.height);
+  g.fillStyle = tint;
+  g.fillRect(0, 0, width, height);
   g.globalCompositeOperation = "destination-in";
-  g.drawImage(source, 0, 0);
-  tints.set(key, canvas);
-  return canvas;
+  g.drawImage(source.image, 0, 0);
+  const made = { image: canvas, w: source.w, h: source.h };
+  known.set(key, made);
+  return made;
 }

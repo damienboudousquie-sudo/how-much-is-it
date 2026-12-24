@@ -6,7 +6,7 @@ import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyReply } from "fastify";
 import { apiKeyConfigured, mirrorHealth, rankForPp } from "./osuApi";
-import { apiMode, InputError, type Mode } from "@osu-pp/shared";
+import { apiMode, InputError, type Mode, type SkinsResponse } from "@osu-pp/shared";
 import { parseCalculate, parseDiscover, parseLookup } from "./body";
 import { host, port, repoRoot } from "./env";
 import { AppError } from "./errors";
@@ -20,7 +20,8 @@ import { mapInfos } from "./mapMeta";
 import { registerPages } from "./pages";
 import { publicPlayer } from "./players";
 import { popularMaps } from "./popular";
-import { parseReplay, replayPp } from "./replay";
+import { skinList } from "./skins";
+import { livePp, parseLive, parseReplay, replayPp } from "./replay";
 import { deleteAccount, startHistoryJob } from "./account";
 import { completeLogin, loginErrorCookie, loginRedirect, logout, me, publicUrl, SESSION_MAX_AGE, sessionCookie, sessionFromCookie, setMarks, stateCookie, stateFromCookie } from "./account";
 import { handleShutdown } from "./shutdown";
@@ -28,7 +29,7 @@ import { bindLang, tr } from "./locale";
 import { exportPacked } from "./patternStore";
 import { fetchBeatmapText } from "./beatmapCache";
 import { mapAudio } from "./audio";
-import { recommend } from "./recommend";
+import { askedCombo, recommend } from "./recommend";
 import { neighbourStats, startNeighbourCrawler } from "./neighbors";
 import { avatarBytes, coverBytes, flagBytes, profileInsights, publicInsights } from "./profile";
 import { readStats, recordEvent, recordHit, recordLeave } from "./stats";
@@ -58,10 +59,10 @@ const SECURITY_HEADERS: [string, string][] = [
       "default-src 'self'",
       "script-src 'self'",
       "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: blob: https://assets.ppy.sh https://a.ppy.sh https://i.ppy.sh https://osu.ppy.sh",
+      "img-src 'self' data: blob: https://dl.issou.best https://assets.ppy.sh https://a.ppy.sh https://i.ppy.sh https://osu.ppy.sh",
       "media-src 'self' blob: https://b.ppy.sh",
       "font-src 'self'",
-      "connect-src 'self' blob:",
+      "connect-src 'self' blob: https://dl.issou.best",
       "object-src 'none'",
       "base-uri 'self'",
       "form-action 'self'",
@@ -309,7 +310,7 @@ app.get("/api/recommend", async (request, reply) => {
     reply.header("cache-control", "no-store");
     const raw = String((request.query as { skip?: string }).skip ?? "");
     const skip = new Set(raw.split(",").slice(0, 400).map(Number).filter((id) => Number.isInteger(id) && id > 0));
-    return await recommend(sessionFromCookie(request.headers.cookie), skip, askedMode(request.query));
+    return await recommend(sessionFromCookie(request.headers.cookie), skip, askedMode(request.query), askedCombo((request.query as { mods?: unknown }).mods));
   } catch (error) {
     return sendError(reply, error);
   }
@@ -402,6 +403,20 @@ app.post("/api/replay", async (request, reply) => {
 });
 
 /** Checksums of maps, to build an osu! collection in the browser. */
+/** pp all along a replay, from what the browser read in it. */
+app.post("/api/replay/live", async (request, reply) => {
+  try {
+    return await livePp(parseLive(request.body));
+  } catch (error) {
+    return sendError(reply, error);
+  }
+});
+
+app.get("/api/skins", async (_request, reply): Promise<SkinsResponse> => {
+  reply.header("cache-control", "public, max-age=3600");
+  return { skins: await skinList() };
+});
+
 app.post("/api/collection", async (request, reply) => {
   try {
     const raw = (request.body as { ids?: unknown } | null)?.ids;

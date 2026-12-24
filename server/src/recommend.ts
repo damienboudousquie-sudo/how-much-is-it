@@ -53,6 +53,8 @@ interface SsInfo {
   pp: number;
   bpm: number;
   length: number;
+  stars: number;
+  ar: number | null;
 }
 const ssCache = new Map<string, SsInfo | null>();
 
@@ -62,7 +64,7 @@ async function ssInfo(beatmapId: number, mods: readonly string[], mode: Mode = "
   let value: SsInfo | null = null;
   try {
     const result = await calculatePlay({ beatmapId, mode, mods: [...mods], clockRate: null, accuracy: 100, combo: null, misses: 0 }, mode, 0, true);
-    value = result.score.pp > 0 ? { pp: result.score.pp, bpm: result.stats.bpm, length: result.stats.lengthSeconds } : null;
+    value = result.score.pp > 0 ? { pp: result.score.pp, bpm: result.stats.bpm, length: result.stats.lengthSeconds, stars: result.stats.stars, ar: result.stats.ar } : null;
   } catch (error) {
     // A download that failed is asked again next time; only a map that cannot be computed is kept.
     if (!isPermanent(error)) return null;
@@ -151,8 +153,39 @@ function sample<T extends { score: number }>(list: T[], count: number): T[] {
   return out;
 }
 
-export async function recommend(sessionId: string | undefined, skip: ReadonlySet<number> = new Set(), askedMode?: Mode): Promise<RecommendResponse> {
-  return recommendFor(await playerData(sessionId, askedMode), skip);
+export async function recommend(sessionId: string | undefined, skip: ReadonlySet<number> = new Set(), askedMode?: Mode, asked?: readonly string[] | null): Promise<RecommendResponse> {
+  return recommendFor(await playerData(sessionId, askedMode), skip, 40, asked);
+}
+
+/** Mods asked for by the player, as one combination: "HDDT", "NM"… Null when nothing (or nothing possible) is asked. */
+export function askedCombo(value: unknown): string[] | null {
+  if (typeof value !== "string" || !value) return null;
+  if (value.toUpperCase() === "NM") return [];
+  const mods = comboOf(value.toUpperCase().match(/.{2}/g) ?? []);
+  if (mods.length === 0 || (mods.includes("HR") && mods.includes("EZ")) || (mods.includes("DT") && mods.includes("HT"))) return null;
+  return mods;
+}
+
+/** Combinations the pp lists always have ready. The others are worked out from the closest of these. */
+const LISTED = new Set(["NM", "HD", "HR", "DT", "HDHR", "HDDT"]);
+
+/**
+ * Where to look for maps with any combination: a list that is ready, and about how many times
+ * its pp the combination gives (measured on ranked maps). The exact pp is calculated afterwards.
+ */
+export function listFor(combo: readonly ModKey[], mode: Mode): { mods: ModKey[]; factor: number; rate: number } {
+  if (LISTED.has(combo.join("") || "NM")) return { mods: [...combo], factor: 1, rate: 1 };
+  const has = (mod: ModKey) => combo.includes(mod);
+  let mods = combo.filter((mod) => mod !== "EZ" && mod !== "HT" && mod !== "FL");
+  let factor = 1;
+  if (mods.includes("HR") && mods.includes("DT")) {
+    mods = mods.filter((mod) => mod !== "HR");
+    factor *= mode === "mania" ? 1 : 1.38;
+  }
+  if (has("EZ")) factor *= 0.77 * (has("HD") && mode === "osu" ? 1.25 : 1) * (has("DT") ? 0.88 : 1);
+  if (has("HT")) factor *= mode === "osu" ? 0.51 : 0.6;
+  if (has("FL")) factor *= { osu: 1.45, taiko: 1.1, catch: 1.5, mania: 1 }[mode];
+  return { mods, factor, rate: has("HT") ? 0.75 : 1 };
 }
 
 /**
@@ -171,8 +204,8 @@ function dislikeFactor(hit: DiscoverHit, no: readonly PinInfo[]): number {
   return Math.max(0.25, factor);
 }
 
-/** The same for any player (Discord bot). `count`: how many maps to return. */
-export async function recommendFor(account: PlayerAccount, skip: ReadonlySet<number> = new Set(), count = 40): Promise<RecommendResponse> {
+/** The same for any player (Discord bot). `count`: how many maps to return. `asked`: only this mod combination, whatever the top is played with. */
+export async function recommendFor(account: PlayerAccount, skip: ReadonlySet<number> = new Set(), count = 40, asked: readonly string[] | null = null): Promise<RecommendResponse> {
   const RESULTS = count;
   const { top, marks, mode, profile: player } = account;
   const disliked = Object.entries(marks)
@@ -257,7 +290,9 @@ export async function recommendFor(account: PlayerAccount, skip: ReadonlySet<num
     const mine = reads.filter((read) => read.group === group);
     const source = mine.length ? mine : reads;
     const groupCombos = shares(source.map((read) => ({ key: read.combo, weight: 1 })));
-    const combos = (groupCombos.length ? groupCombos : comboShares).filter((item, index) => index === 0 || item.share >= 0.15).slice(0, 3);
+    const combos = asked
+      ? [{ key: asked.join("") || "NM", share: 1 }]
+      : (groupCombos.length ? groupCombos : comboShares).filter((item, index) => index === 0 || item.share >= 0.15).slice(0, 3);
     let styles: ConcreteStyle[];
     if (!standard) styles = [];
     else if (group !== "hybrid") styles = [group];
@@ -294,24 +329,47 @@ export async function recommendFor(account: PlayerAccount, skip: ReadonlySet<num
   const played = new Set(plays.map((play) => play.beatmapId));
   type Pick = RecommendHit & { score: number; slice: number; group: Group; sim: number };
   const picked = new Map<number, Pick>();
+  // Maps whose pp is only an estimate until our calculator has read them.
+  const rough = new Set<number>();
+  // A list asked for the first time is still on its way: worth a few seconds rather than an empty page.
+  const patience = Date.now() + 14_000;
+  const search = async (request: DiscoverRequest, only?: ReadonlySet<number>) => {
+    for (;;) {
+      const answer = await discover(request, undefined, only);
+      if (!answer.catalog || answer.results.length >= 30 || Date.now() > patience) return answer;
+    }
+  };
   for (const target of plan) {
     for (const combo of target.combos) {
-      const mods = combo.key === "NM" ? [] : (PP_MODS.filter((mod) => combo.key.includes(mod)) as ModKey[]);
+      const wantedMods = combo.key === "NM" ? [] : comboOf(combo.key.match(/.{2}/g) ?? []);
+      const list = listFor(wantedMods, mode);
+      const { mods, factor } = list;
+      const estimated = mods.length !== wantedMods.length;
+      const seen = (hit: DiscoverHit): DiscoverHit =>
+        estimated
+          ? {
+              ...hit,
+              mods: wantedMods,
+              pp: hit.pp * factor,
+              bpm: hit.bpm && hit.bpm * list.rate,
+              lengthSeconds: hit.lengthSeconds && Math.round(hit.lengthSeconds / list.rate),
+            }
+          : hit;
       for (const [slice, range] of slices.entries()) {
         let offset = 0;
         for (let page = 0; page < 2; page++) {
-          const answer = await discover({
+          const answer = await search({
             query: "",
             mode,
             styles: target.styles,
             mods: modRecord(mods),
-            ppMin: range.min,
-            ppMax: range.max,
+            ppMin: Math.floor(range.min / factor),
+            ppMax: Math.ceil(range.max / factor),
             offset,
             sort: [{ key: "farm", dir: "desc" }],
             ranges: emptyRanges(),
           });
-          for (const hit of answer.results) consider(hit, combo.share, slice, target);
+          for (const hit of answer.results) consider(seen(hit), combo.share, slice, target, estimated);
           if (!answer.hasMore) break;
           offset = answer.nextOffset;
         }
@@ -324,12 +382,11 @@ export async function recommendFor(account: PlayerAccount, skip: ReadonlySet<num
       if (fromNeighbours.size > 0) {
         let offset = 0;
         for (let page = 0; page < 3; page++) {
-          const answer = await discover(
-            { query: "", mode, styles: target.styles, mods: modRecord(mods), ppMin: ssMin, ppMax: ssMax, offset, sort: [{ key: "farm", dir: "desc" }], ranges: emptyRanges() },
-            undefined,
+          const answer = await search(
+            { query: "", mode, styles: target.styles, mods: modRecord(mods), ppMin: Math.floor(ssMin / factor), ppMax: Math.ceil(ssMax / factor), offset, sort: [{ key: "farm", dir: "desc" }], ranges: emptyRanges() },
             fromNeighbours,
           );
-          for (const hit of answer.results) consider(hit, combo.share, sliceOf(hit.pp), target);
+          for (const hit of answer.results.map(seen)) consider(hit, combo.share, sliceOf(hit.pp), target, estimated);
           if (!answer.hasMore) break;
           offset = answer.nextOffset;
         }
@@ -341,7 +398,7 @@ export async function recommendFor(account: PlayerAccount, skip: ReadonlySet<num
     return Math.max(0, Math.min(SLICES - 1, Math.floor((pp - ssMin) / Math.max(1, step))));
   }
 
-  function consider(hit: DiscoverHit, comboShare: number, slice: number, target: (typeof plan)[number]): void {
+  function consider(hit: DiscoverHit, comboShare: number, slice: number, target: (typeof plan)[number], estimated: boolean): void {
     const mark = marks[String(hit.beatmapId)];
     if (played.has(hit.beatmapId) || mark === "done" || mark === "no" || hit.pp < ssMin) return;
     // What the player would really get, at their usual share of the SS pp.
@@ -351,7 +408,10 @@ export async function recommendFor(account: PlayerAccount, skip: ReadonlySet<num
     // Maps that close players have in their top count up to three times as much.
     const score = gain * (0.5 + hit.farm / 200) * (0.6 + 0.4 * comboShare) * (0.2 + 0.8 * sim) * (1 + 2 * neighbourOf(hit)) * dislikeFactor(hit, disliked);
     const previous = picked.get(hit.beatmapId);
-    if (!previous || previous.score < score) picked.set(hit.beatmapId, { ...hit, gain, score, slice, group: target.group, sim });
+    if (previous && previous.score >= score) return;
+    picked.set(hit.beatmapId, { ...hit, gain, score, slice, group: target.group, sim });
+    if (estimated) rough.add(hit.beatmapId);
+    else rough.delete(hit.beatmapId);
   }
 
   // Leave out what the last refresh showed, while there is enough else to show.
@@ -381,25 +441,37 @@ export async function recommendFor(account: PlayerAccount, skip: ReadonlySet<num
   // The lists' pp come from a mirror that may lag behind the pp rework: show the same pp as
   // the map page (our calculator), with the gain that goes with it, and drop what our pp put
   // outside the range (replaced from the same group while time remains).
-  const deadline = Date.now() + 8000;
+  const deadline = Date.now() + (rough.size > 0 ? 16_000 : 8000);
   const exact = new Set<number>();
+  const errors: number[] = [];
   async function recompute(list: Pick[]): Promise<void> {
     const queue = [...list];
     await Promise.all(
       Array.from({ length: 6 }, async () => {
         for (let hit = queue.shift(); hit; hit = queue.shift()) {
           if (Date.now() > deadline) break;
-          const ss = await ssPp(hit.beatmapId, hit.mods, mode);
+          const ss = await ssInfo(hit.beatmapId, hit.mods, mode);
           if (!ss) continue;
-          hit.pp = Math.round(ss * 100) / 100;
-          hit.gain = ppGain(plays, hit.beatmapId, ss * ratio);
+          if (rough.has(hit.beatmapId)) {
+            errors.push(ss.pp / hit.pp);
+            hit.stars = ss.stars;
+            hit.ar = ss.ar == null ? null : Math.round(ss.ar * 10) / 10;
+          }
+          hit.pp = Math.round(ss.pp * 100) / 100;
+          hit.gain = ppGain(plays, hit.beatmapId, ss.pp * ratio);
           exact.add(hit.beatmapId);
         }
       }),
     );
   }
-  const inRange = (hit: Pick) => !exact.has(hit.beatmapId) || (hit.pp >= ssMin && hit.pp <= ssMax && hit.gain > 0);
+  const inRange = (hit: Pick) => (exact.has(hit.beatmapId) ? hit.pp >= ssMin && hit.pp <= ssMax && hit.gain > 0 : !rough.has(hit.beatmapId));
   await recompute(chosen);
+  if (errors.length >= 5) {
+    // The first maps read tell how far off the estimate is for this player's kind of maps.
+    const off = median(errors) ?? 1;
+    for (const hit of candidates) if (rough.has(hit.beatmapId) && !exact.has(hit.beatmapId)) hit.pp *= off;
+    candidates = candidates.filter((hit) => !rough.has(hit.beatmapId) || exact.has(hit.beatmapId) || (hit.pp >= ssMin && hit.pp <= ssMax));
+  }
   let kept = chosen.filter(inRange);
   for (let round = 0; round < 3 && kept.length < RESULTS && Date.now() < deadline; round++) {
     const more: Pick[] = [];

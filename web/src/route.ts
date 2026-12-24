@@ -6,10 +6,10 @@ export type AppRoute =
   | { page: "beatmap"; id: number }
   | { page: "player"; name: string }
   | { page: "compare"; a: string; b: string }
-  | { page: "popular" | "players" | "foryou" | "profile" | "pinned" | "feedback" | "stats" | "legal" | "changelog" };
+  | { page: "popular" | "players" | "foryou" | "replay" | "profile" | "pinned" | "feedback" | "stats" | "legal" | "changelog" };
 
 const MODES = new Set<Mode>(["osu", "taiko", "catch", "mania"]);
-const SIMPLE = ["popular", "players", "foryou", "profile", "pinned", "feedback", "stats", "legal", "changelog"] as const;
+const SIMPLE = ["popular", "players", "foryou", "replay", "profile", "pinned", "feedback", "stats", "legal", "changelog"] as const;
 
 function isMode(value: string | undefined): value is Mode {
   return MODES.has(value as Mode);
@@ -62,6 +62,7 @@ export const LEGAL_PATH = "/legal";
 export const PROFILE_PATH = "/profile";
 export const CHANGELOG_PATH = "/changelog";
 export const POPULAR_PATH = "/popular";
+export const REPLAY_PATH = "/replay";
 export const PLAYERS_PATH = "/players";
 
 export function mapsPath(mode: Mode): string {

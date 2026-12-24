@@ -455,7 +455,6 @@ export function BeatmapView(props: {
         <section className="card">
           <header className="card-head">
             <h2>{t.fullCombo}</h2>
-            <span className="help">{t.copyHint}</span>
           </header>
           <div className="curve" data-testid="curve">
             {curve.map((point) => {

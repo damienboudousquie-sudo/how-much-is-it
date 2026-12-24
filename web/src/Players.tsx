@@ -6,6 +6,7 @@ import { ModBadges, StarPill } from "./Badges";
 import { CopyLink } from "./CopyLink";
 import { Flag, countryName } from "./Flag";
 import { formatAccuracy, formatPp } from "./format";
+import { OsuLoader } from "./OsuLoader";
 import { HistoryCharts } from "./History";
 import { fill, useI18n } from "./i18n";
 import { ModeSwitch } from "./ModeSwitch";
@@ -71,7 +72,6 @@ export function PlayersPage() {
     <div className="players-page">
       <section className="panel sheet-panel">
         <h1>{t.playersTitle}</h1>
-        <p className="help">{t.playersLead}</p>
         <form className="inline-form" onSubmit={openOne}>
           <input value={name} aria-label={t.playerName} placeholder={t.playerName} maxLength={100} autoComplete="off" spellCheck={false} data-testid="player-name" onChange={(event) => { setBad(null); setName(event.target.value); }} />
           <button type="submit" className="button">
@@ -92,7 +92,6 @@ export function PlayersPage() {
       </section>
       <section className="panel sheet-panel">
         <h2>{t.compareTitle}</h2>
-        <p className="help">{t.compareLead}</p>
         <form className="inline-form two" onSubmit={openTwo}>
           <input value={a} aria-label={`${t.playerName} 1`} placeholder={`${t.playerName} 1`} maxLength={100} autoComplete="off" spellCheck={false} data-testid="compare-a" onChange={(event) => { setBad(null); setA(event.target.value); }} />
           <span className="versus" aria-hidden="true">vs</span>
@@ -111,8 +110,7 @@ function Loading() {
   const { t } = useI18n();
   return (
     <div className="profile-loading">
-      <span className="loader-ring" />
-      <p>{t.playerLoading}</p>
+      <OsuLoader label={t.playerCardLoading} />
     </div>
   );
 }

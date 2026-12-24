@@ -1,7 +1,7 @@
 import { useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { PlayerHistory } from "@osu-pp/shared";
 import { formatDay } from "./day";
-import { fill, useI18n } from "./i18n";
+import { useI18n } from "./i18n";
 
 /**
  * pp and global rank over time, as two charts: they do not share a scale. The dashed part of
@@ -101,7 +101,6 @@ function Chart(props: { title: string; points: Point[]; colour: string; down?: b
         {shown && <line x1={x(shown.day)} x2={x(shown.day)} y1={PAD.top} y2={H - PAD.bottom} className="hchart-cross" />}
         <circle cx={x((shown ?? last).day)} cy={y((shown ?? last).value)} r="4.5" fill={props.colour} className="hchart-dot" />
       </svg>
-      {props.note && <p className="hchart-note">{props.note}</p>}
     </figure>
   );
 }
@@ -127,7 +126,6 @@ export function HistoryCharts(props: { history: PlayerHistory; own: boolean }) {
   const shownRank = cut(rank);
   if (pp.length < 2 && rank.length < 2) return null;
   const number = (value: number) => Math.round(value).toLocaleString(lang);
-  const guessed = shownPp.some((point) => point.estimated);
   return (
     <section className="history">
       <header>
@@ -141,8 +139,8 @@ export function HistoryCharts(props: { history: PlayerHistory; own: boolean }) {
         </div>
       </header>
       <div className="history-charts">
-        {shownPp.length > 1 && <Chart title="pp" points={shownPp} colour="#ff66b3" format={number} note={guessed ? (props.own ? t.historyEstimateOwn : t.historyEstimate) : undefined} />}
-        {shownRank.length > 1 && <Chart title={t.globalRank} points={shownRank} colour="#66ccff" down format={(value) => `#${number(value)}`} note={fill(t.historyRankNote, { n: shownRank.length })} />}
+        {shownPp.length > 1 && <Chart title="pp" points={shownPp} colour="#ff66b3" format={number} />}
+        {shownRank.length > 1 && <Chart title={t.globalRank} points={shownRank} colour="#66ccff" down format={(value) => `#${number(value)}`} />}
       </div>
     </section>
   );

@@ -90,7 +90,7 @@ function French() {
           bandeau de consentement.
         </li>
         <li>
-          Ton navigateur garde tes réglages : langue, volume, taille du lecteur, filtres, maps et joueurs vus récemment, maps épinglées hors connexion. Ils
+          Ton navigateur garde tes réglages : langue, volume, taille du lecteur, réglages des replays, filtres, maps et joueurs vus récemment, maps épinglées hors connexion. Ils
           restent sur ton appareil et ne servent à aucune statistique.
         </li>
       </ul>
@@ -144,8 +144,9 @@ function French() {
       <h3>Replays, collections, Discord</h3>
       <ul>
         <li>
-          Un replay (.osr) est lu par ton navigateur : seuls l'empreinte de la map, le mode, les mods, les 300, 100, 50 et miss et le combo sont envoyés pour le calcul, sans être
-          gardés.
+          Un replay (.osr) est lu par ton navigateur et reste sur ton appareil, comme les skins que tu utilises, jusqu'à ce que tu l'enlèves de « Mes replays » ou que tu vides
+          les données du site. Pour calculer les pp, seuls l'empreinte de la map, le mode, les mods, le résultat de chaque note et le combo sont envoyés, sans être gardés. Ni ton
+          pseudo, ni tes mouvements.
         </li>
         <li>
           Ton fichier <code>collection.db</code> ne quitte pas ton appareil. Pour l'export, seuls les ids des maps choisies sont envoyés.
@@ -156,9 +157,10 @@ function French() {
         </li>
       </ul>
 
-      <h3>Images et sons chargés chez osu!</h3>
+      <h3>Images, sons et skins chargés ailleurs</h3>
       <p>
-        Les images de maps, les avatars et les extraits audio viennent directement des serveurs d'osu! (ppy.sh), qui voient donc ton adresse IP, comme quand tu visites osu!.
+        Les images de maps, les avatars et les extraits audio viennent directement des serveurs d'osu! (ppy.sh), qui voient donc ton adresse IP, comme quand tu visites osu!. Sur la
+        page Replay, les skins proposés et leurs images viennent de même d'<Out href="https://ordr.issou.best">o!rdr</Out> (issou.best) ; ils appartiennent à leurs auteurs.
       </p>
 
       <h3>Avis envoyés</h3>
@@ -231,7 +233,7 @@ function English() {
           removed when you sign out), and <code>hmi_login_error</code> shows the message if the sign-in fails (2 minutes). They are needed for the service, so no consent banner.
         </li>
         <li>
-          Your browser keeps your settings: language, volume, player size, filters, maps and players seen recently, maps pinned while signed out. They stay on your
+          Your browser keeps your settings: language, volume, player size, replay settings, filters, maps and players seen recently, maps pinned while signed out. They stay on your
           device and are not used for any statistics.
         </li>
       </ul>
@@ -284,8 +286,8 @@ function English() {
       <h3>Replays, collections, Discord</h3>
       <ul>
         <li>
-          A replay (.osr) is read by your browser: only the map's fingerprint, the mode, the mods, the 300s, 100s, 50s and misses and the combo are sent for the calculation, and
-          none of it is kept.
+          A replay (.osr) is read by your browser and stays on your device, like the skins you use, until you remove it from "My replays" or clear the site's data. To work out the
+          pp, only the map's fingerprint, the mode, the mods, the result of each note and the combo are sent, and not kept. Neither your username nor your movements.
         </li>
         <li>
           Your <code>collection.db</code> file never leaves your device. For the export, only the ids of the chosen maps are sent.
@@ -296,8 +298,11 @@ function English() {
         </li>
       </ul>
 
-      <h3>Pictures and sounds loaded from osu!</h3>
-      <p>Map pictures, avatars and audio previews come straight from osu!'s servers (ppy.sh), which therefore see your IP address, as when you visit osu!.</p>
+      <h3>Pictures, sounds and skins loaded from elsewhere</h3>
+      <p>
+        Map pictures, avatars and audio previews come straight from osu!'s servers (ppy.sh), which therefore see your IP address, as when you visit osu!. On the Replay page, the
+        skins offered and their pictures come from <Out href="https://ordr.issou.best">o!rdr</Out> (issou.best) in the same way; they belong to their authors.
+      </p>
 
       <h3>Feedback</h3>
       <p>

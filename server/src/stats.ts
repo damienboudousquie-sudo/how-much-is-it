@@ -30,6 +30,7 @@ const EVENTS = new Set([
   "lang_change",
   "foryou_refresh",
   "foryou_mode",
+  "foryou_mods",
   "profile_mode",
   "profile_card_download",
   "changelog_open",
@@ -38,6 +39,7 @@ const EVENTS = new Set([
   "compare",
   "player_open",
   "replay_read",
+  "replay_skin",
   "collection_export",
   "auto_speed",
   "auto_loop",
@@ -169,7 +171,7 @@ const bump = (record: Record<string, number>, key: string, by = 1) => {
 
 const text = (value: unknown, max: number) => (typeof value === "string" ? value.replace(/[\u0000-\u001f]/g, "").trim().slice(0, max) : "");
 
-const PAGES = new Set(["popular", "players", "compare", "foryou", "profile", "pinned", "changelog", "legal", "feedback"]);
+const PAGES = new Set(["popular", "players", "compare", "replay", "foryou", "profile", "pinned", "changelog", "legal", "feedback"]);
 
 /** Short page kind from the address: maps:osu, beatmap, player, pinned, foryou… Never which player. */
 export function pageOf(path: string): string {

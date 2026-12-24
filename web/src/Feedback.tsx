@@ -21,7 +21,6 @@ export function TopLinks() {
   return (
     <div className="top-links">
       <a className="top-updated" href={CHANGELOG_PATH} title={t.changelogTitle} onClick={() => trackEvent("changelog_open")}>
-        <span className="dot" aria-hidden="true" />
         <span className="top-updated-label">{t.updatedOn}</span> <span className="day-full">{formatDay(LAST_UPDATE, lang)}</span>
         <span className="day-short">{formatDay(LAST_UPDATE, lang, false)}</span>
       </a>

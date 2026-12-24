@@ -4,6 +4,7 @@ import { useAccount } from "./account";
 import { fetchPopular } from "./api";
 import { MapCard } from "./Finder";
 import { formatPp } from "./format";
+import { OsuLoader } from "./OsuLoader";
 import { fill, useI18n } from "./i18n";
 import { ModeSwitch, usePlayerMode } from "./ModeSwitch";
 import { readJson, writeJson } from "./storage";
@@ -19,16 +20,6 @@ function More(props: { shown: number; total: number; onMore: () => void }) {
       <button type="button" className="ghost" onClick={props.onMore}>
         {t.showMore}
       </button>
-    </div>
-  );
-}
-
-function SkeletonList() {
-  return (
-    <div className="map-list" aria-busy="true">
-      {Array.from({ length: 6 }, (_, index) => (
-        <div className="map skeleton" key={index} />
-      ))}
     </div>
   );
 }
@@ -84,7 +75,6 @@ export function PopularPage(props: { onOpen(hit: DiscoverHit): void }) {
     <section className="finder pinned">
       <div className="panel pinned-head list-head">
         <h2>{t.popularTitle}</h2>
-        <p className="help">{t.popularLead}</p>
         <ModeSwitch
           value={mode}
           onChange={(next) => {
@@ -109,10 +99,10 @@ export function PopularPage(props: { onOpen(hit: DiscoverHit): void }) {
             </div>
           </div>
           {own && (
-            <label className="check-line">
-              <input type="checkbox" checked={hideMine} onChange={(event) => setHideMine(event.target.checked)} />
+            <button type="button" role="switch" aria-checked={hideMine} className="toggle" onClick={() => setHideMine((value) => !value)}>
+              <span className="toggle-track" aria-hidden="true" />
               {t.popularHide}
-            </label>
+            </button>
           )}
         </div>
       </div>
@@ -144,7 +134,7 @@ export function PopularPage(props: { onOpen(hit: DiscoverHit): void }) {
           <More shown={shown} total={list.length} onMore={() => setShown(shown + PAGE)} />
         </>
       ) : (
-        !error && <SkeletonList />
+        !error && <OsuLoader />
       )}
     </section>
   );
