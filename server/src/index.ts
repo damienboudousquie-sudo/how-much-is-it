@@ -37,7 +37,15 @@ import { catalogHealth, startCatalogueWarmer, warmerStatus } from "./ppDb";
 import { scanStatus, startFullScan } from "./scan";
 import { calculate, discover, lookup, prefetch, search, warmFinderIndex, type Timing } from "./service";
 
-const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "info" }, disableRequestLogging: true });
+const app = Fastify({
+  logger: { level: process.env.LOG_LEVEL ?? "info" },
+  disableRequestLogging: true,
+  // Nothing sent to the site is big, save the two routes with BIG_BODY.
+  bodyLimit: 64 * 1024,
+  // A request sent one byte at a time does not hold a connection for ever.
+  requestTimeout: 30_000,
+});
+const BIG_BODY = { bodyLimit: 1024 * 1024 };
 
 /** The site's own host (how-much-is-it.com), when PUBLIC_URL or SITE_ADDRESS gives it. */
 const siteHost = (() => {
@@ -56,41 +64,59 @@ const SECURITY_HEADERS: [string, string][] = [
   [
     "content-security-policy",
     [
-      "default-src 'self'",
+      // Everything is closed, then opened one by one.
+      "default-src 'none'",
       "script-src 'self'",
-      "style-src 'self' 'unsafe-inline'",
+      "script-src-attr 'none'",
+      "style-src 'self'",
       "img-src 'self' data: blob: https://dl.issou.best https://assets.ppy.sh https://a.ppy.sh https://i.ppy.sh https://osu.ppy.sh",
       "media-src 'self' blob: https://b.ppy.sh",
       "font-src 'self'",
       "connect-src 'self' blob: https://dl.issou.best",
+      "manifest-src 'self'",
       "object-src 'none'",
-      "base-uri 'self'",
+      "frame-src 'none'",
+      "worker-src 'none'",
+      "base-uri 'none'",
       "form-action 'self'",
       "frame-ancestors 'none'",
+      // The page may not turn text into HTML or code, even by mistake.
+      "require-trusted-types-for 'script'",
+      "trusted-types 'none'",
+      ...(publicUrl().startsWith("https://") ? ["upgrade-insecure-requests"] : []),
     ].join("; "),
   ],
   ["x-content-type-options", "nosniff"],
   ["x-frame-options", "DENY"],
   ["referrer-policy", "strict-origin-when-cross-origin"],
-  ["permissions-policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()"],
+  ["permissions-policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), hid=(), midi=(), display-capture=(), browsing-topics=()"],
   ["cross-origin-opener-policy", "same-origin"],
+  ["x-permitted-cross-domain-policies", "none"],
   ...(publicUrl().startsWith("https://") ? ([["strict-transport-security", "max-age=31536000"]] as [string, string][]) : []),
 ];
-
-app.addHook("onRequest", async (request, reply) => {
-  const weight = weightOf(request.url);
-  if (weight && !allowed(rateKey(visitorOf(request).ip), weight)) {
-    bindLang(request.headers["x-lang"]);
-    reply.header("retry-after", "60");
-    return sendError(reply, tooMany());
-  }
-});
 
 app.addHook("onRequest", (request, reply, done) => {
   bindLang(request.headers["x-lang"]);
   for (const [name, value] of SECURITY_HEADERS) reply.header(name, value);
+  // What the API answers is for this site's pages only.
+  if (request.routeOptions.url?.startsWith("/api/")) reply.header("cross-origin-resource-policy", "same-origin");
+  done();
+});
+
+/** Every request counts, by the route it reaches and not by how its address is written. */
+app.addHook("onRequest", async (request, reply) => {
+  const route = request.routeOptions.url;
+  if (route === "/api/discord") return;
+  const who = rateKey(visitorOf(request).ip);
+  const weight = weightOf(route);
+  if (allowed(who, "any") && (!weight || allowed(who, weight))) return;
+  reply.header("retry-after", "60");
+  return sendError(reply, tooMany());
+});
+
+app.addHook("onRequest", (request, reply, done) => {
   // One address for the site: a sign-in made on the bare domain is not seen on www.
-  if (siteHost && request.method === "GET" && request.headers.host === `www.${siteHost}` && !request.url.startsWith("/api/")) {
+  if (siteHost && request.method === "GET" && request.headers.host === `www.${siteHost}` && request.url.startsWith("/") && !request.routeOptions.url?.startsWith("/api/")) {
     reply.redirect(`${publicUrl()}${request.url}`, 301);
     return;
   }
@@ -99,7 +125,7 @@ app.addHook("onRequest", (request, reply, done) => {
 
 /** Another site's page may not act for a visitor: changes only come from pages of this site. */
 app.addHook("onRequest", async (request, reply) => {
-  if (request.method === "GET" || request.method === "HEAD" || request.url.startsWith("/api/discord")) return;
+  if (request.method === "GET" || request.method === "HEAD" || request.routeOptions.url === "/api/discord") return;
   if (foreignPage(request.headers)) return sendError(reply, new AppError("invalid", "Bad request.", 403));
 });
 
@@ -148,8 +174,15 @@ function abortOnClose(reply: FastifyReply): AbortController {
 
 app.get("/api/health", async () => ({ ok: true as const, apiKeyConfigured: apiKeyConfigured(), discordInvite: discordInvite() }));
 
-/** Requests to the pp catalogue mirror, for troubleshooting. */
-app.get("/api/health/catalog", async () => ({ ...catalogHealth(), warmer: warmerStatus(), whoPlays: neighbourStats() }));
+/** Requests to the pp catalogue mirror, for troubleshooting (owner only). */
+app.get("/api/health/catalog", async (request, reply) => {
+  try {
+    requireAdmin(request.headers.cookie);
+    return { ...catalogHealth(), warmer: warmerStatus(), whoPlays: neighbourStats() };
+  } catch (error) {
+    return sendError(reply, error);
+  }
+});
 
 /** Progress of the full catalogue scan. */
 app.get("/api/scan", async () => scanStatus());
@@ -167,8 +200,15 @@ app.get("/api/patterns-seed.json.gz", async (_request, reply) => {
     .send(body);
 });
 
-/** Which beatmap mirrors answer from this host, for troubleshooting. */
-app.get("/api/health/mirrors", async () => ({ mirrors: mirrorHealth() }));
+/** Which beatmap mirrors answer from this host, for troubleshooting (owner only). */
+app.get("/api/health/mirrors", async (request, reply) => {
+  try {
+    requireAdmin(request.headers.cookie);
+    return { mirrors: mirrorHealth() };
+  } catch (error) {
+    return sendError(reply, error);
+  }
+});
 
 app.get("/api/search", async (request, reply) => {
   const params = request.query as { q?: unknown; ranked?: unknown };
@@ -264,8 +304,9 @@ app.post("/api/prefetch", async (request, reply) => {
  * one-time code never leaks through the Referer header.
  */
 app.addHook("onSend", async (request, reply, payload) => {
-  if (request.url.startsWith("/api/")) reply.header("x-robots-tag", "noindex, nofollow");
-  if (request.url.startsWith("/api/auth/")) {
+  const route = request.routeOptions.url ?? "";
+  if (route.startsWith("/api/")) reply.header("x-robots-tag", "noindex, nofollow");
+  if (route.startsWith("/api/auth/")) {
     reply.header("cache-control", "no-store");
     reply.header("referrer-policy", "no-referrer");
   }
@@ -288,7 +329,9 @@ app.get("/api/auth/login", async (request, reply) => {
 app.get("/api/auth/callback", async (request, reply) => {
   const params = request.query as { code?: unknown; state?: unknown; error?: unknown };
   if (typeof params.code !== "string" || typeof params.state !== "string") {
-    reply.header("set-cookie", loginErrorCookie(typeof params.error === "string" ? `osu!: ${params.error}` : "Sign-in cancelled."));
+    // osu!'s own codes (access_denied…) only: a link must not put a sentence of its choice on the site.
+    const code = typeof params.error === "string" && /^[a-z_]{1,40}$/.test(params.error) ? params.error : null;
+    reply.header("set-cookie", loginErrorCookie(code ? `osu!: ${code}` : "Sign-in cancelled."));
     return reply.redirect("/");
   }
   try {
@@ -418,7 +461,7 @@ app.post("/api/replay", async (request, reply) => {
 
 /** Checksums of maps, to build an osu! collection in the browser. */
 /** pp all along a replay, from what the browser read in it. */
-app.post("/api/replay/live", async (request, reply) => {
+app.post("/api/replay/live", BIG_BODY, async (request, reply) => {
   try {
     return await livePp(parseLive(request.body));
   } catch (error) {
@@ -582,7 +625,7 @@ app.delete("/api/me", async (request, reply) => {
   }
 });
 
-app.put("/api/me/marks", async (request, reply) => {
+app.put("/api/me/marks", BIG_BODY, async (request, reply) => {
   try {
     const body = (request.body ?? {}) as { marks?: unknown; pins?: unknown };
     if (!body.marks || typeof body.marks !== "object" || Array.isArray(body.marks)) {

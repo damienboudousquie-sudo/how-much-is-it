@@ -1,7 +1,23 @@
+{
+	servers {
+		# A client that sends its request drop by drop does not keep a connection busy.
+		timeouts {
+			read_header 10s
+			read_body 60s
+			idle 2m
+		}
+	}
+}
+
 # Alternative: Cloudflare Origin Certificate instead of Let's Encrypt.
 # Put origin.pem and origin.key in deploy/certs, then point docker-compose.yml at this file.
 {$SITE_ADDRESS} {
 	tls /certs/origin.pem /certs/origin.key
 	encode zstd gzip
+	# The site itself takes 1 MB at most.
+	request_body {
+		max_size 2MB
+	}
+	header -Server
 	reverse_proxy app:3001
 }

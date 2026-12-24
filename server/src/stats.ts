@@ -166,8 +166,15 @@ async function readSalt(day: string): Promise<string> {
   return salt.value;
 }
 
+/** Different values kept per day and per figure: someone sending made-up ones cannot grow the file for ever. */
+const MAX_KEYS = 3000;
+const MAX_MAPS = 20_000;
+const MAX_VISITORS = 200_000;
+const room = (record: object, key: string, max: number) => Object.hasOwn(record, key) || Object.keys(record).length < max;
+
 const bump = (record: Record<string, number>, key: string, by = 1) => {
-  record[key] = (record[key] ?? 0) + by;
+  if (key === "__proto__" || !room(record, key, MAX_KEYS)) return;
+  record[key] = (Object.hasOwn(record, key) ? record[key]! : 0) + by;
 };
 
 const text = (value: unknown, max: number) => (typeof value === "string" ? value.replace(/[\u0000-\u001f]/g, "").trim().slice(0, max) : "");
@@ -273,6 +280,7 @@ export async function recordHit(input: HitInput): Promise<void> {
   const data = await load(day);
   const visitor = await visitorOf(input, day);
   const set = seen.get(day)!;
+  if (!set.has(visitor) && set.size >= MAX_VISITORS) return;
   const path = text(raw.path, 200);
   const page = pageOf(path);
   const width = Math.max(0, Math.min(10000, Number(raw.w) || 0));
@@ -281,7 +289,7 @@ export async function recordHit(input: HitInput): Promise<void> {
   bump(data.pages, page);
   data.perVisitor[visitor] = (data.perVisitor[visitor] ?? 0) + 1;
   const map = beatmapOf(path);
-  if (map) {
+  if (map && room(data.maps, map, MAX_MAPS)) {
     const entry = (data.maps[map] ??= { title: "", n: 0 });
     entry.n += 1;
     const title = text(raw.title, 120);
@@ -374,7 +382,7 @@ setInterval(() => void flush().catch(() => undefined), 30_000).unref();
 onShutdown(flush);
 
 const merge = (into: Record<string, number>, from: Record<string, number> | undefined) => {
-  for (const [key, value] of Object.entries(from ?? {})) into[key] = (into[key] ?? 0) + value;
+  for (const [key, value] of Object.entries(from ?? {})) if (key !== "__proto__") into[key] = (Object.hasOwn(into, key) ? into[key]! : 0) + value;
 };
 
 const top = (record: Record<string, number>, count = 20): StatsCount[] =>

@@ -1,0 +1,63 @@
+# Tests on every push and pull request, and the real container started once: a change that
+# would stop the site from starting, saving or stopping cleanly is seen before the update.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Actions are pinned to an exact commit: a tag can be moved, a commit cannot.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Known security holes in the dependencies
+        run: npm audit --omit=dev --audit-level=high
+      - run: npm test
+      - name: Type check (server)
+        run: npx tsc --noEmit -p server
+      - name: Build (web, with its type check)
+        run: npm run build -w web
+
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache left by an older version, owned by root
+        run: |
+          echo FULL_SCAN=0 > .env
+          docker compose build
+          docker compose create
+          VOLUME=$(docker volume ls -q --filter label=com.docker.compose.volume=app-cache)
+          docker run --rm -v "$VOLUME":/data alpine:3 sh -c "mkdir -p /data/accounts && echo '{}' > /data/accounts/sessions.json && chmod 700 /data/accounts"
+      - name: Start
+        run: docker compose up -d --wait --wait-timeout 120
+      - name: The site answers through Caddy
+        run: curl -fsS --retry 10 --retry-all-errors --retry-delay 2 http://localhost/api/health
+      - name: It does not run as root, and owns its cache
+        run: |
+          docker compose exec -T app sh -c 'for p in /proc/[0-9]*; do if tr "\0" " " < $p/cmdline 2>/dev/null | grep -q "^node .*index.ts"; then grep -E "^(Uid|CapEff):" $p/status; stat -c %u $p > /tmp/uid; fi; done; test "$(cat /tmp/uid)" = "$(id -u node)"'
+          docker compose exec -T app sh -c 'test -z "$(find /app/cache ! -user node)"'
+      - name: It stops cleanly
+        run: |
+          docker compose stop app
+          test "$(docker inspect -f '{{.State.ExitCode}}' "$(docker compose ps -aq app)")" = 0
+      - name: Backup
+        run: sudo sh deploy/backup.sh
+      - if: failure()
+        run: docker compose logs

@@ -9,6 +9,7 @@ import { AppError } from "./errors";
 import { tr } from "./locale";
 import { Lru } from "./lru";
 import { decodeOsu, drainMs, looksLikeOsu } from "./osuFile";
+import { readBytes, remoteFetch } from "./remote";
 
 const MAX_BYTES = 8 * 1024 * 1024;
 const MAX_DIFFS = 8;
@@ -125,10 +126,9 @@ async function fetchFromSource(index: number, id: number): Promise<Uint8Array | 
   const started = Date.now();
   let response: Response;
   try {
-    response = await fetch(SOURCES[index]!(id), {
+    response = await remoteFetch(SOURCES[index]!(id), {
       headers: { Accept: "text/plain,*/*", "User-Agent": "osu-pp-lookup/1.0" },
       signal: AbortSignal.timeout(10_000),
-      redirect: "follow",
     });
   } catch {
     restUntil[index] = Date.now() + 15_000;
@@ -143,8 +143,9 @@ async function fetchFromSource(index: number, id: number): Promise<Uint8Array | 
     if (response.status !== 404) restUntil[index] = Date.now() + 15_000;
     return response.status;
   }
-  const buffer = new Uint8Array(await response.arrayBuffer());
-  if (buffer.byteLength > MAX_BYTES) return 413;
+  const bytes = await readBytes(response, MAX_BYTES);
+  if (!bytes) return 413;
+  const buffer = new Uint8Array(bytes);
   // A mirror may answer with a page instead of the file: that counts as missing there.
   if (!looksLikeOsu(decodeOsu(buffer))) return 404;
   stats[index]!.ms += Date.now() - started;

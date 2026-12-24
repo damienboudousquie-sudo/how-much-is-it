@@ -49,8 +49,11 @@ describe("who is asking", () => {
     expect(passed).toBe(24);
     expect(allowed("b", "heavy", now)).toBe(true);
     expect(allowed("a", "heavy", now + 60_001)).toBe(true);
-    expect(weightOf("/api/user/peppy?mode=osu")).toBe("heavy");
-    expect(weightOf("/assets/index.js")).toBeNull();
+    expect(weightOf("/api/user/:name")).toBe("heavy");
+    expect(weightOf("/api/collection")).toBe("bulk");
+    expect(weightOf("/*")).toBeNull();
+    // A route nobody thought of listing still has a limit.
+    expect(weightOf("/api/something-new")).toBe("normal");
   });
 });
 

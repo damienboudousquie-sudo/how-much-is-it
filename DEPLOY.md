@@ -216,6 +216,17 @@ docker run --rm -v "$VOLUME":/data -v /opt/how-much-is-it-backups:/backup alpine
 docker compose start app
 ```
 
+Les connexions des joueurs ne sont pas dans la sauvegarde : après une restauration, ils se reconnectent avec osu!.
+
+## Sécurité du serveur
+
+Le site se protège déjà seul : il tourne sans les droits root, ne peut écrire que dans son cache, limite chaque visiteur, chiffre les jetons osu! et garde les sauvegardes lisibles par root uniquement. Reste ce qui se règle sur le serveur, une fois :
+
+1. **Mises à jour automatiques de Debian** : `apt install -y unattended-upgrades && dpkg-reconfigure -plow unattended-upgrades`, réponds *Oui*.
+2. **Connexion par clé plutôt que par mot de passe.** Sur ton PC : `ssh-keygen -t ed25519`, puis copie la clé (`type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh root@TON_IP "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys"`). Vérifie que `ssh root@TON_IP` ne demande plus le mot de passe **avant** de le couper : `echo "PasswordAuthentication no" > /etc/ssh/sshd_config.d/no-password.conf && systemctl restart ssh`.
+3. **`.env` lisible par root seul** : `chmod 600 /opt/how-much-is-it/.env`.
+4. **Double authentification** sur GitHub, Cloudflare, Netcup, osu! et Discord : qui prend un de ces comptes prend le site.
+
 ## Bon à savoir
 
 - **Cache** : les analyses de maps et les plages de PP sont gardées dans un volume Docker. Elles survivent aux redémarrages et aux mises à jour, donc le site devient plus rapide au fil du temps.

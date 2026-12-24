@@ -2,8 +2,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Mode, ProfileInsights } from "@osu-pp/shared";
+import { rateKey, visitorOf } from "./cloudflare";
 import { repoRoot } from "./env";
 import { AppError } from "./errors";
+import { allowed, tooMany } from "./limits";
 import { Lru } from "./lru";
 import { mapInfos } from "./mapMeta";
 import { popularIds } from "./neighbors";
@@ -177,6 +179,7 @@ export function registerPages(app: FastifyInstance): void {
   const send = (reply: FastifyReply, page: PageInfo, status = 200) =>
     reply.status(status).header("content-type", "text/html; charset=utf-8").header("cache-control", "no-cache").header("vary", "user-agent").send(fillTemplate(template, page));
   const agent = (request: FastifyRequest) => String(request.headers["user-agent"] ?? "");
+  const who = (request: FastifyRequest) => rateKey(visitorOf(request).ip);
 
   app.get("/", async (request, reply) => {
     const body = SEARCH_BOTS.test(agent(request)) ? `<h1>${esc(HOME_TITLE)}</h1><p>${esc(HOME_TEXT)}</p>${(await within(popularLinks(), 8000)) ?? ""}` : undefined;
@@ -191,7 +194,11 @@ export function registerPages(app: FastifyInstance): void {
     const search = SEARCH_BOTS.test(agent(request));
     // A person sees the app at once and must not wait for this; a preview is built from it.
     const patient = search || PREVIEW_BOTS.test(agent(request));
-    const map = await within(mapSummary(id), patient ? 9000 : 60);
+    // Past the limit the page still opens, without its preview: only the work behind it stops.
+    const free = allowed(who(request), "page");
+    // Except for a search engine, told to come back: it would take the bare page for the real one.
+    if (!free && search) return reply.status(429).header("retry-after", "60").send(tooMany().message);
+    const map = free ? await within(mapSummary(id), patient ? 9000 : 60) : null;
     if (map) return send(reply, mapPage(map, search));
     return send(reply, { title: HOME_TITLE, description: HOME_TEXT, path: `/b/${id}`, hidden: search }, 200);
   });
@@ -200,7 +207,7 @@ export function registerPages(app: FastifyInstance): void {
     const { name } = request.params as { name: string };
     const mode = modeOf(request.query);
     // The whole card takes a second or two the first time; the plain figures are enough if it takes longer.
-    const player = PREVIEW_BOTS.test(agent(request)) ? ((await within<PlayerFigures>(publicInsights(name, mode), 5000)) ?? (await within(plainFigures(name, mode), 3000))) : null;
+    const player = PREVIEW_BOTS.test(agent(request)) && allowed(who(request), "heavy") ? ((await within<PlayerFigures>(publicInsights(name, mode), 5000)) ?? (await within(plainFigures(name, mode), 3000))) : null;
     if (player) return send(reply, playerPage(player));
     return send(reply, { title: "osu! player card · how much is it ?", description: FIXED["/players"]!.description, path: `/u/${encodeURIComponent(name)}`, hidden: true });
   });
@@ -254,7 +261,7 @@ export function registerPages(app: FastifyInstance): void {
 
   /** Any other address: the app, which shows its home page, but said to be missing. */
   app.setNotFoundHandler((request, reply) => {
-    if (request.method !== "GET" || request.url.startsWith("/api/") || request.url.startsWith("/og/") || /\.[a-z0-9]{2,5}(\?|$)/i.test(request.url)) {
+    if (request.method !== "GET" || /^\/(api|og)\//.test(request.url) || /\.[a-z0-9]{2,5}(\?|$)/i.test(request.url)) {
       return reply.status(404).send({ error: { code: "not_found", message: "Not found." } });
     }
     return send(reply, { title: HOME_TITLE, description: HOME_TEXT, path: "/", hidden: true }, 404);

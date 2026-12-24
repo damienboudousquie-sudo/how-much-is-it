@@ -1,8 +1,24 @@
+{
+	servers {
+		# A client that sends its request drop by drop does not keep a connection busy.
+		timeouts {
+			read_header 10s
+			read_body 60s
+			idle 2m
+		}
+	}
+}
+
 # Caddy gets a free Let's Encrypt certificate for the domain by itself, and renews it.
 # Works with the domain behind Cloudflare (orange cloud) in SSL mode "Full (strict)",
 # as long as Cloudflare's "Always Use HTTPS" stays off (Caddy redirects to HTTPS itself,
 # and Let's Encrypt checks the domain over plain HTTP).
 {$SITE_ADDRESS} {
 	encode zstd gzip
+	# The site itself takes 1 MB at most.
+	request_body {
+		max_size 2MB
+	}
+	header -Server
 	reverse_proxy app:3001
 }

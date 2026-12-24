@@ -6,6 +6,7 @@ import { AppError } from "./errors";
 import { repoRoot } from "./env";
 import { tr } from "./locale";
 import { Lru } from "./lru";
+import { readJson, remoteFetch } from "./remote";
 
 const MIRROR = "https://mirror.hinamizawa.ai";
 const MODE_ID: Record<Mode, string> = { osu: "0", taiko: "1", catch: "2", mania: "3" };
@@ -170,7 +171,7 @@ async function fetchPage(path: string, mods: string, signal?: AbortSignal): Prom
       const signals = signal ? AbortSignal.any([signal, timeout]) : timeout;
       let response: Response;
       try {
-        response = await fetch(`${MIRROR}${path}`, {
+        response = await remoteFetch(`${MIRROR}${path}`, {
           headers: { Accept: "application/json", "User-Agent": "how-much-is-it (osu! pp finder)" },
           signal: signals,
         });
@@ -188,7 +189,7 @@ async function fetchPage(path: string, mods: string, signal?: AbortSignal): Prom
         continue;
       }
       try {
-        const json = (await response.json()) as { maps?: unknown; total?: unknown };
+        const json = (await readJson(response)) as { maps?: unknown; total?: unknown };
         if (!Array.isArray(json.maps)) throw new Error("no maps in the answer");
         const maps: PpDbMap[] = [];
         for (const item of json.maps) {

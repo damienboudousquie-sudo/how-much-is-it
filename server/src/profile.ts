@@ -7,6 +7,7 @@ import { AppError, isPermanent } from "./errors";
 import { rankForPp } from "./osuApi";
 import { getProfile } from "./patternStore";
 import { calculatePlay } from "./pp";
+import { readBytes, remoteFetch } from "./remote";
 
 /**
  * "My profile": the player card (weighted skills, map types, mods) and "if I had FC'd":
@@ -280,31 +281,31 @@ const flags = new Lru<Buffer>(260);
 export async function flagBytes(code: string): Promise<Buffer | null> {
   const known = flags.get(code);
   if (known) return known;
-  const response = await fetch(`https://flagcdn.com/w40/${code}.png`, { signal: AbortSignal.timeout(6000) });
+  const response = await remoteFetch(`https://flagcdn.com/w40/${code}.png`, { signal: AbortSignal.timeout(6000) });
   if (!response.ok || !response.headers.get("content-type")?.startsWith("image/png")) return null;
-  const body = Buffer.from(await response.arrayBuffer());
-  if (body.length > 50_000) return null;
+  const body = await readBytes(response, 50_000);
+  if (!body) return null;
   flags.set(code, body);
   return body;
 }
 
 /** The player's avatar from our own origin, so the card can be drawn into a PNG. */
 export async function avatarBytes(userId: number): Promise<{ type: string; body: Buffer } | null> {
-  const response = await fetch(`https://a.ppy.sh/${userId}`, { signal: AbortSignal.timeout(6000) });
+  const response = await remoteFetch(`https://a.ppy.sh/${userId}`, { signal: AbortSignal.timeout(6000) });
   if (!response.ok) return null;
   const type = response.headers.get("content-type") ?? "image/jpeg";
   if (!SAFE_IMAGE.test(type)) return null;
-  const body = Buffer.from(await response.arrayBuffer());
-  return body.length < 2_000_000 ? { type, body } : null;
+  const body = await readBytes(response, 2_000_000);
+  return body ? { type, body } : null;
 }
 
 /** The player's banner from our own origin (osu! asset hosts only), for the PNG card. */
 export async function coverBytes(url: string | null | undefined): Promise<{ type: string; body: Buffer } | null> {
   if (!url || !/^https:\/\/(assets\.ppy\.sh|osu\.ppy\.sh)\//.test(url)) return null;
-  const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
+  const response = await remoteFetch(url, { signal: AbortSignal.timeout(8000) });
   if (!response.ok) return null;
   const type = response.headers.get("content-type") ?? "image/jpeg";
   if (!SAFE_IMAGE.test(type)) return null;
-  const body = Buffer.from(await response.arrayBuffer());
-  return body.length < 8_000_000 ? { type, body } : null;
+  const body = await readBytes(response, 8_000_000);
+  return body ? { type, body } : null;
 }

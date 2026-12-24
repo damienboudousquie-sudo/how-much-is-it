@@ -14,6 +14,7 @@ import { forgetHistory, recordDay, recordedToday } from "./history";
 import { addPlayer, forgetPlayer } from "./neighbors";
 import { optIn, optOut } from "./optOut";
 import { appGet } from "./osuApi";
+import { fingerprint, isFingerprint, seal, unseal } from "./vault";
 
 /**
  * Sign in with osu! (OAuth authorization code), sessions, and per-player data kept on
@@ -54,6 +55,9 @@ interface PlayerFile {
   modes?: Partial<Record<Mode, { profile: UserProfile; top: TopPlay[]; at: number; ranks?: number[] }>>;
 }
 
+type Tokens = Pick<Session, "accessToken" | "refreshToken">;
+type SavedSession = Omit<Session, keyof Tokens> & Partial<Tokens> & { sealed?: string };
+
 export function loginConfigured(): boolean {
   return Boolean(process.env.OSU_CLIENT_ID && process.env.OSU_CLIENT_SECRET && publicUrl());
 }
@@ -71,6 +75,7 @@ export function callbackUrl(): string {
 
 /* ---------- storage ---------- */
 
+/** By fingerprint of the session id: the id itself is only in the player's cookie. */
 let sessions: Map<string, Session> | null = null;
 let sessionsTimer: NodeJS.Timeout | null = null;
 
@@ -78,9 +83,19 @@ function loadSessions(): Map<string, Session> {
   if (sessions) return sessions;
   sessions = new Map();
   try {
-    const raw = JSON.parse(readFileSync(SESSIONS_FILE, "utf8")) as Record<string, Session>;
+    const raw = JSON.parse(readFileSync(SESSIONS_FILE, "utf8")) as Record<string, SavedSession>;
     const cutoff = Date.now() - SESSION_DAYS * 86_400_000;
-    for (const [id, session] of Object.entries(raw)) if (session.createdAt > cutoff) sessions.set(id, session);
+    let old = false;
+    for (const [id, { sealed, ...saved }] of Object.entries(raw)) {
+      if (!(saved.createdAt > cutoff)) continue;
+      // Files written before the fingerprints: the id and the tokens as they are. Rewritten at once, nobody is signed out.
+      const plain = !isFingerprint(id);
+      const tokens = plain ? saved : unseal<Tokens>(sealed);
+      if (!tokens?.accessToken || !tokens.refreshToken) continue;
+      old ||= plain;
+      sessions.set(plain ? fingerprint(id) : id, { userId: saved.userId, expiresAt: saved.expiresAt, createdAt: saved.createdAt, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken });
+    }
+    if (old) saveSessions();
   } catch {
     // First run.
   }
@@ -90,15 +105,19 @@ function loadSessions(): Map<string, Session> {
 async function writeJson(file: string, value: unknown): Promise<void> {
   mkdirSync(DIR, { recursive: true });
   const temp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
-  await writeFile(temp, JSON.stringify(value));
+  // Readable by the site alone.
+  await writeFile(temp, JSON.stringify(value), { mode: 0o600 });
   await rename(temp, file);
 }
+
+const savedSessions = (): Record<string, SavedSession> =>
+  Object.fromEntries([...loadSessions()].map(([id, { accessToken, refreshToken, ...rest }]) => [id, { ...rest, sealed: seal({ accessToken, refreshToken }) }]));
 
 function saveSessions(): void {
   if (sessionsTimer) return;
   sessionsTimer = setTimeout(() => {
     sessionsTimer = null;
-    void writeJson(SESSIONS_FILE, Object.fromEntries(loadSessions())).catch(() => undefined);
+    void writeJson(SESSIONS_FILE, savedSessions()).catch(() => undefined);
   }, 500);
 }
 
@@ -106,7 +125,7 @@ onShutdown(() => {
   if (!sessionsTimer) return;
   clearTimeout(sessionsTimer);
   sessionsTimer = null;
-  return writeJson(SESSIONS_FILE, Object.fromEntries(loadSessions()));
+  return writeJson(SESSIONS_FILE, savedSessions());
 });
 
 const players = new Map<number, PlayerFile>();
@@ -223,7 +242,7 @@ export async function completeLogin(code: string, state: string, browserState: s
   // No mode in the path: osu! answers with the player's main mode (and its stats).
   const me = await apiGet<ApiUser>("/me", token.access_token);
   const id = randomBytes(24).toString("base64url");
-  loadSessions().set(id, {
+  loadSessions().set(fingerprint(id), {
     userId: me.id,
     accessToken: token.access_token,
     refreshToken: token.refresh_token,
@@ -245,7 +264,7 @@ export async function completeLogin(code: string, state: string, browserState: s
 }
 
 export function logout(sessionId: string | undefined): void {
-  if (sessionId && loadSessions().delete(sessionId)) saveSessions();
+  if (sessionId && loadSessions().delete(fingerprint(sessionId))) saveSessions();
 }
 
 const refreshing = new Map<string, Promise<string>>();
@@ -282,7 +301,7 @@ async function renewToken(sessionId: string, session: Session): Promise<string> 
 
 function sessionFor(sessionId: string | undefined): Session | null {
   if (!sessionId) return null;
-  const session = loadSessions().get(sessionId);
+  const session = loadSessions().get(fingerprint(sessionId));
   return session && session.createdAt > Date.now() - SESSION_DAYS * 86_400_000 ? session : null;
 }
 

@@ -1,0 +1,3 @@
+# Read by Linux, whatever the computer that made the commit.
+*.sh text eol=lf
+Caddyfile* text eol=lf

@@ -41,14 +41,28 @@ function save(): Promise<void> {
 }
 
 // A few messages per visitor and per 10 minutes is plenty; more is spam.
+const WINDOW_MS = 10 * 60 * 1000;
+/** From everybody together: a flood from many addresses must not push the real messages out of the file. */
+const MAX_TOGETHER = 60;
 const recent = new Map<string, number[]>();
+
+/** Addresses are forgotten after ten minutes, as the legal page says. */
+function forgetOld(now = Date.now()): void {
+  for (const [ip, times] of recent) {
+    const kept = times.filter((at) => now - at < WINDOW_MS);
+    if (kept.length) recent.set(ip, kept);
+    else recent.delete(ip);
+  }
+}
+setInterval(forgetOld, 60_000).unref();
+
 function allow(ip: string): boolean {
-  const now = Date.now();
-  const times = (recent.get(ip) ?? []).filter((at) => now - at < 10 * 60 * 1000);
-  if (times.length >= 5) return false;
-  times.push(now);
-  recent.set(ip, times);
-  if (recent.size > 5000) recent.clear();
+  forgetOld();
+  const times = recent.get(ip) ?? [];
+  let together = 0;
+  for (const list of recent.values()) together += list.length;
+  if (times.length >= 5 || together >= MAX_TOGETHER) return false;
+  recent.set(ip, [...times, Date.now()]);
   return true;
 }
 

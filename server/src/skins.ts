@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SkinEntry } from "@osu-pp/shared";
 import { repoRoot } from "./env";
+import { readJson, remoteFetch } from "./remote";
 
 /**
  * Skins offered by the replay player: the public list of o!rdr (ordr.issou.best). Asked once
@@ -52,9 +53,9 @@ export function readSkins(json: unknown): SkinEntry[] {
 
 async function refresh(): Promise<void> {
   triedAt = Date.now();
-  const response = await fetch(LIST, { headers: { "user-agent": "how-much-is-it.com", accept: "application/json" }, signal: AbortSignal.timeout(15_000) });
+  const response = await remoteFetch(LIST, { headers: { "user-agent": "how-much-is-it.com", accept: "application/json" }, signal: AbortSignal.timeout(15_000) });
   if (!response.ok) throw new Error(`o!rdr ${response.status}`);
-  const skins = readSkins(await response.json());
+  const skins = readSkins(await readJson(response));
   // An empty answer never replaces a good list.
   if (skins.length === 0) return;
   kept = { at: Date.now(), skins };

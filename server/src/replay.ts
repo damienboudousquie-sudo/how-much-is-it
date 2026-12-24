@@ -142,9 +142,14 @@ export function parseLive(body: unknown): ReplayLiveRequest {
 const breathe = () => new Promise<void>((resolve) => setImmediate(resolve));
 /** One curve at a time: each takes a few hundred milliseconds of calculation. */
 let turn: Promise<unknown> = Promise.resolve();
+let waiting = 0;
+/** Past this many the visitor is told at once, rather than left at the end of a long line. */
+const MAX_WAITING = 15;
 
 export function livePp(request: ReplayLiveRequest): Promise<ReplayLiveResponse> {
-  const mine = turn.then(() => computeLive(request));
+  if (waiting >= MAX_WAITING) return Promise.reject(new AppError("rate_limited", tr("request.tooMany"), 429));
+  waiting += 1;
+  const mine = turn.then(() => computeLive(request)).finally(() => (waiting -= 1));
   turn = mine.catch(() => undefined);
   return mine;
 }

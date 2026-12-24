@@ -5,6 +5,8 @@ import type { FastifyInstance } from "fastify";
 import { InputError } from "@osu-pp/shared";
 import { repoRoot } from "../env";
 import { AppError } from "../errors";
+import { rateKey, visitorOf } from "../cloudflare";
+import { allowed, usedUp } from "../limits";
 import { bindLang, tr } from "../locale";
 import { COMMANDS } from "./commands";
 import { uploadEmojis } from "./emojis";
@@ -236,9 +238,13 @@ export function registerDiscord(app: FastifyInstance): void {
     scope.post("/api/discord", async (request, reply) => {
       const bad = () => reply.code(400).send({ error: { code: "invalid", message: "Bad request." } });
       const body = typeof request.body === "string" ? request.body : "";
+      // Whoever keeps sending unsigned requests is turned away before the signature is even checked.
+      const who = rateKey(visitorOf(request).ip);
+      if (usedUp(who, "unsigned")) return reply.code(429).header("retry-after", "60").send({ error: { code: "rate_limited", message: "Too many requests." } });
       const signature = request.headers["x-signature-ed25519"];
       const timestamp = request.headers["x-signature-timestamp"];
       if (!discordConfigured() || !signedByDiscord(typeof signature === "string" ? signature : undefined, typeof timestamp === "string" ? timestamp : undefined, body)) {
+        allowed(who, "unsigned");
         return reply.code(401).send({ error: { code: "invalid", message: "Bad signature." } });
       }
       let interaction: Interaction;

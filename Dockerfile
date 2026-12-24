@@ -12,7 +12,8 @@ COPY web/package.json web/
 RUN npm ci --include=dev
 
 COPY . .
-RUN npm run build -w web
+RUN npm run build -w web && chmod +x deploy/entrypoint.sh \
+  && find . -path ./node_modules -prune -o ! -type l ! -perm -o=r -exec chmod a+rX {} +
 
 ENV PORT=3001 HOST=0.0.0.0
 EXPOSE 3001
@@ -24,4 +25,6 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=30s \
 
 # node itself, not npm: npm does not pass the stop signal on, and what is in memory (sessions,
 # stats, players collected) has to be saved before the container ends.
+# The entrypoint first drops the rights of root: the site runs as "node".
+ENTRYPOINT ["/app/deploy/entrypoint.sh"]
 CMD ["node", "--import", "tsx", "server/src/index.ts"]

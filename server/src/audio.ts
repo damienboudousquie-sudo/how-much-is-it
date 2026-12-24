@@ -5,6 +5,8 @@ import { trimDir } from "./disk";
 import { repoRoot } from "./env";
 import { AppError } from "./errors";
 import { fetchBeatmapText } from "./beatmapCache";
+import { tr } from "./locale";
+import { readBytes, remoteFetch } from "./remote";
 
 /**
  * The full song of a map, for the auto player. Mirrors only serve whole .osz archives, so
@@ -26,7 +28,11 @@ const inflight = new Map<string, Promise<Buffer>>();
 let downloads = 0;
 const queue: (() => void)[] = [];
 
+/** Songs waiting for their turn, at most: past this the visitor is told at once. */
+const MAX_WAITING = 20;
+
 async function slot<T>(work: () => Promise<T>): Promise<T> {
+  if (queue.length >= MAX_WAITING) throw new AppError("rate_limited", tr("request.tooMany"), 429);
   if (downloads >= 2) await new Promise<void>((resolve) => queue.push(resolve));
   downloads += 1;
   try {
@@ -43,7 +49,16 @@ function field(text: string, name: string): string | null {
 }
 
 /** Reads one file out of a zip archive (stored or deflated), by name, ignoring case. */
-function unzipOne(zip: Buffer, wanted: string): Buffer | null {
+export function unzipOne(zip: Buffer, wanted: string): Buffer | null {
+  try {
+    return readEntry(zip, wanted);
+  } catch {
+    // An archive that lies about its sizes or offsets.
+    return null;
+  }
+}
+
+function readEntry(zip: Buffer, wanted: string): Buffer | null {
   const target = wanted.replace(/\\/g, "/").toLowerCase();
   // End of central directory: last 22 bytes plus up to 64 KB of comment.
   let eocd = -1;
@@ -81,13 +96,11 @@ async function downloadArchive(setId: number): Promise<Buffer> {
   let lastStatus = 0;
   for (const source of SOURCES) {
     try {
-      const response = await fetch(source(setId), { signal: AbortSignal.timeout(60_000), headers: { "user-agent": "how-much-is-it (osu! pp finder)" } });
+      const response = await remoteFetch(source(setId), { signal: AbortSignal.timeout(60_000), headers: { "user-agent": "how-much-is-it (osu! pp finder)" } });
       lastStatus = response.status;
       if (!response.ok) continue;
-      const length = Number(response.headers.get("content-length") ?? 0);
-      if (length > MAX_ARCHIVE) continue;
-      const bytes = Buffer.from(await response.arrayBuffer());
-      if (bytes.length > MAX_ARCHIVE || bytes.length < 100) continue;
+      const bytes = await readBytes(response, MAX_ARCHIVE);
+      if (!bytes || bytes.length < 100) continue;
       return bytes;
     } catch {
       // Try the next mirror.

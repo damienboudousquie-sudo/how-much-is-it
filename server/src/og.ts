@@ -5,7 +5,10 @@ import { renderAsync, Resvg } from "@resvg/resvg-js";
 import type { Mode, ProfileInsights } from "@osu-pp/shared";
 import { trimDir } from "./disk";
 import { repoRoot } from "./env";
+import { AppError } from "./errors";
+import { tr } from "./locale";
 import { Lru } from "./lru";
+import { readBytes, remoteFetch } from "./remote";
 import { clock, type MapSummary } from "./summary";
 
 /**
@@ -101,11 +104,11 @@ const HOSTS = /^https:\/\/(assets\.ppy\.sh|a\.ppy\.sh|osu\.ppy\.sh|i\.ppy\.sh)\/
 export async function picture(url: string | null | undefined): Promise<string | null> {
   if (!url || !HOSTS.test(url)) return null;
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(4000) });
+    const response = await remoteFetch(url, { signal: AbortSignal.timeout(4000) });
     const type = response.headers.get("content-type")?.split(";")[0] ?? "";
     if (!response.ok || !/^image\/(jpeg|png|gif)$/.test(type)) return null;
-    const bytes = Buffer.from(await response.arrayBuffer());
-    return bytes.length < 6_000_000 ? `data:${type};base64,${bytes.toString("base64")}` : null;
+    const bytes = await readBytes(response, 6_000_000);
+    return bytes ? `data:${type};base64,${bytes.toString("base64")}` : null;
   } catch {
     return null;
   }
@@ -223,6 +226,8 @@ export async function toPng(svg: string): Promise<Buffer> {
 
 let drawing = 0;
 const queue: (() => void)[] = [];
+/** Pictures waiting to be drawn, at most: past this the link shows the site's own picture. */
+const MAX_WAITING = 40;
 let written = 0;
 const pending = new Map<string, Promise<Buffer>>();
 
@@ -235,6 +240,7 @@ async function drawn(key: string, draw: () => Promise<string>, onDisk = true): P
   if (saved) return saved;
   let job = pending.get(file);
   if (!job) {
+    if (queue.length >= MAX_WAITING) throw new AppError("rate_limited", tr("request.tooMany"), 429);
     job = (async () => {
       // Two at a time: drawing takes a core for a moment.
       if (drawing >= 2) await new Promise<void>((resolve) => queue.push(resolve));

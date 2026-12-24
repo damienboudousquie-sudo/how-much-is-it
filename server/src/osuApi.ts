@@ -10,6 +10,7 @@ import { AppError } from "./errors";
 import { tr } from "./locale";
 import { Lru } from "./lru";
 import { API_VERSION } from "./osuPlayer";
+import { readJson, remoteFetch } from "./remote";
 
 const API = "https://osu.ppy.sh/api/v2";
 const TOKEN_URL = "https://osu.ppy.sh/oauth/token";
@@ -87,6 +88,21 @@ interface Token {
 let token: Token | null = null;
 let tokenJob: Promise<string> | null = null;
 let limitedUntil = 0;
+
+/**
+ * Calls to osu! per minute, everything together. osu! allows 1200 and may close the key of
+ * whoever goes past: visitors, however many, must not be able to lead the site there.
+ */
+const BUDGET = 900;
+let spent = { from: 0, count: 0 };
+
+function spend(): void {
+  const now = Date.now();
+  if (now - spent.from >= 60_000) spent = { from: now, count: 0 };
+  spent.count += 1;
+  // Background jobs look at limitedUntil and wait; visitors get "try again in…".
+  if (spent.count >= BUDGET) limitedUntil = Math.max(limitedUntil, spent.from + 60_000);
+}
 const searchCache = new Lru<{ at: number; hits: SearchHit[] }>(200);
 const setCache = new Lru<{ at: number; set: RemoteSet }>(500);
 
@@ -192,7 +208,7 @@ async function mirrorOnce(index: number, path: string, signal?: AbortSignal): Pr
   const start = performance.now();
   let response: Response;
   try {
-    response = await fetch(`${base}${path}`, {
+    response = await remoteFetch(`${base}${path}`, {
       headers: { Accept: "application/json", "User-Agent": "how-much-is-it (osu! pp finder)" },
       signal: signals,
     });
@@ -208,7 +224,7 @@ async function mirrorOnce(index: number, path: string, signal?: AbortSignal): Pr
     return response.status;
   }
   try {
-    const json = await response.json();
+    const json = await readJson(response);
     note(index, response.status, performance.now() - start);
     return json;
   } catch {
@@ -317,6 +333,7 @@ async function apiGet(path: string, signal?: AbortSignal, current = false): Prom
   }
 
   const access = await getToken();
+  spend();
   const timeout = AbortSignal.timeout(10_000);
   const signals = signal ? AbortSignal.any([signal, timeout]) : timeout;
   let response: Response;
@@ -355,6 +372,7 @@ async function apiGet(path: string, signal?: AbortSignal, current = false): Prom
 export async function officialStars(beatmapId: number, mods: readonly string[], ruleset: string, signal?: AbortSignal): Promise<number | null> {
   if (!apiKeyConfigured() || Date.now() < limitedUntil) return null;
   const access = await getToken();
+  spend();
   const timeout = AbortSignal.timeout(8_000);
   const response = await fetch(`${API}/beatmaps/${beatmapId}/attributes`, {
     method: "POST",

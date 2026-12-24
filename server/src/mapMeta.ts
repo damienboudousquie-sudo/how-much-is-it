@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { apiMode, modRate, normalizeStatus, type BeatmapStatus, type Mode } from "@osu-pp/shared";
 import { repoRoot } from "./env";
 import { AppError } from "./errors";
+import { Lru } from "./lru";
 import { apiKeyConfigured, appGet } from "./osuApi";
 import { onShutdown } from "./shutdown";
 
@@ -34,6 +35,11 @@ const FILE = join(repoRoot, "cache", "map-info-v1.json");
 const MAX = 60_000;
 const TTL_MS = 60 * 24 * 60 * 60 * 1000;
 const BATCH = 50;
+
+/** Ids and checksums osu! did not know, and when: asking again at once changes nothing. */
+const absent = new Lru<number>(20_000);
+const ABSENT_MS = 10 * 60 * 1000;
+const isAbsent = (key: string) => Date.now() - (absent.get(key) ?? 0) < ABSENT_MS;
 
 let known: Map<number, MapInfo> | null = null;
 let dirty = false;
@@ -110,12 +116,13 @@ export async function mapInfos(ids: readonly number[]): Promise<Map<number, MapI
   for (const id of new Set(ids)) {
     const info = store.get(id);
     if (info) out.set(id, info);
-    if (!info || Date.now() - info.at > TTL_MS) missing.push(id);
+    if ((!info || Date.now() - info.at > TTL_MS) && !isAbsent(`${id}`)) missing.push(id);
   }
   if (missing.length === 0 || !apiKeyConfigured()) return out;
   for (let from = 0; from < missing.length; from += BATCH) {
     try {
-      const query = missing.slice(from, from + BATCH).map((id) => `ids%5B%5D=${id}`).join("&");
+      const asked = missing.slice(from, from + BATCH);
+      const query = asked.map((id) => `ids%5B%5D=${id}`).join("&");
       const json = (await appGet(`/beatmaps?${query}`)) as { beatmaps?: unknown[] };
       for (const row of json.beatmaps ?? []) {
         const info = readMapInfo(row);
@@ -123,6 +130,7 @@ export async function mapInfos(ids: readonly number[]): Promise<Map<number, MapI
         rememberInfo(info);
         out.set(info.id, info);
       }
+      for (const id of asked) if (!out.has(id)) absent.set(`${id}`, Date.now());
     } catch {
       // osu! busy: what is known already is better than nothing.
       break;
@@ -134,14 +142,15 @@ export async function mapInfos(ids: readonly number[]): Promise<Map<number, MapI
 /** The map a replay was played on, from the checksum it carries. */
 export async function mapByChecksum(md5: string): Promise<MapInfo | null> {
   for (const info of load().values()) if (info.md5 === md5) return info;
-  if (!apiKeyConfigured()) return null;
+  if (!apiKeyConfigured() || isAbsent(md5)) return null;
   try {
     const info = readMapInfo(await appGet(`/beatmaps/lookup?checksum=${md5}`));
     if (info) rememberInfo(info);
     return info;
   } catch (error) {
-    if (error instanceof AppError && error.code === "not_found") return null;
-    throw error;
+    if (!(error instanceof AppError) || error.code !== "not_found") throw error;
+    absent.set(md5, Date.now());
+    return null;
   }
 }
 
