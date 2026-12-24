@@ -3,11 +3,11 @@ import { useId } from "react";
 /**
  * Loading, the osu! way: a cursor glides along an endless loop and taps four circles as their
  * approach circles close. Drawn with SVG's own animations: they stay in step with each other
- * and are left alone by "reduce motion", so the loop is kept slow and soft for everyone.
+ * and are left alone by "reduce motion", so the loop stays smooth and even for everyone.
  */
 
-/** Seconds for one turn: a circle every two seconds. */
-const LOOP = 8;
+/** Seconds for one turn: a circle every 0.8 s, its approach just under a second, the pace of a normal map. */
+const LOOP = 3.2;
 /** Share of its own turn at which a circle is hit. */
 const HIT = 0.4;
 /** The loop, with no corner anywhere, and where the circles sit on it (share of the way). */
