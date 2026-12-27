@@ -391,7 +391,7 @@ app.get("/api/random", async (request, reply) => {
 app.get("/api/worth", async (request, reply) => {
   try {
     const query = request.query as { maps?: unknown };
-    const answer = await worthOf(askedMode(request.query) ?? "osu", readWanted(query.maps));
+    const answer = await worthOf(askedMode(request.query) ?? "osu", readWanted(query.maps), rateKey(visitorOf(request).ip));
     reply.header("cache-control", answer.missing.length ? "no-store" : "private, max-age=3600");
     return answer;
   } catch (error) {

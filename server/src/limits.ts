@@ -14,6 +14,8 @@ const RULES = {
   normal: { max: 120, perMs: 60_000 },
   /** Maps warmed up before a click: each may be a download. */
   warm: { max: 120, perMs: 60_000 },
+  /** Maps calculated for the "worth it" lines, not already in memory: one each, however many a request asks for. */
+  maps: { max: 240, perMs: 60_000 },
   /** Pages that read a map for their preview. */
   page: { max: 120, perMs: 60_000 },
   /** Pictures fetched elsewhere and passed on. */
