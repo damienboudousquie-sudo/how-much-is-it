@@ -1,4 +1,4 @@
-import { isClassic, resolveClockRate, sanitizeMods, type Mode, type ReplayLiveRequest, type ReplayLiveResponse, type ReplayRequest, type ReplayResponse } from "@osu-pp/shared";
+import { isClassic, resolveClockRate, scoreMods, type Mode, type ReplayLiveRequest, type ReplayLiveResponse, type ReplayRequest, type ReplayResponse } from "@osu-pp/shared";
 import { Difficulty, GradualPerformance } from "rosu-pp-js";
 import { loadBeatmapFile, openBeatmap } from "./beatmapCache";
 import { AppError } from "./errors";
@@ -16,6 +16,11 @@ function count(value: unknown): number {
   return value;
 }
 
+/** The total score of an osu!stable replay: 32 bits in the file. */
+function totalScore(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value > 0 && value < 2 ** 32 ? value : undefined;
+}
+
 /** "Hit, out of how many". */
 function share(value: unknown): [number, number] {
   const [hit, max] = Array.isArray(value) ? value.map(count) : [];
@@ -29,6 +34,7 @@ export function parseReplay(body: unknown): ReplayRequest {
     throw new AppError("invalid", tr("replay.unreadable"), 400);
   }
   const mods = Array.isArray(raw.mods) ? raw.mods.filter((mod): mod is string => typeof mod === "string" && /^[A-Z0-9]{2}$/.test(mod)).slice(0, 12) : [];
+  const legacyScore = raw.lazer === true ? undefined : totalScore(raw.legacyScore);
   return {
     checksum: raw.checksum.toLowerCase(),
     mode: raw.mode as Mode,
@@ -44,6 +50,7 @@ export function parseReplay(body: unknown): ReplayRequest {
     ...(typeof raw.rate === "number" && raw.rate >= 0.5 && raw.rate <= 2 ? { rate: raw.rate } : {}),
     ...(raw.lazer === true && raw.tails ? { tails: share(raw.tails) } : {}),
     ...(raw.lazer === true && raw.ticks ? { ticks: share(raw.ticks) } : {}),
+    ...(legacyScore ? { legacyScore } : {}),
   };
 }
 
@@ -79,19 +86,22 @@ function hitsOf(mode: Mode, s: ReplayRequest): HitCounts {
 
 const round = (value: number) => Math.round(value * 100) / 100;
 
+/** Scores set on osu!stable follow its rules (slider ends do not count, long notes are judged once): that is what CL says. */
+const playedMods = (request: Pick<ReplayRequest, "lazer" | "mods" | "mode">): string[] => scoreMods(request.lazer ? request.mods : [...request.mods, "CL"], request.mode);
+
 export async function replayPp(request: ReplayRequest): Promise<ReplayResponse> {
   const info = await mapByChecksum(request.checksum);
   if (!info) throw new AppError("not_found", tr("replay.unknownMap"), 404);
   const { mode } = request;
-  // Scores set on osu!stable follow its rules (slider ends do not count): that is what CL says.
-  const mods = sanitizeMods(request.lazer || mode !== "osu" ? request.mods : [...request.mods, "CL"], mode) as string[];
+  const mods = playedMods(request);
   const clockRate = resolveClockRate(mods, request.rate ?? null) ?? null;
   const extra = { sliderEndMisses: request.tails ? request.tails[1] - request.tails[0] : 0, rate: request.rate };
+  const { legacyScore, ticks } = request;
   const found = await lookup({ beatmapId: info.id, beatmapsetId: info.setId || undefined, mode, mods, clockRate, accuracy: 100, misses: 0, combo: null });
   const max = found.stats.maxCombo;
   const full = asFullCombo(mode, request);
   const [pp, fc, ss] = await Promise.all([
-    calculateHits(info.id, mode, mods, { hits: hitsOf(mode, request), combo: request.combo, misses: request.misses, ...extra }),
+    calculateHits(info.id, mode, mods, { hits: hitsOf(mode, request), combo: request.combo, misses: request.misses, legacyScore, ...(ticks ? { tickHits: ticks[0] } : {}), ...extra }),
     calculateHits(info.id, mode, mods, { hits: hitsOf(mode, full), combo: max, misses: 0, ...extra }),
     calculatePlay({ beatmapId: info.id, mode, mods, clockRate, accuracy: 100, combo: null, misses: 0 }, mode, 0, true),
   ]);
@@ -159,7 +169,7 @@ async function computeLive(request: ReplayLiveRequest): Promise<ReplayLiveRespon
   if (!info) throw new AppError("not_found", tr("replay.unknownMap"), 404);
   await loadBeatmapFile(info.id);
   const { mode, marks, combos } = request;
-  const mods = sanitizeMods(request.lazer || mode !== "osu" ? request.mods : [...request.mods, "CL"], mode) as string[];
+  const mods = playedMods(request);
   return ppCurve(openBeatmap(info.id, mode), mods, marks, combos, request.ends, request.ticks, resolveClockRate(mods, request.rate ?? null));
 }
 

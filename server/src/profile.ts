@@ -6,12 +6,12 @@ import { publicPlayer } from "./players";
 import { AppError, isPermanent } from "./errors";
 import { rankForPp } from "./osuApi";
 import { getProfile } from "./patternStore";
-import { calculatePlay } from "./pp";
+import { calculateFullCombo, calculatePlay, type HitCounts } from "./pp";
 import { readBytes, remoteFetch } from "./remote";
 
 /**
  * "My profile": the player card (weighted skills, map types, mods) and "if I had FC'd":
- * each top play recomputed as a full combo, misses turned into 300s, the rest unchanged.
+ * each top play recomputed as a full combo, misses turned into hits, the rest unchanged.
  */
 
 interface FcRead {
@@ -29,33 +29,41 @@ interface FcRead {
 const fcCache = new Map<string, FcRead | null>();
 
 /**
- * Accuracy of the same score with its combo-breaking misses hit: as a 300 (osu!, taiko,
- * mania: as a GREAT) or as a caught fruit (catch). The other judgements stay as they were.
+ * The judgements of the same score with its combo-breaking misses hit: as a 300 (osu!,
+ * taiko), a perfect (mania) or a caught fruit (catch). The others stay as they were: the
+ * calculator then gives exactly what osu! would have. Null when they are unknown.
  */
-function fcAccuracy(play: TopPlay, mode: Mode): number | null {
-  const s = play.stats;
-  if (mode !== "osu" && s) {
-    const n = (key: string) => s[key] ?? 0;
-    if (mode === "taiko") {
-      const total = n("great") + n("ok") + n("miss");
-      return total > 0 ? Math.min(100, ((n("great") + n("miss") + 0.5 * n("ok")) / total) * 100) : play.accuracy;
-    }
-    if (mode === "mania") {
-      const total = n("perfect") + n("great") + n("good") + n("ok") + n("meh") + n("miss");
-      const points = 300 * (n("perfect") + n("great") + n("miss")) + 200 * n("good") + 100 * n("ok") + 50 * n("meh");
-      return total > 0 ? Math.min(100, (points / (300 * total)) * 100) : play.accuracy;
-    }
-    // catch: fruits and drops missed become caught; missed droplets stay missed.
-    const caught = n("great") + n("large_tick_hit") + n("small_tick_hit") + n("miss") + n("large_tick_miss");
-    const total = caught + n("small_tick_miss");
-    return total > 0 ? Math.min(100, (caught / total) * 100) : play.accuracy;
-  }
-  const { n300, n100, n50, misses = 0 } = play;
-  if (n300 == null || n100 == null || n50 == null) return play.accuracy;
-  const total = n300 + n100 + n50 + misses;
-  if (total <= 0) return play.accuracy;
-  // osu! accuracy with the misses hit as 300s.
-  return Math.min(100, ((300 * (n300 + misses) + 100 * n100 + 50 * n50) / (300 * total)) * 100);
+function fullHits(play: TopPlay, mode: Mode): HitCounts | null {
+  // osu! leaves out the counts that are at zero: a score without a single 50 has no "meh".
+  const { n300, n100 = 0, n50 = 0, misses = 0, stats } = play;
+  if (mode === "osu") return n300 == null ? null : { n300: n300 + misses, n100, n50 };
+  if (!stats) return null;
+  const n = (key: string) => stats[key] ?? 0;
+  if (mode === "taiko") return { n300: n("great") + n("miss"), n100: n("ok"), n50: 0 };
+  if (mode === "mania") return { nGeki: n("perfect") + n("miss"), n300: n("great"), nKatu: n("good"), n100: n("ok"), n50: n("meh") };
+  return { n300: n("great") + n("miss"), n100: n("large_tick_hit") + n("large_tick_miss"), n50: n("small_tick_hit"), nKatu: n("small_tick_miss") };
+}
+
+/** The play as a full combo. */
+export async function fullComboOf(play: TopPlay, mode: Mode): Promise<FcRead | null> {
+  const { beatmapId } = play;
+  const mods = play.classic ? [...play.mods, "CL"] : play.mods;
+  const hits = fullHits(play, mode);
+  const { score, stats } = hits
+    ? await calculateFullCombo(beatmapId, mode, mods, { hits, sliderEndHits: play.classic ? undefined : play.stats?.slider_tail_hit })
+    : await calculatePlay({ beatmapId, mode, mods, clockRate: null, accuracy: play.accuracy ?? 100, combo: null, misses: 0 }, mode, 0, true);
+  if (!(score.pp > 0)) return null;
+  return {
+    pp: score.pp,
+    maxCombo: stats.maxCombo ?? null,
+    aim: score.aim ?? 0,
+    speed: score.speed ?? 0,
+    accuracy: score.accuracyPp ?? 0,
+    reading: score.reading ?? 0,
+    cs: stats.cs ?? null,
+    bpm: stats.bpm || null,
+    length: stats.lengthSeconds || null,
+  };
 }
 
 /** Misses that broke the combo: misses, plus missed drops in catch. */
@@ -64,28 +72,12 @@ function missesOf(play: TopPlay, mode: Mode): number {
 }
 
 async function readFc(play: TopPlay, mode: Mode, missing: { count: number }): Promise<FcRead | null> {
-  const accuracy = fcAccuracy(play, mode) ?? 100;
-  const mods = play.classic ? [...play.mods, "CL"] : play.mods;
-  const key = `${mode}:${play.beatmapId}:${[...mods].sort().join("")}:${accuracy.toFixed(3)}`;
+  const known = fullHits(play, mode) ?? play.accuracy;
+  const key = [mode, play.beatmapId, [...play.mods].sort().join(""), play.classic ? "CL" : (play.stats?.slider_tail_hit ?? ""), JSON.stringify(known)].join(":");
   if (fcCache.has(key)) return fcCache.get(key)!;
   let value: FcRead | null = null;
   try {
-    const result = await calculatePlay({ beatmapId: play.beatmapId, mode, mods, clockRate: null, accuracy, combo: null, misses: 0 }, mode, 0, true);
-    const s = result.score;
-    value =
-      s.pp > 0
-        ? {
-            pp: s.pp,
-            maxCombo: result.stats.maxCombo ?? null,
-            aim: s.aim ?? 0,
-            speed: s.speed ?? 0,
-            accuracy: s.accuracyPp ?? 0,
-            reading: s.reading ?? 0,
-            cs: result.stats.cs ?? null,
-            bpm: result.stats.bpm || null,
-            length: result.stats.lengthSeconds || null,
-          }
-        : null;
+    value = await fullComboOf(play, mode);
   } catch (error) {
     // A download that failed is asked again next time.
     if (!isPermanent(error)) {
@@ -116,7 +108,7 @@ const weighted = (values: number[]) => values.reduce((sum, value, index) => sum 
 const round = (value: number, step = 1) => Math.round(value / step) * step;
 
 function comboName(mods: readonly string[]): string {
-  const set = new Set(mods.map((mod) => (mod === "NC" ? "DT" : mod)));
+  const set = new Set(mods.map((mod) => (mod === "NC" ? "DT" : mod === "DC" ? "HT" : mod)));
   return ["EZ", "HD", "HR", "DT", "HT", "FL"].filter((mod) => set.has(mod)).join("") || "NM";
 }
 

@@ -213,10 +213,10 @@ export function secondaryStyles(scores: StyleScores, main: MainStyle | null = pr
   return SECONDARY_STYLES.filter((style) => PARENT_STYLE[style] === main && scores[style] >= 0.55).sort((x, y) => scores[y] - scores[x]);
 }
 
-/** Clock rate of a mod list: DT and NC 1.5, HT 0.75. */
+/** Clock rate of a mod list: DT and NC 1.5, HT and DC 0.75. */
 export function modRate(mods: readonly string[]): number {
   if (mods.includes("DT") || mods.includes("NC")) return 1.5;
-  if (mods.includes("HT")) return 0.75;
+  if (mods.includes("HT") || mods.includes("DC")) return 0.75;
   return 1;
 }
 

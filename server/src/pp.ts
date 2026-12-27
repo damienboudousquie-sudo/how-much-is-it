@@ -1,5 +1,5 @@
 import type { CalculateRequest, CurvePoint, MapStats, Mode, ScoreResult, WorthMap } from "@osu-pp/shared";
-import { assertMods, InputError, isClassic, resolveClockRate, sanitizeMods, WORTH_ACCS, WORTH_MISSES } from "@osu-pp/shared";
+import { assertMods, InputError, isClassic, resolveClockRate, sanitizeMods, scoreMods, WORTH_ACCS, WORTH_MISSES } from "@osu-pp/shared";
 import {
   Beatmap,
   BeatmapAttributesBuilder,
@@ -70,13 +70,13 @@ function runPerf(
   difficulty: DifficultyAttributes,
   mods: { acronym: string }[],
   clockRate: number | undefined,
-  play: { accuracy: number; combo: number | null; misses: number; sliderEndMisses?: number; hits?: HitCounts },
+  play: { accuracy: number; combo: number | null; misses: number; sliderEndMisses?: number; sliderEndHits?: number; hits?: HitCounts; tickHits?: number; legacyScore?: number },
 ): PerfParts {
   const lazer = !isClassic(mods.map((mod) => mod.acronym));
   // Missed slider ends lower a lazer score's accuracy but cost far less pp than 100s: told
   // apart, the pp land on osu!'s (0.2 % off on average instead of 0.65 %).
   const sliders = (difficulty as { nSliders?: number }).nSliders ?? 0;
-  const endMisses = lazer && sliders > 0 ? Math.min(sliders, play.sliderEndMisses ?? 0) : 0;
+  const endMisses = lazer && sliders > 0 ? Math.max(0, Math.min(sliders, play.sliderEndHits != null ? sliders - play.sliderEndHits : (play.sliderEndMisses ?? 0))) : 0;
   const perf = new Performance({
     mods,
     clockRate,
@@ -87,6 +87,10 @@ function runPerf(
     misses: play.misses,
     ...(play.combo != null ? { combo: play.combo } : {}),
     ...(endMisses > 0 ? { sliderEndHits: sliders - endMisses } : {}),
+    ...(lazer && play.tickHits != null ? { largeTickHits: play.tickHits } : {}),
+    // osu! finds the slider breaks of an osu!stable score in its total score: without it, a
+    // score with a miss can be 10 % off.
+    ...(!lazer && play.legacyScore ? { legacyTotalScore: play.legacyScore } : {}),
   });
   // From an accuracy alone, "Closest" picks the 300/100/50 split that matches it best: on 100
   // real top plays it lands within 0.65 % of osu!'s pp on average, against ~6 % with "Fast".
@@ -151,7 +155,7 @@ function compute(
   endMs: number,
   tolerant: boolean,
 ): PlayResult {
-  const mods = tolerant ? sanitizeMods(input.mods, mode) : assertMods(input.mods, mode);
+  const mods = tolerant ? scoreMods(input.mods, mode) : assertMods(input.mods, mode);
   const clockRate = resolveClockRate(mods, input.clockRate);
   const modsArg = modArg(mods);
   const diffKey = `${mode}|${mods.join(".")}|${clockRate ?? "mod"}`;
@@ -248,17 +252,44 @@ export async function calculateGrid(beatmapId: number, mode: Mode, modList: read
   }
 }
 
-/** pp of a score whose judgements are all known. The map must be loaded. */
-export async function calculateHits(
+/** What is known of a score that was really played. */
+export interface JudgedPlay {
+  hits: HitCounts;
+  /** Null: a full combo. */
+  combo: number | null;
+  misses: number;
+  /** osu!lazer: slider ends missed, or hit, whichever is known. */
+  sliderEndMisses?: number;
+  sliderEndHits?: number;
+  /** osu!lazer: slider ticks and repeats hit (all of them when left out). */
+  tickHits?: number;
+  /** osu!stable: the total score. */
+  legacyScore?: number;
+  rate?: number;
+}
+
+/** pp of a score whose judgements are all known: the same as osu!'s, to the hundredth. */
+export async function calculateHits(beatmapId: number, mode: Mode, modList: string[], play: JudgedPlay): Promise<number> {
+  return (await judge(beatmapId, mode, modList, play)).parts.pp;
+}
+
+/** A score as a full combo (its misses already counted as hits), with the figures of the map. */
+export async function calculateFullCombo(
   beatmapId: number,
   mode: Mode,
   modList: string[],
-  play: { hits: HitCounts; combo: number; misses: number; sliderEndMisses?: number; rate?: number },
-): Promise<number> {
+  play: Pick<JudgedPlay, "hits" | "sliderEndMisses" | "sliderEndHits" | "rate">,
+): Promise<{ score: PerfParts & { combo: number }; stats: MapStats }> {
+  const { parts, stats } = await judge(beatmapId, mode, modList, { ...play, combo: null, misses: 0 });
+  const { stats: map } = stats();
+  return { score: { ...parts, combo: map.maxCombo }, stats: map };
+}
+
+async function judge(beatmapId: number, mode: Mode, modList: string[], play: JudgedPlay): Promise<{ parts: PerfParts; stats: () => ReturnType<typeof mapStats> }> {
   try {
     await loadBeatmapFile(beatmapId);
     const map = openBeatmap(beatmapId, mode);
-    const mods = sanitizeMods(modList, mode);
+    const mods = scoreMods(modList, mode);
     const arg = modArg(mods);
     const clockRate = resolveClockRate(mods, play.rate ?? null);
     const difficulty = getDifficulty(beatmapId, `${mode}|${mods.join(".")}|${clockRate ?? "mod"}`, () => {
@@ -269,7 +300,10 @@ export async function calculateHits(
         calculator.free();
       }
     });
-    return runPerf(difficulty, arg, clockRate, { accuracy: 100, combo: Math.min(play.combo, difficulty.maxCombo), misses: play.misses, sliderEndMisses: play.sliderEndMisses, hits: play.hits }).pp;
+    const { hits, misses, sliderEndMisses, sliderEndHits, tickHits, legacyScore } = play;
+    const combo = play.combo == null ? null : Math.min(play.combo, difficulty.maxCombo);
+    const parts = runPerf(difficulty, arg, clockRate, { accuracy: 100, combo, misses, sliderEndMisses, sliderEndHits, hits, tickHits, legacyScore });
+    return { parts, stats: () => mapStats(map, difficulty, arg, clockRate, playedMs(beatmapId)) };
   } catch (error) {
     throw asError(error);
   }
@@ -280,7 +314,7 @@ export async function calculatePartial(beatmapId: number, mode: Mode, modList: s
   try {
     await loadBeatmapFile(beatmapId);
     const map = openBeatmap(beatmapId, mode);
-    const mods = sanitizeMods(modList, mode);
+    const mods = scoreMods(modList, mode);
     const arg = modArg(mods);
     const clockRate = resolveClockRate(mods, play.rate ?? null);
     const calculator = new Difficulty({ mods: arg, clockRate, lazer: !isClassic(mods), passedObjects: Math.max(1, play.passed) });

@@ -35,9 +35,9 @@ export interface WorthResponse {
   missing: number[];
 }
 
-/** The mods that change the pp, always in the same order; Nightcore counts as DT. */
+/** The mods that change the pp, always in the same order; Nightcore counts as DT, Daycore as HT. */
 export function worthMods(mods: readonly string[]): string[] {
-  const set = new Set(mods.map((mod) => (mod === "NC" ? "DT" : mod)));
+  const set = new Set(mods.map((mod) => (mod === "NC" ? "DT" : mod === "DC" ? "HT" : mod)));
   return MOD_ORDER.filter((mod) => set.has(mod));
 }
 

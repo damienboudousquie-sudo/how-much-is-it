@@ -432,7 +432,7 @@ export function BeatmapView(props: {
               data-testid={`mod-${mod}`}
               aria-pressed={mods.includes(mod)}
               className={`mod mod-${mod}${mods.includes(mod) ? " on" : ""}`}
-              title={mod === "CL" ? t.modClassicHelp : undefined}
+              title={mod === "CL" ? (meta.mode === "osu" ? t.modClassicHelp : "Classic (osu!stable)") : undefined}
               onClick={() => onToggle(mod)}
             >
               {mod}

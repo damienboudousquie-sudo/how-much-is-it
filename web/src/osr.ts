@@ -33,6 +33,9 @@ const MOD_BITS: [number, string][] = [
   [1 << 0, "NF"], [1 << 5, "SD"], [1 << 12, "SO"],
 ];
 
+/** ScoreV2 counts its total another way. */
+const SCORE_V2 = 1 << 29;
+
 /** Autoplay, Autopilot, Relax and Cinema give no pp. */
 const NO_PP = (1 << 11) | (1 << 13) | (1 << 7) | (1 << 22);
 
@@ -140,6 +143,7 @@ export function readReplay(bytes: ArrayBuffer): ReplayFile {
     ...(speed != null && speed >= 0.5 && speed <= 2 ? { rate: speed } : {}),
     ...(tails ? { tails } : {}),
     ...(ticks ? { ticks } : {}),
+    ...(!lazer && score !== 0 && !(bits & SCORE_V2) ? { legacyScore: score >>> 0 } : {}),
     score: score >>> 0,
     playedAt: Number.isFinite(playedAt) && playedAt > 0 ? playedAt : 0,
     life,

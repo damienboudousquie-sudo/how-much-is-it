@@ -32,6 +32,8 @@ export interface Play {
   stats: Record<string, number>;
   most: Record<string, number>;
   misses: number;
+  /** osu!stable: the total score, from which osu! works out the slider breaks. */
+  legacyScore?: number;
   player: { id: number; name: string; country: string } | null;
 }
 
@@ -66,6 +68,7 @@ export function toPlay(score: ApiScore, mode: Mode, map?: Partial<Play>): Play |
     stats,
     most: clean(score.maximum_statistics),
     misses: (stats.miss ?? 0) + (mode === "catch" ? (stats.large_tick_miss ?? 0) : 0),
+    ...(mods.includes("CL") && score.legacy_total_score ? { legacyScore: score.legacy_total_score } : {}),
     player: score.user?.username ? { id: score.user.id ?? score.user_id ?? 0, name: score.user.username, country: score.user.country_code ?? "" } : null,
   };
 }
@@ -151,7 +154,7 @@ export async function worthOf(play: Play): Promise<Worth> {
     const cut = await calculatePartial(mapId, mode, mods, { hits, combo: play.combo, misses: play.misses, passed: judged, rate: play.rate });
     share = cut.share;
     own = cut.pp;
-  } else own ??= await calculateHits(mapId, mode, mods, { hits, combo: play.combo, misses: play.misses, ...extra });
+  } else own ??= await calculateHits(mapId, mode, mods, { hits, combo: play.combo, misses: play.misses, legacyScore: play.legacyScore, ...(play.most.large_tick_hit ? { tickHits: play.stats.large_tick_hit ?? 0 } : {}), ...extra });
   const choke = play.misses > 0 || (mode !== "mania" && play.combo < maxCombo - Math.max(1, Math.round(maxCombo * 0.004)));
   let fc = own;
   if (choke || !play.passed) {

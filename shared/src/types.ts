@@ -544,6 +544,8 @@ export interface ReplayRequest {
   /** osu!lazer: slider ends, then slider ticks and repeats: how many were hit, out of how many. */
   tails?: [number, number];
   ticks?: [number, number];
+  /** osu!stable: the total score, from which osu! works out the slider breaks. */
+  legacyScore?: number;
 }
 
 export interface ReplayResponse {

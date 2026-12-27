@@ -71,6 +71,13 @@ describe("replay files", () => {
     expect(frames[1]).toEqual({ time: 999, x: 100, y: 100, keys: 5 });
   });
 
+  it("gives the total score of osu!stable, from which osu! finds the slider breaks", () => {
+    expect(readReplay(file())).toMatchObject({ legacyScore: 600 });
+    // ScoreV2 and osu!lazer count theirs another way.
+    expect(readReplay(file({ bits: 1 << 29 }))).not.toHaveProperty("legacyScore");
+    expect(readReplay(file({ version: 30_000_016 }))).not.toHaveProperty("legacyScore");
+  });
+
   it("refuses what is not a player's replay", () => {
     expect(() => readReplay(new TextEncoder().encode("hello there").buffer as ArrayBuffer)).toThrow(ReplayError);
     expect(() => readReplay(file({ bits: 1 << 11 }))).toThrow("auto");
