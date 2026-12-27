@@ -41,6 +41,8 @@ interface Session {
   refreshToken: string;
   expiresAt: number;
   createdAt: number;
+  /** The player let the site read their osu! friends list. Sign-ins older than that page have not been asked. */
+  friends?: boolean;
 }
 
 interface PlayerFile {
@@ -93,7 +95,7 @@ function loadSessions(): Map<string, Session> {
       const tokens = plain ? saved : unseal<Tokens>(sealed);
       if (!tokens?.accessToken || !tokens.refreshToken) continue;
       old ||= plain;
-      sessions.set(plain ? fingerprint(id) : id, { userId: saved.userId, expiresAt: saved.expiresAt, createdAt: saved.createdAt, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken });
+      sessions.set(plain ? fingerprint(id) : id, { userId: saved.userId, expiresAt: saved.expiresAt, createdAt: saved.createdAt, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken, ...(saved.friends ? { friends: true } : {}) });
     }
     if (old) saveSessions();
   } catch {
@@ -102,12 +104,25 @@ function loadSessions(): Map<string, Session> {
   return sessions;
 }
 
+const writes = new Map<string, Promise<void>>();
+
+/** Writes of the same file go one after the other: at once, the older could win, and Windows refuses them. */
 async function writeJson(file: string, value: unknown): Promise<void> {
-  mkdirSync(DIR, { recursive: true });
-  const temp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
-  // Readable by the site alone.
-  await writeFile(temp, JSON.stringify(value), { mode: 0o600 });
-  await rename(temp, file);
+  const before = writes.get(file);
+  const job = (async () => {
+    await before?.catch(() => undefined);
+    mkdirSync(DIR, { recursive: true });
+    const temp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+    // Readable by the site alone.
+    await writeFile(temp, JSON.stringify(value), { mode: 0o600 });
+    await rename(temp, file);
+  })();
+  writes.set(file, job);
+  try {
+    await job;
+  } finally {
+    if (writes.get(file) === job) writes.delete(file);
+  }
 }
 
 const savedSessions = (): Record<string, SavedSession> =>
@@ -156,6 +171,13 @@ async function savePlayer(userId: number, file: PlayerFile): Promise<void> {
 const pendingStates = new Map<string, number>();
 const MAX_PENDING = 10_000;
 
+/** Pages a sign-in may come back to, the home page otherwise: never an address given from outside. */
+const RETURN_TO = new Set(["/friends", "/random", "/foryou"]);
+
+export function returnPath(raw: unknown): string {
+  return typeof raw === "string" && RETURN_TO.has(raw) ? raw : "/";
+}
+
 /** The osu! page to send the browser to, and the state its cookie must bring back. */
 export function loginRedirect(): { url: string; state: string } {
   if (!loginConfigured()) throw new AppError("login_off", "Sign-in with osu! is not set up on this server.", 503);
@@ -172,7 +194,7 @@ export function loginRedirect(): { url: string; state: string } {
     client_id: process.env.OSU_CLIENT_ID ?? "",
     redirect_uri: callbackUrl(),
     response_type: "code",
-    scope: "identify public",
+    scope: "identify public friends.read",
     state,
   });
   return { url: `${AUTHORIZE_URL}?${params}`, state };
@@ -214,17 +236,18 @@ async function tokenRequest(body: Record<string, string>): Promise<TokenAnswer> 
   return (await response.json()) as TokenAnswer;
 }
 
-async function apiGet<T>(path: string, accessToken: string): Promise<T> {
+async function apiGet<T>(path: string, accessToken: string, version = API_VERSION): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`${API}${path}`, {
-      headers: { Accept: "application/json", Authorization: `Bearer ${accessToken}`, "x-api-version": API_VERSION },
+      headers: { Accept: "application/json", Authorization: `Bearer ${accessToken}`, "x-api-version": version },
       signal: AbortSignal.timeout(15_000),
     });
   } catch {
     throw new AppError("unavailable", "osu! did not answer. Try again.", 502);
   }
   if (response.status === 401) throw new AppError("signed_out", "Your osu! sign-in expired. Sign in again.", 401);
+  if (response.status === 403) throw new AppError("forbidden", `osu! refused ${path}.`, 403);
   if (!response.ok) throw new AppError("unavailable", `osu! answered HTTP ${response.status} to ${path}.`, 502);
   return (await response.json()) as T;
 }
@@ -248,6 +271,7 @@ export async function completeLogin(code: string, state: string, browserState: s
     refreshToken: token.refresh_token,
     expiresAt: Date.now() + token.expires_in * 1000,
     createdAt: Date.now(),
+    friends: true,
   });
   saveSessions();
   await optIn(me.id);
@@ -345,6 +369,8 @@ export interface MeAnswer {
   pins: Record<string, PinInfo>;
   top: TopPlay[];
   admin: boolean;
+  /** The site may read the player's osu! friends. */
+  friends: boolean;
 }
 
 /**
@@ -370,7 +396,7 @@ export function currentUser(sessionId: string | undefined): UserProfile | null {
   return session ? (loadPlayer(session.userId)?.profile ?? null) : null;
 }
 
-const SIGNED_OUT = (): MeAnswer => ({ signedIn: false, loginAvailable: loginConfigured(), profile: null, marks: {}, pins: {}, top: [], admin: false });
+const SIGNED_OUT = (): MeAnswer => ({ signedIn: false, loginAvailable: loginConfigured(), profile: null, marks: {}, pins: {}, top: [], admin: false, friends: false });
 
 export async function me(sessionId: string | undefined): Promise<MeAnswer> {
   const session = sessionFor(sessionId);
@@ -388,7 +414,7 @@ export async function me(sessionId: string | undefined): Promise<MeAnswer> {
     }
     // osu! down: answer with what is stored.
   }
-  return { signedIn: true, loginAvailable: true, profile: file.profile, marks: file.marks, pins: file.pins ?? {}, top: file.top, admin: isAdmin(file.profile) };
+  return { signedIn: true, loginAvailable: true, profile: file.profile, marks: file.marks, pins: file.pins ?? {}, top: file.top, admin: isAdmin(file.profile), friends: session.friends === true };
 }
 
 /** A player as the profile, the suggestions and the comparison read them. */
@@ -438,6 +464,41 @@ export async function playerData(
     if (kept) return { profile: kept.profile, top: kept.top, marks: file.marks, pins: file.pins, mode, ranks: kept.ranks ?? [] };
     throw error;
   }
+}
+
+/* ---------- friends ---------- */
+
+/** From this version on, osu! says of each friend whether they follow the player back. */
+const FRIENDS_VERSION = "20241022";
+
+export interface ApiRelation {
+  target_id?: number;
+  relation_type?: string;
+  mutual?: boolean;
+  target?: ApiUser;
+}
+
+/**
+ * The player's osu! friends, asked with their own sign-in. `null`: the site may not read them
+ * (signed in before it asked for it, or osu! refuses): the player has to agree once.
+ */
+export async function osuFriends(sessionId: string | undefined): Promise<ApiRelation[] | null> {
+  const { session } = requirePlayer(sessionId);
+  if (!session.friends) return null;
+  try {
+    const answer = await apiGet<unknown>("/friends", await freshToken(sessionId!, session), FRIENDS_VERSION);
+    return Array.isArray(answer) ? (answer as ApiRelation[]) : [];
+  } catch (error) {
+    if (error instanceof AppError && error.code === "forbidden") return null;
+    throw error;
+  }
+}
+
+/** Called with the player's id when they delete their data, for what other files keep about them. */
+const deleteJobs: ((userId: number) => void)[] = [];
+
+export function onDelete(job: (userId: number) => void): void {
+  deleteJobs.push(job);
 }
 
 function requirePlayer(sessionId: string | undefined): { session: Session; file: PlayerFile } {
@@ -522,6 +583,7 @@ export async function deleteAccount(sessionId: string | undefined): Promise<void
   players.delete(userId);
   await optOut(userId);
   forgetPlayer(userId);
+  for (const job of deleteJobs) job(userId);
   await Promise.all([rm(playerPath(userId), { force: true }), forgetHistory(userId), forgetAuthor(userId), forgetLinks(userId)]);
   // A fetch already on its way may have written the file again.
   await topJobs.get(userId)?.catch(() => undefined);
@@ -598,6 +660,18 @@ export function stateFromCookie(header: string | undefined): string | undefined 
 export function stateCookie(state: string): string {
   const secure = publicUrl().startsWith("https://") ? "; Secure" : "";
   return `${STATE_COOKIE}=${state}; Path=/api/auth; HttpOnly; SameSite=Lax; Max-Age=${state ? STATE_TTL_MS / 1000 : 0}${secure}`;
+}
+
+const RETURN_COOKIE = "hmi_back";
+
+/** The page to come back to after the sign-in, for as long as the sign-in may take. */
+export function returnCookie(path: string): string {
+  const secure = publicUrl().startsWith("https://") ? "; Secure" : "";
+  return `${RETURN_COOKIE}=${encodeURIComponent(path)}; Path=/api/auth; HttpOnly; SameSite=Lax; Max-Age=${path === "/" ? 0 : STATE_TTL_MS / 1000}${secure}`;
+}
+
+export function returnFromCookie(header: string | undefined): string {
+  return returnPath(readCookie(header, RETURN_COOKIE));
 }
 
 export function sessionCookie(value: string, maxAgeSeconds: number): string {

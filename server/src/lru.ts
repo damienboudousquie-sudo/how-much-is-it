@@ -14,6 +14,13 @@ export class Lru<T> {
     return value;
   }
 
+  delete(key: string): void {
+    const value = this.map.get(key);
+    if (value === undefined) return;
+    this.map.delete(key);
+    this.onEvict(value, key);
+  }
+
   set(key: string, value: T): void {
     if (this.map.has(key)) {
       const previous = this.map.get(key) as T;

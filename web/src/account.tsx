@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ppGain, type MapMark, type MeResponse, type PinInfo, type TopPlay, type UserProfile } from "@osu-pp/shared";
+import { ppGain, usualAccuracy, type MapMark, type MeResponse, type PinInfo, type TopPlay, type UserProfile } from "@osu-pp/shared";
 import { readJson, writeJson } from "./storage";
 
 /**
@@ -32,10 +32,16 @@ interface AccountState {
   markOf(beatmapId: number): MapMark | null;
   setMark(beatmapId: number, mark: MapMark | null, map?: PinSource): void;
   gainFor(beatmapId: number, pp: number): number;
+  /** The accuracy the player usually gets. Null when signed out or without enough plays. */
+  usual: number | null;
+  /** The player let the site read their osu! friends. */
+  friends: boolean;
   logout(): void;
   /** Deletes the account and everything kept with it. False when it did not work. */
   deleteAll(): Promise<boolean>;
 }
+
+const NO_PLAYS: TopPlay[] = [];
 
 const AccountContext = createContext<AccountState | null>(null);
 
@@ -108,7 +114,7 @@ export function AccountProvider(props: { children: ReactNode }) {
   const signedIn = Boolean(me?.signedIn);
   const marks = signedIn ? (me?.marks ?? {}) : localMarks;
   const pins = signedIn ? (me?.pins ?? {}) : localPins;
-  const top = me?.top ?? [];
+  const top = me?.top ?? NO_PLAYS;
   const topById = useMemo(() => {
     const map = new Map<number, TopPlay>();
     for (const play of top) {
@@ -117,6 +123,8 @@ export function AccountProvider(props: { children: ReactNode }) {
     }
     return map;
   }, [top]);
+
+  const usual = useMemo(() => usualAccuracy(top), [top]);
 
   const setMark = useCallback(
     (beatmapId: number, mark: MapMark | null, map?: PinSource) => {
@@ -189,10 +197,12 @@ export function AccountProvider(props: { children: ReactNode }) {
       markOf: (beatmapId) => marks[String(beatmapId)] ?? null,
       setMark,
       gainFor: (beatmapId, pp) => ppGain(top, beatmapId, pp),
+      usual,
+      friends: signedIn && Boolean(me?.friends),
       logout,
       deleteAll,
     }),
-    [me, signedIn, marks, pins, top, topById, setMark, logout, deleteAll, loginError],
+    [me, signedIn, marks, pins, top, topById, usual, setMark, logout, deleteAll, loginError],
   );
 
   return <AccountContext.Provider value={value}>{props.children}</AccountContext.Provider>;

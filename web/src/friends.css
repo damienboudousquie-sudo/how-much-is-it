@@ -1,0 +1,1330 @@
+/* The menu, "is it worth it?", the friends page and the random draw. */
+
+/* ---------- menu: five equal tabs, icon and name on the same middle line ---------- */
+
+.main-nav {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0 0 14px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--bg-2);
+  box-shadow: var(--shadow);
+}
+
+.main-nav a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 4px 8px;
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 0.92rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-decoration: none;
+  transition: color 0.15s, background 0.15s;
+}
+
+.main-nav a:hover {
+  color: var(--text);
+}
+
+.main-nav a.on {
+  background: var(--bg-4);
+  color: var(--text);
+}
+
+.main-nav a.on .icon {
+  color: var(--pink);
+}
+
+.icon {
+  display: block;
+  flex: none;
+}
+
+.nav-icon {
+  position: relative;
+  display: block;
+  flex: none;
+}
+
+.nav-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.main-nav .beta-badge,
+.sub-nav .beta-badge {
+  flex: none;
+  margin: 0;
+  font-size: 0.58rem;
+}
+
+.nav-count {
+  position: absolute;
+  top: -8px;
+  left: 10px;
+  display: grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--pink);
+  box-shadow: 0 0 0 2px var(--bg-2);
+  color: var(--pink-ink);
+  font-size: 0.66rem;
+  font-weight: 800;
+  line-height: 1;
+  animation: pop 0.4s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+.nav-icon:has(.nav-count) {
+  margin-right: 9px;
+}
+
+@keyframes pop {
+  from {
+    transform: scale(0);
+  }
+}
+
+/* The lists of maps, under the Maps tab. */
+.sub-nav {
+  display: flex;
+  gap: 4px 22px;
+  margin: 0 0 16px;
+  padding: 0 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.sub-nav::-webkit-scrollbar {
+  display: none;
+}
+
+.sub-nav a {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 0 8px;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1.3;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.sub-nav a::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--pink);
+  transform: scaleX(0);
+  transition: transform 0.15s;
+}
+
+.sub-nav a:hover,
+.sub-nav a.on {
+  color: var(--text);
+}
+
+.sub-nav a.on::after {
+  transform: none;
+}
+
+/* ---------- is it worth it? ---------- */
+
+.worth-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 0 0 12px;
+  color: var(--light);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.worth-acc {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.worth-acc:focus-within {
+  box-shadow: inset 0 0 0 2px var(--pink);
+}
+
+.worth-acc.bad {
+  box-shadow: inset 0 0 0 2px var(--danger);
+}
+
+.worth-acc input {
+  width: 4.2ch;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 800;
+  text-align: right;
+}
+
+.worth-acc span {
+  color: var(--muted);
+}
+
+.worth-misses button {
+  white-space: nowrap;
+}
+
+/* The last line of a card, across its whole width. */
+.map {
+  row-gap: 0;
+}
+
+.map > .map-cover {
+  grid-row: 1 / span 2;
+}
+
+/* A darker strip up to the edges: readable over any cover. */
+.map > .map-worth {
+  position: relative;
+  grid-column: 2 / -1;
+  margin: 0 -16px 0 -14px;
+  padding: 0 16px 0 14px;
+  background: rgba(20, 16, 18, 0.42);
+}
+
+.map-worth {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  gap: 0 10px;
+  min-width: 0;
+  min-height: 34px;
+  color: var(--light);
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 20px;
+}
+
+.map-worth > * {
+  flex: none;
+  white-space: nowrap;
+}
+
+.worth-pp {
+  color: var(--text);
+}
+
+.worth-gain {
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--bg-4);
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 800;
+  line-height: 20px;
+}
+
+.worth-gain.is-good {
+  background: rgba(255, 102, 179, 0.18);
+  color: var(--pink-2);
+}
+
+.worth-gain.is-great {
+  background: var(--pink);
+  color: var(--pink-ink);
+}
+
+.map-worth > .worth-from {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.map.skeleton {
+  min-height: 138px;
+}
+
+/* ---------- people ---------- */
+
+.avatar {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  border-radius: 28%;
+  background: var(--bg-4);
+  color: var(--light);
+  font-weight: 800;
+  line-height: 1;
+}
+
+.avatar img {
+  display: block;
+  border-radius: inherit;
+  object-fit: cover;
+}
+
+.avatar-on {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--bg-2);
+  border-radius: 50%;
+  background: var(--good);
+}
+
+.relation {
+  flex: none;
+  fill: var(--faint);
+}
+
+.relation.is-mutual {
+  fill: var(--pink);
+}
+
+.play-score {
+  color: var(--light);
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* ---------- friends page ---------- */
+
+.friends {
+  margin-top: 28px;
+}
+
+.friends-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+  margin-bottom: 18px;
+  padding: 16px 20px;
+}
+
+.friends-head h2,
+.random-head h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.friends-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.friends-tools .button.small {
+  min-height: 34px;
+}
+
+.switch-count {
+  margin-left: 3px;
+  font-weight: 800;
+  opacity: 0.7;
+}
+
+.gate {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 40px 24px;
+  text-align: center;
+}
+
+.gate h2,
+.gate p {
+  margin: 0;
+}
+
+.gate p {
+  max-width: 46ch;
+  color: var(--light);
+  text-wrap: balance;
+}
+
+.gate .login-osu {
+  margin: 0;
+}
+
+.friends-reading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0 0 14px;
+  color: var(--pink-2);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.friends-calm {
+  margin: 0;
+  padding: 15px 18px;
+  border-radius: var(--radius);
+  background: var(--bg-2);
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.friends > .friends-calm {
+  margin-bottom: 18px;
+}
+
+.friends-part {
+  min-width: 0;
+}
+
+.friends-part h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 32px;
+  margin: 0 0 8px;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.part-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin-bottom: 8px;
+}
+
+.part-head h3 {
+  margin: 0;
+}
+
+.part-head .tabs {
+  margin-left: auto;
+}
+
+.part-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--pink);
+  color: var(--pink-ink);
+  font-size: 0.74rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.only-chip {
+  display: inline-flex;
+  align-items: center;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--bg-3);
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.only-chip a {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 4px 4px 6px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.only-chip a:hover {
+  color: var(--pink-2);
+}
+
+.only-chip button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1.05rem;
+  line-height: 1;
+}
+
+.only-chip button:hover {
+  color: var(--text);
+}
+
+/* A friend went past: who and where, what it takes to answer, then the two buttons. */
+.passed-list {
+  display: grid;
+  gap: 8px;
+}
+
+.passed {
+  position: relative;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto auto 34px;
+  align-items: center;
+  gap: 14px;
+  overflow: hidden;
+  min-height: 72px;
+  padding: 12px 12px 12px 14px;
+  border-radius: var(--radius);
+  background: var(--bg-3);
+}
+
+.passed > :not(.map-bg) {
+  position: relative;
+}
+
+.passed p {
+  margin: 0;
+}
+
+.passed-main {
+  min-width: 0;
+}
+
+.passed-who {
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.passed-who b {
+  font-weight: 800;
+}
+
+.passed-duel {
+  color: var(--light);
+  font-size: 0.82rem;
+}
+
+.passed-back {
+  text-align: right;
+}
+
+.passed-back small {
+  display: block;
+  color: var(--light);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.passed-back strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 1.06rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.passed .button.small {
+  min-height: 34px;
+  background: var(--bg-4);
+}
+
+.passed-hide {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--light);
+  transition: background 0.15s, color 0.15s;
+}
+
+.passed-hide:hover {
+  background: var(--bg-4);
+  color: var(--text);
+}
+
+.friends-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 330px;
+  align-items: start;
+  gap: 20px;
+  margin-top: 24px;
+}
+
+.news-list {
+  display: grid;
+  gap: 10px;
+}
+
+.news-by {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.news-by b {
+  overflow: hidden;
+  color: var(--text);
+  font-weight: 800;
+  text-overflow: ellipsis;
+}
+
+.news-new {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--pink);
+  color: var(--pink-ink);
+  font-size: 0.66rem;
+  font-style: normal;
+  font-weight: 800;
+  line-height: 17px;
+}
+
+.news-place {
+  color: var(--light);
+  font-size: 0.76rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* What has just arrived drops in one after the other, in time with its note. */
+.passed.is-new,
+.map.news.is-new {
+  box-shadow: inset 0 0 0 1.5px rgba(255, 102, 179, 0.55);
+  animation: drop-in 0.45s cubic-bezier(0.25, 1.35, 0.45, 1) backwards;
+}
+
+@keyframes drop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.97);
+  }
+}
+
+/* ---------- rankings ---------- */
+
+.rank-card {
+  padding: 8px;
+}
+
+.rank-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rank-list .after-gap {
+  margin-top: 5px;
+  padding-top: 7px;
+  border-top: 1px dashed var(--line-2);
+}
+
+.rank-row {
+  display: grid;
+  grid-template-columns: 22px 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 46px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+
+button.rank-row {
+  cursor: pointer;
+}
+
+button.rank-row:hover {
+  background: var(--bg-3);
+}
+
+.rank-row.on {
+  background: rgba(255, 102, 179, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(255, 102, 179, 0.4);
+}
+
+.rank-row.me {
+  background: rgba(255, 102, 179, 0.1);
+}
+
+.rank-n {
+  color: var(--faint);
+  font-size: 0.82rem;
+  font-weight: 800;
+  text-align: right;
+}
+
+.rank-who {
+  min-width: 0;
+}
+
+.rank-who > small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+/* A name is never cut in two, even with a hyphen in it. */
+.rank-who > small b {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+
+.rank-who .play-score {
+  font-size: inherit;
+}
+
+.rank-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.rank-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rank-pp {
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.rank-pp small {
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.rank-more {
+  display: flex;
+  margin: 8px auto 2px;
+}
+
+/* ---------- what do I need? ---------- */
+
+.need-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+}
+
+.need .card-head {
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.need .card-head h2 {
+  margin-right: auto;
+}
+
+.need-wait {
+  display: grid;
+  place-items: center;
+  min-height: 320px;
+}
+
+.need.is-old .lanes,
+.need.is-old .need-readout {
+  opacity: 0.6;
+}
+
+.need-big {
+  margin: 0;
+  font-size: clamp(1.6rem, 4vw, 2.2rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.need-big + .lanes {
+  margin-top: 16px;
+}
+
+.need-big.is-stop {
+  color: var(--light);
+}
+
+.need-then {
+  margin: 4px 0 16px;
+  font-weight: 700;
+}
+
+.lanes {
+  display: grid;
+  gap: 4px;
+  transition: opacity 0.15s;
+}
+
+.lane,
+.lane-axis {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr) 92px;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+}
+
+.lane.on {
+  background: var(--bg-3);
+}
+
+.lane-what {
+  font-size: 0.88rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.lane-from {
+  color: var(--light);
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.lane-from.never {
+  color: var(--faint);
+}
+
+.lane-track {
+  position: relative;
+  height: 28px;
+}
+
+.lane-paint {
+  position: absolute;
+  inset: 6px 0;
+  border-radius: 5px;
+}
+
+.lane-knob {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  width: 4px;
+  margin-left: -2px;
+  border-radius: 3px;
+  background: #fff;
+  box-shadow: 0 0 0 2px var(--bg-3);
+  pointer-events: none;
+}
+
+.lane-track input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  appearance: none;
+  opacity: 0;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+
+/* As thin as the mark drawn over it: a click lands exactly where it is made. */
+.lane-track input::-webkit-slider-thumb {
+  width: 4px;
+  height: 28px;
+  appearance: none;
+}
+
+.lane-track input::-moz-range-thumb {
+  width: 4px;
+  height: 28px;
+  border: 0;
+}
+
+.lane-track:has(input:focus-visible) .lane-paint {
+  outline: 2px solid var(--pink);
+  outline-offset: 2px;
+}
+
+.lane-axis {
+  padding-block: 0;
+  color: var(--faint);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.lane-axis div {
+  position: relative;
+  height: 16px;
+}
+
+.lane-axis i {
+  position: absolute;
+  font-style: normal;
+  line-height: 16px;
+  transform: translateX(-50%);
+}
+
+.need-readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  min-height: 46px;
+  margin: 12px 0 0;
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--field);
+  font-size: 0.92rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.need-score {
+  color: var(--light);
+}
+
+.need-word {
+  margin-left: auto;
+  color: var(--light);
+}
+
+.need-goals {
+  display: grid;
+  margin: 14px 0 0;
+}
+
+.need-goals div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+
+.need-goals dt {
+  min-width: 0;
+  color: var(--light);
+  overflow-wrap: anywhere;
+}
+
+.need-goals dd {
+  margin: 0;
+  font-weight: 800;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.need-goals dd.no {
+  color: var(--faint);
+  font-weight: 700;
+  white-space: normal;
+}
+
+.need-login {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 24px;
+}
+
+.need-login h2 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+
+.need-login p {
+  margin: 0;
+  color: var(--light);
+  font-size: 0.92rem;
+}
+
+.need-login .login-osu {
+  flex: none;
+  margin: 0;
+}
+
+.board {
+  padding-inline: 12px;
+}
+
+.board > :not(.rank-list) {
+  margin-inline: 6px;
+}
+
+.board .friends-reading {
+  margin-block: 12px 0;
+}
+
+.board-none,
+.board-ask p {
+  margin: 0;
+  color: var(--light);
+  font-size: 0.9rem;
+}
+
+.rank-list + .board-none {
+  margin-top: 12px;
+}
+
+.board-ask {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
+
+/* ---------- random ---------- */
+
+.random {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  max-width: 660px;
+  margin: 28px auto 0;
+}
+
+.random > * {
+  max-width: 100%;
+}
+
+.random-head {
+  text-align: center;
+}
+
+.random > .gate,
+.random-stage {
+  width: 100%;
+}
+
+.random-stage {
+  display: grid;
+  align-items: center;
+  min-height: 372px;
+}
+
+.random-stage .friends-calm {
+  text-align: center;
+}
+
+.random-card {
+  animation: deal 0.38s cubic-bezier(0.25, 1.3, 0.45, 1);
+}
+
+@keyframes deal {
+  from {
+    opacity: 0;
+    transform: translateY(18px) rotate(-1.6deg) scale(0.97);
+  }
+}
+
+.random-link {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--bg-3);
+  box-shadow: var(--shadow);
+  text-decoration: none;
+  transition: box-shadow 0.15s;
+}
+
+.random-link:hover {
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45), 0 0 0 1.5px rgba(255, 102, 179, 0.5);
+}
+
+.random-cover {
+  position: relative;
+  grid-column: 1 / -1;
+  display: block;
+  aspect-ratio: 900 / 250;
+  background: var(--bg-4);
+}
+
+.random-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.random-cover .map-play {
+  opacity: 1;
+}
+
+.random-body {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 14px 0 14px 18px;
+}
+
+.random-title {
+  font-size: 1.25rem;
+  font-weight: 800;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.random-body .map-sub {
+  white-space: normal;
+}
+
+.random-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 14px 18px;
+}
+
+/* The pin's own margin, so that its drawing ends where the pp do. */
+.random-side .pin-btn {
+  margin-right: -7px;
+}
+
+.random-link .map-worth {
+  grid-column: 1 / -1;
+  min-height: 42px;
+  padding: 0 18px;
+  background: rgba(20, 16, 18, 0.42);
+}
+
+.random-like {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.random-like b {
+  color: var(--light);
+}
+
+.random-draw {
+  min-height: 50px;
+  padding: 0 28px;
+  border-radius: 999px;
+  font-size: 1.05rem;
+}
+
+.random-draw:disabled {
+  opacity: 0.6;
+}
+
+.random-dice {
+  display: block;
+  animation: roll 0.5s cubic-bezier(0.3, 1.2, 0.5, 1);
+}
+
+@keyframes roll {
+  from {
+    transform: rotate(-270deg) scale(0.8);
+  }
+}
+
+.random .worth-bar {
+  justify-content: center;
+  margin: 4px 0 0;
+}
+
+/* ---------- smaller screens ---------- */
+
+@media (max-width: 940px) {
+  .friends-grid,
+  .need-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 760px) {
+  .map > .map-cover {
+    grid-row: 1 / span 3;
+  }
+
+  .map > .map-worth {
+    grid-column: 2;
+    margin-right: -12px;
+    padding-right: 12px;
+  }
+
+  /* Two lines for a signed-in player: the score and its gain, then from when it is worth it. */
+  .map-worth.is-own {
+    flex-wrap: wrap;
+    align-content: center;
+    min-height: 52px;
+  }
+
+  .map-worth.is-own > .worth-from {
+    flex: 1 0 100%;
+    margin: 0;
+  }
+
+  .random-link .map-worth.is-own {
+    justify-content: center;
+    text-align: center;
+  }
+
+  .map.skeleton {
+    min-height: 170px;
+  }
+
+  .passed {
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    gap: 10px 12px;
+    padding-right: 12px;
+  }
+
+  .passed-main {
+    grid-column: 2 / 4;
+    padding-right: 30px;
+  }
+
+  .passed-back {
+    grid-column: 1 / 3;
+    text-align: left;
+  }
+
+  .passed > .passed-hide {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+  }
+
+  .need-login {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+@media (max-width: 640px) {
+  .main-nav {
+    gap: 2px;
+    margin: 0 0 12px;
+  }
+
+  .main-nav a {
+    flex-direction: column;
+    gap: 3px;
+    min-height: 50px;
+    padding: 6px 2px 5px;
+    font-size: 0.7rem;
+  }
+
+  .nav-label {
+    max-width: 100%;
+  }
+
+  .main-nav .beta-badge,
+  .sub-nav .beta-badge {
+    display: none;
+  }
+
+  .nav-icon:has(.nav-count) {
+    margin-right: 0;
+  }
+
+  .sub-nav {
+    gap: 4px 18px;
+    font-size: 0.86rem;
+  }
+
+  .friends-head {
+    padding: 14px;
+  }
+
+  .friends-tools {
+    width: 100%;
+    justify-content: space-between;
+    margin: 0;
+  }
+
+  .part-head .tabs {
+    margin-left: 0;
+  }
+
+  .lane,
+  .lane-axis {
+    grid-template-columns: 48px minmax(0, 1fr) 76px;
+    gap: 9px;
+    padding-inline: 6px;
+  }
+
+  .lane-what,
+  .lane-from {
+    font-size: 0.8rem;
+  }
+
+  .need-word {
+    width: 100%;
+    margin: 0;
+  }
+
+  .random-stage {
+    min-height: 0;
+  }
+
+  .random-body {
+    padding: 12px 0 12px 14px;
+  }
+
+  .random-side {
+    padding: 12px 14px;
+  }
+
+  .random-title {
+    font-size: 1.1rem;
+  }
+}

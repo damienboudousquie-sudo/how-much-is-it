@@ -137,6 +137,8 @@ const FIXED: Record<string, Omit<PageInfo, "path">> = {
   "/players": { title: "osu! player cards and comparison · how much is it ?", description: "Look up any osu! player: map types, favourite mods, chokes, and what their top would be worth with full combos. Or compare two players." },
   "/replay": { title: "Watch your osu! replays in the browser · how much is it ?", description: "Drop a .osr replay and watch it with the skin you want: live pp, hit errors, keys, combo and more. Nothing to install." },
   "/foryou": { title: "osu! maps picked for you · how much is it ?", description: "Maps to farm picked from your top plays: same pp range, same mods, same kind of maps." },
+  "/random": { title: "A random osu! map at your level · how much is it ?", description: "One click, one ranked map you can play: same mods, type, stars and speed as the maps in your top plays." },
+  "/friends": { title: "Your osu! friends · how much is it ?", description: "Your osu! friends' new top plays, who just beat your scores, and their rankings on every map. Mutuals first." },
   "/changelog": { title: "What's new · how much is it ?", description: "Every update of the site." },
   "/legal": { title: "Legal notice & privacy · how much is it ?", description: "Who runs the site, what it keeps and your rights.", hidden: true },
   "/privacy": { title: "Privacy policy · how much is it ?", description: "What the site and its Discord bot keep, why, and how to erase it.", hidden: true },

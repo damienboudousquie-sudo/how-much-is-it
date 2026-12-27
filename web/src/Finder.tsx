@@ -39,6 +39,7 @@ import { ModFilters } from "./ModFilters";
 import { beatmapPath } from "./route";
 import { fromQuery, toQuery } from "./share";
 import { readJson, writeJson } from "./storage";
+import { WorthBar, WorthLine } from "./Worth";
 
 const SETTINGS_KEY = "osu-pp-lookup:finder";
 const PRESETS: [number, number][] = [
@@ -587,6 +588,8 @@ export function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen
         )}
       </div>
 
+      {hits.length > 0 && <WorthBar />}
+
       {status.kind === "loading" && hits.length === 0 ? (
         <div className="map-list" aria-busy="true">
           {Array.from({ length: 6 }, (_, index) => (
@@ -622,7 +625,7 @@ function farmTier(score: number): string {
 }
 
 /** Plays the map's osu! preview clip without opening the card: just a small triangle. */
-function PreviewButton(props: { hit: DiscoverHit }) {
+export function PreviewButton(props: { hit: DiscoverHit }) {
   const { t } = useI18n();
   const setId = props.hit.beatmapsetId!;
   const playing = usePreviewPlaying(setId);
@@ -779,6 +782,7 @@ export function MapCard(props: {
           </span>
         )}
       </span>
+      <WorthLine beatmapId={hit.beatmapId} mode={hit.mode} mods={hit.mods} />
     </a>
   );
 }

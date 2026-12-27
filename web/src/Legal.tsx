@@ -46,7 +46,7 @@ function French() {
   return (
     <>
       <h2>Mentions légales et confidentialité</h2>
-      <p className="legal-updated">Mis à jour le 24 décembre 2026</p>
+      <p className="legal-updated">Mis à jour le 27 décembre 2026</p>
 
       <h3>En bref</h3>
       <ul>
@@ -85,12 +85,12 @@ function French() {
       <ul>
         <li>Aucun cookie publicitaire, de pistage ou de mesure d'audience. Sans connexion, le site n'en pose aucun (Cloudflare peut en ajouter un, technique, contre les robots).</li>
         <li>
-          Si tu te connectes avec osu! : <code>hmi_login</code> protège la connexion pendant qu'elle se fait (10 minutes), <code>hmi_session</code> te garde connecté (60 jours au
+          Si tu te connectes avec osu! : <code>hmi_login</code> protège la connexion pendant qu'elle se fait et <code>hmi_back</code> retient la page où revenir (10 minutes), <code>hmi_session</code> te garde connecté (60 jours au
           plus, effacé à la déconnexion), et <code>hmi_login_error</code> affiche le message si la connexion échoue (2 minutes). Ils sont nécessaires au service, donc sans
           bandeau de consentement.
         </li>
         <li>
-          Ton navigateur garde tes réglages : langue, volume, taille du lecteur, réglages des replays, filtres, maps et joueurs vus récemment, maps épinglées hors connexion. Ils
+          Ton navigateur garde tes réglages : langue, volume, taille du lecteur, réglages des replays, filtres, accuracy et miss choisis, maps et joueurs vus récemment, maps tirées par Random, nouveautés d'amis déjà vues, maps épinglées hors connexion. Ils
           restent sur ton appareil et ne servent à aucune statistique.
         </li>
       </ul>
@@ -114,7 +114,11 @@ function French() {
 
       <h3>Connexion avec osu!</h3>
       <ul>
-        <li>La connexion passe par osu! (OAuth) : le site ne voit jamais ton mot de passe et ne demande que la lecture de ton profil public.</li>
+        <li>La connexion passe par osu! (OAuth) : le site ne voit jamais ton mot de passe et ne demande que la lecture de ton profil public et de ta liste d'amis.</li>
+        <li>
+          Ta liste d'amis sert à l'onglet Amis et aux scores de tes amis sur une map. Elle est lue chez osu! quand tu utilises le site, gardée un moment en mémoire, jamais
+          enregistrée, et montrée à toi seul. De tes amis, le site ne lit que ce qui est public : pseudo, avatar, pp et meilleurs scores.
+        </li>
         <li>
           Sont conservés : ton id et ton pseudo osu!, ton profil public et tes meilleurs scores (suggestions, carte de profil), tes maps épinglées ou marquées, tes pp
           et ton rang relevés une fois par jour pour la courbe d'évolution (deux ans au plus), et les jetons de connexion fournis par osu!.
@@ -199,7 +203,7 @@ function English() {
   return (
     <>
       <h2>Legal notice & privacy</h2>
-      <p className="legal-updated">Updated 24 December 2026</p>
+      <p className="legal-updated">Updated 27 December 2026</p>
 
       <h3>In short</h3>
       <ul>
@@ -235,11 +239,11 @@ function English() {
       <ul>
         <li>No advertising, tracking or analytics cookies. Signed out, the site sets none (Cloudflare may add a technical one against robots).</li>
         <li>
-          If you sign in with osu!: <code>hmi_login</code> protects the sign-in while it happens (10 minutes), <code>hmi_session</code> keeps you signed in (60 days at most,
+          If you sign in with osu!: <code>hmi_login</code> protects the sign-in while it happens and <code>hmi_back</code> remembers the page to come back to (10 minutes), <code>hmi_session</code> keeps you signed in (60 days at most,
           removed when you sign out), and <code>hmi_login_error</code> shows the message if the sign-in fails (2 minutes). They are needed for the service, so no consent banner.
         </li>
         <li>
-          Your browser keeps your settings: language, volume, player size, replay settings, filters, maps and players seen recently, maps pinned while signed out. They stay on your
+          Your browser keeps your settings: language, volume, player size, replay settings, filters, chosen accuracy and misses, maps and players seen recently, maps drawn by Random, friends' news already seen, maps pinned while signed out. They stay on your
           device and are not used for any statistics.
         </li>
       </ul>
@@ -262,7 +266,11 @@ function English() {
 
       <h3>Signing in with osu!</h3>
       <ul>
-        <li>Sign-in goes through osu! (OAuth): the site never sees your password and only asks to read your public profile.</li>
+        <li>Sign-in goes through osu! (OAuth): the site never sees your password and only asks to read your public profile and your friends list.</li>
+        <li>
+          Your friends list is used for the Friends tab and your friends' scores on a map. It is read from osu! while you use the site, kept in memory for a while, never saved,
+          and shown to you alone. Of your friends, the site only reads what is public: username, avatar, pp and top plays.
+        </li>
         <li>
           Kept: your osu! id and username, your public profile and top plays (suggestions, profile card), your pinned or marked maps, your pp and rank read once a day for
           the progress chart (two years at most), and the sign-in tokens osu! provides.

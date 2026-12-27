@@ -1,5 +1,5 @@
-import type { CalculateRequest, CurvePoint, MapStats, Mode, ScoreResult } from "@osu-pp/shared";
-import { assertMods, InputError, isClassic, resolveClockRate, sanitizeMods } from "@osu-pp/shared";
+import type { CalculateRequest, CurvePoint, MapStats, Mode, ScoreResult, WorthMap } from "@osu-pp/shared";
+import { assertMods, InputError, isClassic, resolveClockRate, sanitizeMods, WORTH_ACCS, WORTH_MISSES } from "@osu-pp/shared";
 import {
   Beatmap,
   BeatmapAttributesBuilder,
@@ -211,6 +211,41 @@ function compute(
       difficultyPp: custom.difficultyPp,
     },
   };
+}
+
+/** Longest run left on average when `misses` fall anywhere in the map: 75 % of it with one, 61 % with two, 52 % with three. */
+function comboShare(misses: number): number {
+  let sum = 0;
+  for (let part = 1; part <= misses + 1; part += 1) sum += 1 / part;
+  return sum / (misses + 1);
+}
+
+/** pp of a map for the accuracies and misses of the "worth it" grid (shared/src/worth.ts). */
+export async function calculateGrid(beatmapId: number, mode: Mode, modList: readonly string[], rate: number | null): Promise<WorthMap> {
+  try {
+    await loadBeatmapFile(beatmapId);
+    const map = openBeatmap(beatmapId, mode);
+    const mods = sanitizeMods([...modList], mode);
+    const arg = modArg(mods);
+    const clockRate = resolveClockRate(mods, rate);
+    const difficulty = getDifficulty(beatmapId, `${mode}|${mods.join(".")}|${clockRate ?? "mod"}`, () => {
+      const calculator = new Difficulty({ mods: arg, clockRate, lazer: !isClassic(mods) });
+      try {
+        return calculator.calculate(map);
+      } catch {
+        throw new AppError("invalid", tr("map.mods"), 400);
+      } finally {
+        calculator.free();
+      }
+    });
+    const pp = WORTH_MISSES.map((misses) => {
+      const combo = misses === 0 ? null : Math.round(difficulty.maxCombo * comboShare(misses));
+      return WORTH_ACCS.map((accuracy) => Math.round(runPerf(difficulty, arg, clockRate, { accuracy, combo, misses: Math.min(misses, map.nObjects) }).pp * 100) / 100);
+    });
+    return { beatmapId, mods, rate, stars: Math.round(difficulty.stars * 100) / 100, objects: map.nObjects, pp };
+  } catch (error) {
+    throw asError(error);
+  }
 }
 
 /** pp of a score whose judgements are all known. The map must be loaded. */

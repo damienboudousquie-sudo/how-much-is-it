@@ -1,6 +1,6 @@
 import { PinButton, PlayerBadges, pinSource } from "./Marks";
 import { trackEvent } from "./track";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
   MODS_BY_MODE,
   defaultClockRate,
@@ -27,6 +27,10 @@ import { AutoPlayerPopup } from "./AutoPlayerPanel";
 import { togglePreview, usePreviewPlaying } from "./audioPreview";
 import { fill, useI18n, type Copy } from "./i18n";
 import { useAccount } from "./account";
+import { PageBoundary } from "./Safety";
+
+// Under the figures of the map: arrives just after them.
+const MapNeed = lazy(() => import("./Need").then((module) => ({ default: module.MapNeed })));
 
 export interface PlayPreset {
   mods: string[];
@@ -566,6 +570,12 @@ export function BeatmapView(props: {
           )}
         </section>
       </div>
+
+      <PageBoundary at={String(meta.beatmapId)} quiet>
+        <Suspense fallback={null}>
+          <MapNeed key={meta.beatmapId} meta={meta} mods={mods} rate={clockRate} />
+        </Suspense>
+      </PageBoundary>
     </main>
   );
 }

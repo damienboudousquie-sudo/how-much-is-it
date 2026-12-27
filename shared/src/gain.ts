@@ -15,7 +15,7 @@ export function weightedPp(pps: readonly number[]): number {
  * A map already in the top only counts if the new play beats the old one. 0 when the
  * play would not enter the top 100 or would not beat the existing score.
  */
-export function ppGain(top: readonly TopPlay[], beatmapId: number, pp: number): number {
+export function ppGain(top: readonly Pick<TopPlay, "beatmapId" | "pp">[], beatmapId: number, pp: number): number {
   if (top.length === 0 || !(pp > 0)) return 0;
   const existing = top.find((play) => play.beatmapId === beatmapId);
   if (existing && existing.pp >= pp) return 0;

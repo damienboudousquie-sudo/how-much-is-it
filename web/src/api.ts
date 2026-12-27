@@ -86,6 +86,22 @@ export function fetchPopular(mode: string, pp: number, signal?: AbortSignal): Pr
   return request(`/api/popular?mode=${mode}&pp=${pp}`, { signal });
 }
 
+export function fetchWorth(mode: string, maps: string[]): Promise<import("@osu-pp/shared").WorthResponse> {
+  return request(`/api/worth?mode=${enc(mode)}&maps=${maps.join(",")}`);
+}
+
+export function fetchFriends(how: "page" | "fresh" | "quiet"): Promise<import("@osu-pp/shared").FriendsResponse> {
+  return request(`/api/friends${how === "page" ? "" : `?${how}=1`}`, { cache: "no-store" });
+}
+
+export function fetchFriendsOnMap(id: number, mode: string, signal?: AbortSignal): Promise<import("@osu-pp/shared").FriendsOnMapResponse> {
+  return request(`/api/friends/map/${id}?mode=${enc(mode)}`, { signal, cache: "no-store" });
+}
+
+export function fetchRandom(skip: number[]): Promise<import("@osu-pp/shared").RandomResponse> {
+  return request(`/api/random${skip.length ? `?skip=${skip.join(",")}` : ""}`, { cache: "no-store" });
+}
+
 export function sendReplay(replay: import("@osu-pp/shared").ReplayRequest): Promise<import("@osu-pp/shared").ReplayResponse> {
   return request("/api/replay", { method: "POST", body: JSON.stringify(replay) });
 }

@@ -11,6 +11,7 @@ import { ModFilters, type ModChoices } from "./ModFilters";
 import { ModeSwitch, usePlayerMode } from "./ModeSwitch";
 import { OsuLoader } from "./OsuLoader";
 import { readJson, writeJson } from "./storage";
+import { WorthBar } from "./Worth";
 
 const pct = (share: number) => `${Math.round(share * 100)} %`;
 
@@ -236,7 +237,7 @@ export function ForYou(props: { onOpen(hit: DiscoverHit): void }) {
         )}
         {!signedIn && (
           <div className="login-block">
-            <a className="login-osu" href="/api/auth/login" title={t.loginSafe} onClick={() => trackEvent("login_click")}>
+            <a className="login-osu" href="/api/auth/login?back=%2Fforyou" title={t.loginSafe} onClick={() => trackEvent("login_click")}>
               {t.login}
             </a>
           </div>
@@ -246,6 +247,7 @@ export function ForYou(props: { onOpen(hit: DiscoverHit): void }) {
       {error && <p className="notice error">{error}</p>}
       {loading && !data && <OsuLoader label={t.forYouLoading} />}
       {data && data.results.length === 0 && !loading && <p className="empty">{t.forYouEmpty}</p>}
+      {data && data.results.length > 0 && <WorthBar />}
       {data && data.results.length > 0 && (
         <div className="map-list">
           {results.map((hit, index) => (

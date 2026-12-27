@@ -1,0 +1,252 @@
+import { useEffect, useState, useSyncExternalStore } from "react";
+import type { Friend, FriendPlay, FriendsOnMapResponse, FriendsResponse, Mode } from "@osu-pp/shared";
+import { useAccount } from "./account";
+import { ApiError, fetchFriends, fetchFriendsOnMap } from "./api";
+import { playArrivals, playClear, playTap } from "./sounds";
+import { readJson, writeJson } from "./storage";
+
+/**
+ * The player's osu! friends, shared by the menu (its count) and the friends page. The menu
+ * looks now and then while the site is on screen; the page asks more often until every
+ * friend has been read. What has been seen is remembered in the browser only.
+ */
+
+const FIRST_LOOK_MS = 4000;
+const QUIET_EVERY_MS = 10 * 60 * 1000;
+const FILLING_MS = 3000;
+const QUIET_FILLING_MS = 25_000;
+/** On the very first visit, only the last days count as new. */
+const FIRST_DAYS = 2;
+const MAX_SEEN = 500;
+const SCOPE_KEY = "osu-pp-lookup:friends-scope";
+
+export type Scope = "mutual" | "all";
+
+export interface FriendsState {
+  data: FriendsResponse | null;
+  loading: boolean;
+  error: string | null;
+  scope: Scope;
+  /** Plays that arrived since the last visit of the page: the menu's count. */
+  unread: number;
+  /** The same, still marked as new while the page is open. */
+  fresh: ReadonlySet<string>;
+  /** "Passed you" lines put away by the player. */
+  hidden: ReadonlySet<string>;
+}
+
+const nothing: FriendsState = { data: null, loading: false, error: null, scope: readJson<Scope>(SCOPE_KEY, "mutual") === "all" ? "all" : "mutual", unread: 0, fresh: new Set(), hidden: new Set() };
+let state = nothing;
+const listeners = new Set<() => void>();
+
+function set(next: Partial<FriendsState>): void {
+  state = { ...state, ...next };
+  for (const listener of listeners) listener();
+}
+
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+
+export function useFriends(): FriendsState {
+  return useSyncExternalStore(subscribe, () => state);
+}
+
+export const playKey = (play: FriendPlay) => `${play.friend}:${play.beatmapId}:${Date.parse(play.at)}`;
+
+/** Friends shown with a scope. Nobody follows back yet: everyone, rather than an empty page. */
+export function scoped(data: FriendsResponse, scope: Scope): Friend[] {
+  if (scope === "all") return data.friends;
+  const mutual = data.friends.filter((friend) => friend.mutual);
+  return mutual.length > 0 ? mutual : data.friends;
+}
+
+/* ---------- seen and put away, per player, in this browser ---------- */
+
+let player = 0;
+const seenKey = () => `osu-pp-lookup:friends-seen:${player}`;
+const hiddenKey = () => `osu-pp-lookup:friends-hidden:${player}`;
+
+function readSet(key: string): Set<string> | null {
+  const saved = readJson<unknown>(key, null);
+  return Array.isArray(saved) ? new Set(saved.filter((item): item is string => typeof item === "string")) : null;
+}
+
+const writeSet = (key: string, value: ReadonlySet<string>) => writeJson(key, [...value].slice(-MAX_SEEN));
+
+function itemsOf(data: FriendsResponse, scope: Scope): { passed: Set<string>; all: Set<string> } {
+  const shown = new Set(scoped(data, scope).map((friend) => friend.id));
+  const keys = (plays: readonly FriendPlay[]) => plays.filter((play) => shown.has(play.friend)).map(playKey);
+  const passed = new Set(keys(data.passed));
+  return { passed, all: new Set([...passed, ...keys(data.news)]) };
+}
+
+/* ---------- asking ---------- */
+
+let watching = false;
+let timer: number | undefined;
+let turn = 0;
+let quietFillings = 0;
+
+function schedule(wait: number): void {
+  window.clearTimeout(timer);
+  timer = window.setTimeout(() => {
+    // A page nobody looks at asks for nothing: it catches up when it is shown again.
+    if (document.visibilityState === "visible") void load(watching ? "page" : "quiet");
+  }, wait);
+}
+
+function receive(data: FriendsResponse): void {
+  const { passed, all } = itemsOf(data, state.scope);
+  // Read again each time: another tab of the site may have shown them already.
+  let seen = readSet(seenKey());
+  if (!seen) {
+    const limit = Date.now() - FIRST_DAYS * 86_400_000;
+    seen = new Set([...all].filter((key) => Number(key.split(":")[2]) < limit));
+    if (data.pending === 0) writeSet(seenKey(), seen);
+  }
+  const known = seen;
+  const arrived = [...all].filter((key) => !known.has(key) && !state.fresh.has(key));
+  const arrivedPassed = arrived.filter((key) => passed.has(key)).length;
+  if (watching) {
+    set({ data, unread: 0, fresh: new Set([...state.fresh, ...arrived]) });
+    if (data.pending === 0 || arrived.length > 0) writeSet(seenKey(), new Set([...known, ...all]));
+    if (arrived.length > 0) playArrivals(arrivedPassed, arrived.length - arrivedPassed);
+    return;
+  }
+  const unread = arrived.length;
+  // While the tops are still being read, the count goes up without a sound: one at the end is enough.
+  if (data.pending === 0 && unread > heard) playArrivals(Math.min(arrivedPassed, unread - heard), Math.max(0, unread - heard - arrivedPassed));
+  if (data.pending === 0) heard = unread;
+  set({ data, unread });
+}
+/** What the menu's count was when a sound last played for it. */
+let heard = 0;
+
+async function load(how: "page" | "fresh" | "quiet"): Promise<void> {
+  const mine = ++turn;
+  if (how !== "quiet") set({ loading: true, error: null });
+  try {
+    const data = await fetchFriends(how);
+    if (mine !== turn || !player) return;
+    set({ loading: false, error: null });
+    receive(data);
+    if (data.state === "permission") return;
+    if (data.pending > 0 && watching) schedule(FILLING_MS);
+    else if (data.pending > 0 && quietFillings < 20) {
+      quietFillings += 1;
+      schedule(QUIET_FILLING_MS);
+    } else {
+      quietFillings = 0;
+      schedule(QUIET_EVERY_MS);
+    }
+  } catch (error) {
+    if (mine !== turn || !player) return;
+    // The menu stays silent about it; the page says it, and tries again by itself.
+    set({ loading: false, error: watching ? (error instanceof ApiError ? error.message : String(error)) : null });
+    schedule(watching ? 20_000 : QUIET_EVERY_MS);
+  }
+}
+
+export const refreshFriends = () => load("fresh");
+
+export function setScope(scope: Scope): void {
+  writeJson(SCOPE_KEY, scope);
+  set({ scope });
+  if (!state.data) return;
+  if (watching) {
+    // Everything on the page counts as seen, whoever it comes from.
+    writeSet(seenKey(), new Set([...(readSet(seenKey()) ?? []), ...itemsOf(state.data, scope).all]));
+  } else receive(state.data);
+}
+
+export function hidePassed(play: FriendPlay, last: boolean): void {
+  const hidden = new Set([...state.hidden, playKey(play)]);
+  writeSet(hiddenKey(), hidden);
+  set({ hidden });
+  if (last) playClear();
+  else playTap();
+}
+
+/** Looks after the menu's count for the signed-in player. Used once, by the menu. */
+export function useFriendsWatch(): void {
+  const { profile, friends } = useAccount();
+  const id = friends ? (profile?.id ?? 0) : 0;
+  useEffect(() => {
+    player = id;
+    turn += 1;
+    heard = 0;
+    quietFillings = 0;
+    window.clearTimeout(timer);
+    set({ ...nothing, scope: state.scope, hidden: id ? (readSet(hiddenKey()) ?? new Set()) : new Set() });
+    if (!id) return;
+    let last = 0;
+    // The page itself first: the friends come once the rest has loaded.
+    if (watching) void load("page");
+    else schedule(FIRST_LOOK_MS);
+    const back = () => {
+      if (document.visibilityState !== "visible" || Date.now() - last < 60_000) return;
+      last = Date.now();
+      schedule(1500);
+    };
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      document.removeEventListener("visibilitychange", back);
+      window.clearTimeout(timer);
+      player = 0;
+    };
+  }, [id]);
+}
+
+let closing: number | undefined;
+
+/** The friends page is open: ask at once, and count everything shown as seen. */
+export function useFriendsPage(): void {
+  useEffect(() => {
+    window.clearTimeout(closing);
+    watching = true;
+    if (player) {
+      if (state.data) receive(state.data);
+      void load("page");
+    }
+    return () => {
+      watching = false;
+      heard = 0;
+      // Just after, not at once: React may close and open the page again in the same breath.
+      closing = window.setTimeout(() => set({ fresh: new Set(), unread: 0, error: null }));
+    };
+  }, []);
+}
+
+/* ---------- one map ---------- */
+
+/** The friends' scores on a map, filled in as their tops are read. Null while nothing is known. */
+export function useFriendsOnMap(beatmapId: number, mode: Mode, wanted: boolean): FriendsOnMapResponse | null {
+  const [answer, setAnswer] = useState<FriendsOnMapResponse | null>(null);
+  useEffect(() => {
+    setAnswer(null);
+    if (!wanted) return;
+    const control = new AbortController();
+    let next: number | undefined;
+    let asked = 0;
+    const ask = () => {
+      asked += 1;
+      fetchFriendsOnMap(beatmapId, mode, control.signal)
+        .then((data) => {
+          setAnswer(data);
+          if (data.pending > 0 && asked < 25) next = window.setTimeout(ask, FILLING_MS + asked * 200);
+        })
+        .catch(() => {
+          if (!control.signal.aborted && asked < 3) next = window.setTimeout(ask, 5000);
+          else if (!control.signal.aborted) setAnswer((current) => current ?? { state: "ok", scores: [], friends: [], pending: 0 });
+        });
+    };
+    ask();
+    return () => {
+      control.abort();
+      window.clearTimeout(next);
+    };
+  }, [beatmapId, mode, wanted]);
+  return answer;
+}

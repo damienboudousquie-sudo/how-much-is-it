@@ -8,6 +8,7 @@ import { OsuLoader } from "./OsuLoader";
 import { fill, useI18n } from "./i18n";
 import { ModeSwitch, usePlayerMode } from "./ModeSwitch";
 import { readJson, writeJson } from "./storage";
+import { WorthBar } from "./Worth";
 
 /** Shown at once; the rest on request, so that a long list stays light. */
 const PAGE = 40;
@@ -112,6 +113,7 @@ export function PopularPage(props: { onOpen(hit: DiscoverHit): void }) {
           <p className="count list-count">
             <strong>{fill(t.popularPlayers, { n: number(data.players), min: number(data.ppMin), max: number(data.ppMax) })}</strong>
           </p>
+          {list.length > 0 && <WorthBar />}
           {list.length === 0 && <p className="empty">{t.popularEmpty}</p>}
           <div className="map-list">
             {list.slice(0, shown).map((hit, index) => (

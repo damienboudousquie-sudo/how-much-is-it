@@ -13,6 +13,7 @@ export interface ApiUser {
   cover_url?: string;
   cover?: { url?: string | null; custom_url?: string | null };
   playmode?: string;
+  is_online?: boolean;
   statistics?: {
     pp?: number;
     global_rank?: number | null;

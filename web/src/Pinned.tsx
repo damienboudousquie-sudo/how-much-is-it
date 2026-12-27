@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import type { DiscoverHit, MapMark, PinInfo } from "@osu-pp/shared";
 import { useAccount } from "./account";
 import { MapCard } from "./Finder";
+import { WorthBar } from "./Worth";
 import { CollectionDialog } from "./Collection";
 import { useI18n } from "./i18n";
 
@@ -53,6 +54,7 @@ export function PinnedMaps(props: { onOpen(hit: DiscoverHit): void }) {
         )}
         {exporting && <CollectionDialog ids={shown.map((item) => item.id)} name={`how much is it: ${filter === "all" ? t.pinnedMaps : filter === "farm" ? t.markFarm : filter === "done" ? t.markDone : t.markNo}`} onClose={() => setExporting(false)} />}
       </div>
+      {shown.length > 0 && <WorthBar />}
       {shown.length === 0 ? (
         <p className="empty">{t.pinnedEmpty}</p>
       ) : (

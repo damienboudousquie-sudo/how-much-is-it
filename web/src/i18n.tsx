@@ -1,9 +1,10 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { isLang, type BeatmapStatus, type Lang, type MapStyle, type RangeKey, type SortKey } from "@osu-pp/shared";
 import { setNumberLocale } from "./format";
+import { FRIENDS_COPY, type FriendsCopy } from "./i18nFriends";
 import { PAGES_COPY, type PagesCopy } from "./i18nPages";
 
-export type Copy = BaseCopy & PagesCopy;
+export type Copy = BaseCopy & PagesCopy & FriendsCopy;
 
 type BaseCopy = {
   searchPlaceholder: string;
@@ -3053,7 +3054,7 @@ const zh: BaseCopy = {
 };
 
 const base: Record<Lang, BaseCopy> = { en, fr, es, de, pt, pl, ru, ko, ja, zh };
-const tables = Object.fromEntries(Object.entries(base).map(([lang, copy]) => [lang, { ...copy, ...PAGES_COPY[lang as Lang] }])) as Record<Lang, Copy>;
+const tables = Object.fromEntries(Object.entries(base).map(([lang, copy]) => [lang, { ...copy, ...PAGES_COPY[lang as Lang], ...FRIENDS_COPY[lang as Lang] }])) as Record<Lang, Copy>;
 export const LANG_KEY = "osu-pp-lookup:lang";
 
 const LangContext = createContext<{ lang: Lang; setLang: (lang: Lang) => void; t: Copy }>({

@@ -6,10 +6,10 @@ export type AppRoute =
   | { page: "beatmap"; id: number }
   | { page: "player"; name: string }
   | { page: "compare"; a: string; b: string }
-  | { page: "popular" | "players" | "foryou" | "replay" | "profile" | "pinned" | "feedback" | "stats" | "legal" | "privacy" | "terms" | "changelog" };
+  | { page: "popular" | "random" | "friends" | "players" | "foryou" | "replay" | "profile" | "pinned" | "feedback" | "stats" | "legal" | "privacy" | "terms" | "changelog" };
 
 const MODES = new Set<Mode>(["osu", "taiko", "catch", "mania"]);
-const SIMPLE = ["popular", "players", "foryou", "replay", "profile", "pinned", "feedback", "stats", "legal", "privacy", "terms", "changelog"] as const;
+const SIMPLE = ["popular", "random", "friends", "players", "foryou", "replay", "profile", "pinned", "feedback", "stats", "legal", "privacy", "terms", "changelog"] as const;
 
 function isMode(value: string | undefined): value is Mode {
   return MODES.has(value as Mode);
@@ -63,6 +63,8 @@ export const TERMS_PATH = "/terms";
 export const PROFILE_PATH = "/profile";
 export const CHANGELOG_PATH = "/changelog";
 export const POPULAR_PATH = "/popular";
+export const RANDOM_PATH = "/random";
+export const FRIENDS_PATH = "/friends";
 export const REPLAY_PATH = "/replay";
 export const PLAYERS_PATH = "/players";
 

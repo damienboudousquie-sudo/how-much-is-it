@@ -36,8 +36,8 @@ function Crashed() {
   );
 }
 
-/** One broken page never blanks the whole site: the header and the search stay. */
-export class PageBoundary extends Component<{ children: ReactNode; at: string }, { failed: boolean }> {
+/** One broken page never blanks the whole site: the header and the search stay. `quiet`: an extra block just goes. */
+export class PageBoundary extends Component<{ children: ReactNode; at: string; quiet?: boolean }, { failed: boolean }> {
   override state = { failed: false };
 
   static getDerivedStateFromError(): { failed: boolean } {
@@ -49,6 +49,7 @@ export class PageBoundary extends Component<{ children: ReactNode; at: string },
   }
 
   override render(): ReactNode {
-    return this.state.failed ? <Crashed /> : this.props.children;
+    if (!this.state.failed) return this.props.children;
+    return this.props.quiet ? null : <Crashed />;
   }
 }

@@ -1,54 +1,6 @@
 /* Pages added at the end of 2026: navigation, players, history, lists, replays, collections. */
 
-/* ---------- navigation ---------- */
-
-.main-nav {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin: -8px 0 16px;
-}
-
-.main-nav-list {
-  display: flex;
-  gap: 4px;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.main-nav-list::-webkit-scrollbar {
-  display: none;
-}
-
-.main-nav-list a {
-  flex: none;
-  padding: 8px 14px;
-  border-radius: 999px;
-  color: var(--muted);
-  font-size: 0.92rem;
-  font-weight: 700;
-  text-decoration: none;
-  white-space: nowrap;
-  transition: color 0.15s, background 0.15s;
-}
-
-.main-nav-list a:hover {
-  color: var(--text);
-}
-
-.main-nav-list a.on {
-  background: var(--bg-3);
-  color: var(--text);
-}
-
 /* ---------- loading: circles tapped in time ---------- */
-
-.main-nav-list .beta-badge {
-  margin-left: 7px;
-  font-size: 0.58rem;
-}
 
 .beta-badge.is-new {
   background: var(--pink);
@@ -873,20 +825,6 @@ a.pcard-country:hover {
 }
 
 @media (max-width: 640px) {
-  .main-nav {
-    margin: -12px -12px 12px;
-    gap: 6px;
-  }
-
-  .main-nav-list {
-    padding: 0 0 0 12px;
-  }
-
-  .main-nav-list a {
-    padding: 7px 11px;
-    font-size: 0.86rem;
-  }
-
   .play-list.common a {
     grid-template-columns: minmax(0, 1fr) 92px 92px;
     padding-left: 12px;

@@ -14,6 +14,9 @@ import { currentUser, isAdmin } from "./account";
 import { addFeedback, deleteFeedback, listFeedback, updateFeedback } from "./feedback";
 import { visitorOf, rateKey } from "./cloudflare";
 import { comparePlayers } from "./compare";
+import { friendsOnMap, friendsPage } from "./friends";
+import { randomMaps } from "./random";
+import { readWanted, worthOf } from "./worth";
 import { discordInvite, registerCommands, registerDiscord } from "./discord";
 import { allowed, foreignPage, tooMany, weightOf } from "./limits";
 import { mapInfos } from "./mapMeta";
@@ -23,7 +26,7 @@ import { popularMaps } from "./popular";
 import { skinList } from "./skins";
 import { livePp, parseLive, parseReplay, replayPp } from "./replay";
 import { deleteAccount, startHistoryJob } from "./account";
-import { completeLogin, loginErrorCookie, loginRedirect, logout, me, publicUrl, SESSION_MAX_AGE, sessionCookie, sessionFromCookie, setMarks, stateCookie, stateFromCookie } from "./account";
+import { completeLogin, loginErrorCookie, loginRedirect, logout, me, publicUrl, returnPath, SESSION_MAX_AGE, sessionCookie, sessionFromCookie, setMarks, returnCookie, returnFromCookie, stateCookie, stateFromCookie } from "./account";
 import { handleShutdown } from "./shutdown";
 import { bindLang, tr } from "./locale";
 import { exportPacked } from "./patternStore";
@@ -316,10 +319,11 @@ app.addHook("onSend", async (request, reply, payload) => {
 app.get("/api/auth/login", async (request, reply) => {
   try {
     // Start on the host osu! comes back to, or the cookie below would be on another one.
-    const moved = (request.query as { moved?: string }).moved === "1";
-    if (!moved && siteHost && request.headers.host !== siteHost) return reply.redirect(`${publicUrl()}/api/auth/login?moved=1`);
+    const query = request.query as { moved?: string; back?: string };
+    const back = returnPath(query.back);
+    if (query.moved !== "1" && siteHost && request.headers.host !== siteHost) return reply.redirect(`${publicUrl()}/api/auth/login?moved=1&back=${encodeURIComponent(back)}`);
     const { url, state } = loginRedirect();
-    reply.header("set-cookie", stateCookie(state));
+    reply.header("set-cookie", [stateCookie(state), returnCookie(back)]);
     return reply.redirect(url);
   } catch (error) {
     return sendError(reply, error);
@@ -336,9 +340,10 @@ app.get("/api/auth/callback", async (request, reply) => {
   }
   try {
     const session = await completeLogin(params.code, params.state, stateFromCookie(request.headers.cookie));
-    reply.header("set-cookie", [sessionCookie(session, SESSION_MAX_AGE), stateCookie("")]);
-    // 303: the browser lands on the home page with a clean address (no code in it).
-    return reply.redirect("/", 303);
+    const back = returnFromCookie(request.headers.cookie);
+    reply.header("set-cookie", [sessionCookie(session, SESSION_MAX_AGE), stateCookie(""), returnCookie("/")]);
+    // 303: the browser lands on a page of the site with a clean address (no code in it).
+    return reply.redirect(back, 303);
   } catch (error) {
     request.log.warn({ err: error }, "osu! sign-in failed");
     const message = error instanceof Error ? error.message : "Sign-in failed.";
@@ -365,13 +370,63 @@ app.get("/api/rank", async (request, reply) => {
 app.get("/api/recommend", async (request, reply) => {
   try {
     reply.header("cache-control", "no-store");
-    const raw = String((request.query as { skip?: string }).skip ?? "");
-    const skip = new Set(raw.split(",").slice(0, 400).map(Number).filter((id) => Number.isInteger(id) && id > 0));
+    const skip = readIds((request.query as { skip?: string }).skip);
     return await recommend(sessionFromCookie(request.headers.cookie), skip, askedMode(request.query), askedCombos((request.query as { with?: unknown }).with, (request.query as { either?: unknown }).either));
   } catch (error) {
     return sendError(reply, error);
   }
 });
+
+/** Maps drawn at random among the ones that look like the signed-in player's top plays. */
+app.get("/api/random", async (request, reply) => {
+  try {
+    reply.header("cache-control", "no-store");
+    return await randomMaps(sessionFromCookie(request.headers.cookie), readIds((request.query as { skip?: string }).skip), askedMode(request.query));
+  } catch (error) {
+    return sendError(reply, error);
+  }
+});
+
+/** pp of a few maps for several accuracies and misses, to tell from which score they are worth it. */
+app.get("/api/worth", async (request, reply) => {
+  try {
+    const query = request.query as { maps?: unknown };
+    const answer = await worthOf(askedMode(request.query) ?? "osu", readWanted(query.maps));
+    reply.header("cache-control", answer.missing.length ? "no-store" : "private, max-age=3600");
+    return answer;
+  } catch (error) {
+    return sendError(reply, error);
+  }
+});
+
+/* ---------- friends ---------- */
+
+/** The signed-in player's osu! friends, their new top plays and who went past the player. */
+app.get("/api/friends", async (request, reply) => {
+  try {
+    reply.header("cache-control", "no-store");
+    const query = request.query as { fresh?: string; quiet?: string };
+    return await friendsPage(sessionFromCookie(request.headers.cookie), { fresh: query.fresh === "1", quiet: query.quiet === "1" });
+  } catch (error) {
+    return sendError(reply, error);
+  }
+});
+
+/** What the player's friends have on a map. */
+app.get("/api/friends/map/:id", async (request, reply) => {
+  try {
+    reply.header("cache-control", "no-store");
+    const id = Number((request.params as { id?: string }).id);
+    if (!Number.isInteger(id) || id <= 0 || id > 2_147_483_647) throw new AppError("invalid", tr("request.beatmap"), 400);
+    return await friendsOnMap(sessionFromCookie(request.headers.cookie), id, askedMode(request.query));
+  } catch (error) {
+    return sendError(reply, error);
+  }
+});
+
+function readIds(raw: unknown): Set<number> {
+  return new Set(String(raw ?? "").split(",").slice(0, 400).map(Number).filter((id) => Number.isInteger(id) && id > 0));
+}
 
 /** ?mode= on the player pages: osu, taiko, catch (or fruits), mania; absent = the player's main mode. */
 function askedMode(query: unknown): Mode | undefined {

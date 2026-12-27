@@ -6,6 +6,7 @@ import { LanguageProvider } from "./i18n";
 import { watchUpdates } from "./Safety";
 import "./styles.css";
 import "./pages.css";
+import "./friends.css";
 
 watchUpdates();
 

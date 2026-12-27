@@ -33,7 +33,7 @@ import { discover } from "./service";
 const PP_MODS = ["EZ", "HD", "HR", "DT", "HT", "FL"] as const;
 type ModKey = (typeof PP_MODS)[number];
 
-function comboOf(mods: readonly string[]): ModKey[] {
+export function comboOf(mods: readonly string[]): ModKey[] {
   const set = new Set(mods.map((mod) => (mod === "NC" ? "DT" : mod === "PF" || mod === "SD" ? "" : mod)));
   return PP_MODS.filter((mod) => set.has(mod));
 }
@@ -62,7 +62,7 @@ interface SsInfo {
 }
 const ssCache = new Map<string, SsInfo | null>();
 
-async function ssInfo(beatmapId: number, mods: readonly string[], mode: Mode = "osu"): Promise<SsInfo | null> {
+export async function ssInfo(beatmapId: number, mods: readonly string[], mode: Mode = "osu"): Promise<SsInfo | null> {
   const key = `${mode}:${beatmapId}:${[...mods].sort().join("")}`;
   if (ssCache.has(key)) return ssCache.get(key)!;
   let value: SsInfo | null = null;

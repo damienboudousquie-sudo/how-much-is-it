@@ -7,6 +7,7 @@ export type ErrorCode =
   | "rate_limited"
   | "login_off"
   | "login_failed"
+  | "forbidden"
   | "signed_out";
 
 export class AppError extends Error {

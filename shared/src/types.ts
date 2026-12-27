@@ -231,6 +231,7 @@ export interface ApiErrorBody {
       | "rate_limited"
       | "login_off"
       | "login_failed"
+      | "forbidden"
       | "signed_out";
     message: string;
   };
@@ -313,6 +314,8 @@ export interface MeResponse {
   top: TopPlay[];
   /** True for the site owner: can read the feedback. */
   admin?: boolean;
+  /** True when the player let the site read their osu! friends. */
+  friends?: boolean;
 }
 
 export type FeedbackKind = "bug" | "idea" | "other";
@@ -594,4 +597,79 @@ export interface SkinsResponse {
 export interface CollectionResponse {
   /** MD5 of each .osu file: what osu! collections are made of. */
   checksums: Record<string, string>;
+}
+
+/* ---------- friends ---------- */
+
+export interface Friend {
+  id: number;
+  username: string;
+  avatarUrl: string | null;
+  country: string | null;
+  /** They follow the player back on osu!. */
+  mutual: boolean;
+  online: boolean;
+  pp: number | null;
+  rank: number | null;
+}
+
+/** A play from a friend's top 100. */
+export interface FriendPlay {
+  /** The friend's osu! id. */
+  friend: number;
+  beatmapId: number;
+  setId: number | null;
+  title: string;
+  artist: string;
+  version: string;
+  /** Without mods, as osu! gives it. */
+  stars: number | null;
+  pp: number;
+  accuracy: number | null;
+  mods: string[];
+  misses: number;
+  /** When it was set (ISO date). */
+  at: string;
+}
+
+/** A play that just entered a friend's top, with what it gave them. */
+export interface FriendNews extends FriendPlay {
+  /** Place in their top, from 1. */
+  place: number;
+  gain: number;
+}
+
+/** A friend who went past the player on a map both have in their top 100. */
+export interface FriendPassed extends FriendPlay {
+  mine: { pp: number; accuracy: number | null; mods: string[]; misses: number };
+}
+
+export interface FriendsResponse {
+  /** "permission": the player has to let the site read their friends first. */
+  state: "ok" | "permission";
+  mode: Mode;
+  friends: Friend[];
+  news: FriendNews[];
+  passed: FriendPassed[];
+  /** Friends whose top plays are still being read: worth asking again in a few seconds. */
+  pending: number;
+}
+
+export interface FriendsOnMapResponse {
+  state: "ok" | "permission";
+  scores: FriendPlay[];
+  friends: Friend[];
+  pending: number;
+}
+
+/* ---------- random ---------- */
+
+/** A map drawn at random, and the top play it looks like. */
+export interface RandomPick {
+  hit: DiscoverHit;
+  like: { beatmapId: number; title: string; version: string; mods: string[]; pp: number };
+}
+
+export interface RandomResponse {
+  picks: RandomPick[];
 }

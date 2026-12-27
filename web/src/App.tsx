@@ -25,6 +25,8 @@ const ForYou = lazy(() => import("./Recommend").then((module) => ({ default: mod
 const ProfilePage = lazy(() => import("./Profile").then((module) => ({ default: module.ProfilePage })));
 const PinnedMaps = lazy(() => import("./Pinned").then((module) => ({ default: module.PinnedMaps })));
 const ReplayPage = lazy(() => import("./ReplayPage").then((module) => ({ default: module.ReplayPage })));
+const RandomPage = lazy(() => import("./Random").then((module) => ({ default: module.RandomPage })));
+const FriendsPage = lazy(() => import("./Friends").then((module) => ({ default: module.FriendsPage })));
 const PopularPage = lazy(() => import("./Lists").then((module) => ({ default: module.PopularPage })));
 const PlayersPage = lazy(() => import("./Players").then((module) => ({ default: module.PlayersPage })));
 const PlayerPage = lazy(() => import("./Players").then((module) => ({ default: module.PlayerPage })));
@@ -66,7 +68,7 @@ interface Navigation {
 const HOME_TITLE = "how much is it ? · osu! pp calculator & farm map finder";
 
 /** Pages holding a list, found again where it was left. */
-const LISTS = new Set<AppRoute["page"]>(["maps", "pinned", "foryou", "profile", "popular", "player", "compare"]);
+const LISTS = new Set<AppRoute["page"]>(["maps", "pinned", "foryou", "profile", "popular", "player", "compare", "friends", "random"]);
 
 export function App() {
   const { t } = useI18n();
@@ -147,6 +149,8 @@ export function App() {
 
   const pageTitles: Partial<Record<AppRoute["page"], string>> = {
     popular: t.popularTitle,
+    random: "Random",
+    friends: t.friendsTitle,
     replay: t.navReplay,
     players: t.playersTitle,
     foryou: t.forYou,
@@ -211,7 +215,7 @@ export function App() {
     });
   }
 
-  function openChoke(choke: ProfileChoke, mode: Mode) {
+  function openChoke(choke: Pick<ProfileChoke, "beatmapId" | "setId" | "mods">, mode: Mode) {
     open({ id: choke.beatmapId, mode, setId: choke.setId ?? undefined }, { mods: choke.mods });
   }
 
@@ -283,6 +287,8 @@ export function App() {
         {route.page === "stats" && <StatsPage />}
         {route.page === "profile" && <ProfilePage onOpen={openChoke} />}
         {route.page === "foryou" && <ForYou onOpen={openHit} />}
+        {route.page === "random" && <RandomPage turn={route} onOpen={openHit} />}
+        {route.page === "friends" && <FriendsPage onOpen={openChoke} />}
         {route.page === "popular" && <PopularPage onOpen={openHit} />}
         {route.page === "pinned" && <PinnedMaps onOpen={openHit} />}
         {route.page === "replay" && <ReplayPage />}

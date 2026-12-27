@@ -49,6 +49,12 @@ const EVENTS = new Set([
   "mode_change",
   "style_filter",
   "mod_filter",
+  "random_draw",
+  "random_open",
+  "friends_open",
+  "friends_allow",
+  "friends_sound",
+  "worth_set",
 ]);
 
 interface Day {
@@ -179,7 +185,7 @@ const bump = (record: Record<string, number>, key: string, by = 1) => {
 
 const text = (value: unknown, max: number) => (typeof value === "string" ? value.replace(/[\u0000-\u001f]/g, "").trim().slice(0, max) : "");
 
-const PAGES = new Set(["popular", "players", "compare", "replay", "foryou", "profile", "pinned", "changelog", "legal", "privacy", "terms", "feedback"]);
+const PAGES = new Set(["popular", "random", "friends", "players", "compare", "replay", "foryou", "profile", "pinned", "changelog", "legal", "privacy", "terms", "feedback"]);
 
 /** Short page kind from the address: maps:osu, beatmap, player, pinned, foryou… Never which player. */
 export function pageOf(path: string): string {

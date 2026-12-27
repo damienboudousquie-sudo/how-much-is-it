@@ -4,10 +4,94 @@ import { useI18n } from "./i18n";
 
 /**
  * What changed on the site, newest first, in every language of the site (English when a
- * line is missing). The first entry's date is the "Updated" date in the header. In a line,
- * what comes before " | " is its title.
+ * line is missing). The first entry's date is the "Updated" date in the header.
  */
 export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & { en: string[] } }[] = [
+  {
+    date: "2026-12-27",
+    text: {
+      en: [
+        "New Friends tab: your mutuals' new top plays, who passed you and your ranking, with sounds you can turn off.",
+        "New on map pages, “What do I need?”: the accuracy that gives you pp, FC or with misses, and your friends' scores.",
+        "Map cards: the pp you would gain with your accuracy and your misses.",
+        "New Random tab: one click, one map at your level.",
+        "Menu: five tabs. To farm, For you and Most played are under Maps.",
+        "Already signed in: allow the friends list once, in the Friends tab.",
+      ],
+      fr: [
+        "Nouvel onglet Amis : les nouveaux top plays de tes mutuals, qui t'est passé devant et votre classement, avec des sons qui se coupent.",
+        "Nouveau sur la page d'une map, « Il me faut combien ? » : l'accuracy qui te rapporte des pp, en FC ou avec des miss, et les scores de tes amis.",
+        "Cartes de map : les pp que tu gagnerais avec ton accuracy et tes miss.",
+        "Nouvel onglet Random : un clic, une map à ton niveau.",
+        "Menu : cinq onglets. À farm, Pour toi et Les plus jouées sont dans Maps.",
+        "Déjà connecté : autorise la liste d'amis une fois, dans l'onglet Amis.",
+      ],
+      es: [
+        "Nueva pestaña Amigos: los nuevos top plays de tus mutuals, quién te ha pasado y vuestra clasificación, con sonidos que se pueden quitar.",
+        "Nuevo en la página de un mapa, «¿Cuánto necesito?»: la precisión que te da pp, con FC o con fallos, y los scores de tus amigos.",
+        "Tarjetas de mapa: los pp que ganarías con tu precisión y tus fallos.",
+        "Nueva pestaña Random: un clic, un mapa de tu nivel.",
+        "Menú: cinco pestañas. Para farmear, Para ti y Los más jugados están en Mapas.",
+        "Si ya tenías la sesión iniciada: autoriza la lista de amigos una vez, en la pestaña Amigos.",
+      ],
+      de: [
+        "Neuer Tab Freunde: neue Top Plays deiner Mutuals, wer dich überholt hat und eure Rangliste, mit abschaltbaren Tönen.",
+        "Neu auf der Seite einer Map, „Wie viel brauche ich?“: die Accuracy, die dir pp bringt, mit FC oder Misses, und die Scores deiner Freunde.",
+        "Map-Karten: die pp, die du mit deiner Accuracy und deinen Misses gewinnst.",
+        "Neuer Tab Random: ein Klick, eine Map auf deinem Niveau.",
+        "Menü: fünf Tabs. Zum Farmen, Für dich und Meistgespielt stehen unter Maps.",
+        "Schon angemeldet: die Freundesliste einmal im Tab Freunde erlauben.",
+      ],
+      pt: [
+        "Nova aba Amigos: os novos top plays dos seus mutuals, quem te passou e o ranking de vocês, com sons que dá para desligar.",
+        "Novo na página de um mapa, “Quanto eu preciso?”: a precisão que te dá pp, com FC ou com misses, e os scores dos seus amigos.",
+        "Cartões de mapa: os pp que você ganharia com a sua precisão e os seus misses.",
+        "Nova aba Random: um clique, um mapa do seu nível.",
+        "Menu: cinco abas. Para farmar, Para você e Mais jogados estão em Mapas.",
+        "Já conectado: autorize a lista de amigos uma vez, na aba Amigos.",
+      ],
+      pl: [
+        "Nowa zakładka Znajomi: nowe top playe twoich mutuali, kto cię wyprzedził i wasz ranking, z dźwiękami, które można wyłączyć.",
+        "Nowość na stronie mapy, „Ile potrzebuję?”: celność, która daje ci pp, z FC albo z missami, i wyniki znajomych.",
+        "Karty map: pp, które zyskasz ze swoją celnością i missami.",
+        "Nowa zakładka Random: jedno kliknięcie, jedna mapa na twoim poziomie.",
+        "Menu: pięć zakładek. Do farmienia, Dla ciebie i Najczęściej grane są w zakładce Mapy.",
+        "Już zalogowany: zezwól raz na listę znajomych, w zakładce Znajomi.",
+      ],
+      ru: [
+        "Новая вкладка «Друзья»: новые топ-плеи взаимных друзей, кто вас обошёл и ваш рейтинг, со звуками, которые можно выключить.",
+        "Новое на странице карты, «Сколько мне нужно?»: точность, которая даёт вам pp, с FC или с миссами, и результаты друзей.",
+        "Карточки карт: сколько pp вы получите со своей точностью и миссами.",
+        "Новая вкладка Random: один клик, одна карта вашего уровня.",
+        "Меню: пять вкладок. «Для фарма», «Для вас» и «Самые популярные» теперь в «Карты».",
+        "Уже вошли: один раз разрешите список друзей во вкладке «Друзья».",
+      ],
+      ko: [
+        "새 친구 탭: 맞팔 친구의 새 탑 플레이, 나를 넘은 친구, 친구 순위. 알림 소리는 끌 수 있어요.",
+        "맵 페이지의 새 기능 “얼마나 해야 할까?”: FC나 미스가 있을 때 pp를 얻는 정확도와 친구들의 기록.",
+        "맵 카드: 내 정확도와 미스로 얻는 pp.",
+        "새 Random 탭: 한 번 누르면 내 수준의 맵 하나.",
+        "메뉴: 탭 다섯 개. 파밍용, 추천, 많이 플레이한 맵은(는) 맵 탭에 있어요.",
+        "이미 로그인했다면: 친구 탭에서 친구 목록을 한 번 허용해 주세요.",
+      ],
+      ja: [
+        "新しいフレンドタブ：相互フレンドの新しいトップスコア、あなたを抜いた人、順位。通知音はオフにできます。",
+        "譜面ページに「どれくらい必要？」：FCやミスありでppが増える精度と、フレンドの記録。",
+        "譜面カード：自分の精度とミス数で増えるpp。",
+        "新しいRandomタブ：1クリックで自分のレベルの譜面を1つ。",
+        "メニュー：タブは5つ。ファーム、おすすめ、よく遊ばれる譜面は「譜面」の中です。",
+        "ログイン済みの方：フレンドタブでフレンドリストを一度許可してください。",
+      ],
+      zh: [
+        "新的好友标签：互关好友的新最佳成绩、谁超过了你，以及你们的排名，提示音可以关闭。",
+        "谱面页面新增“我需要打多少？”：FC 或有 miss 时能加 pp 的准确率，以及好友的成绩。",
+        "谱面卡片：按你的准确率和 miss 数能加多少 pp。",
+        "新的 Random 标签：点一下，来一张符合你水平的谱面。",
+        "菜单：五个标签。刷分、推荐和热门谱面都在“谱面”里。",
+        "已经登录过：在好友标签里授权一次好友列表即可。",
+      ],
+    },
+  },
   {
     date: "2026-12-24",
     text: {
