@@ -1,19 +1,36 @@
+import clearUrl from "./sfx/clear.m4a?url&no-inline";
+import newsUrl from "./sfx/news.m4a?url&no-inline";
+import passedUrl from "./sfx/passed.m4a?url&no-inline";
+import tapUrl from "./sfx/tap.m4a?url&no-inline";
 import { readJson, writeJson } from "./storage";
 
 /**
- * The little sounds of the friends page, played by the browser itself (no file to download):
- * soft wooden notes going up like an osu! combo for new top plays, two notes falling when a
- * friend passes the player, a light sparkle once everything has been seen.
+ * The little sounds of the friends page: new top plays, a friend who passed the player,
+ * a card put away, everything seen. Files of their own (never inlined: the page may only
+ * fetch from the site), asked for once the friends are on screen.
  */
 
 const KEY = "osu-pp-lookup:friends-sounds";
-const VOLUME = 0.16;
-/** Major pentatonic: any two of these notes sound right together. */
-const SCALE = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51];
+const FILES = { news: newsUrl, passed: passedUrl, clear: clearUrl, tap: tapUrl };
+type Name = keyof typeof FILES;
+
+/** The files are as loud as they can be, all at the same level: this brings them down to a page's. */
+const VOLUME = 0.3;
+/** Heard later than this, a sound would be about something already past. */
+const TOO_LATE_MS = 1000;
+/** New top plays come once the sound of a friend passing the player has died away. */
+const AFTER_PASSED_S = 0.45;
+
+interface Sound {
+  buffer: AudioBuffer;
+  /** Where it really starts, in seconds: the files open on 40 ms of blank, or the encoder eats the attack. */
+  from: number;
+}
 
 let on = readJson<boolean>(KEY, true) !== false;
 let context: AudioContext | null = null;
 let output: GainNode | null = null;
+const sounds = new Map<Name, Promise<Sound>>();
 
 export const soundsOn = () => on;
 
@@ -31,10 +48,7 @@ function open(): { context: AudioContext; output: GainNode } | null {
       context = new AudioContext();
       output = context.createGain();
       output.gain.value = VOLUME;
-      const soften = context.createBiquadFilter();
-      soften.type = "lowpass";
-      soften.frequency.value = 5200;
-      output.connect(soften).connect(context.destination);
+      output.connect(context.destination);
     }
     if (context.state === "suspended") void context.resume().catch(() => undefined);
     return { context, output };
@@ -43,52 +57,65 @@ function open(): { context: AudioContext; output: GainNode } | null {
   }
 }
 
-/** One struck bar: a pure tone that dies away, with a short, higher tap on top. */
-function note(at: number, pitch: number, { level = 1, length = 0.42, slideTo = pitch } = {}): void {
-  const { context: audio, output: out } = open() ?? {};
-  if (!audio || !out) return;
-  const start = audio.currentTime + 0.03 + at;
-  const partial = (frequency: number, target: number, peak: number, seconds: number, type: OscillatorType) => {
-    const tone = audio.createOscillator();
-    const shape = audio.createGain();
-    tone.type = type;
-    tone.frequency.setValueAtTime(frequency, start);
-    if (target !== frequency) tone.frequency.exponentialRampToValueAtTime(target, start + seconds * 0.6);
-    shape.gain.setValueAtTime(0.0001, start);
-    shape.gain.exponentialRampToValueAtTime(peak, start + 0.006);
-    shape.gain.exponentialRampToValueAtTime(0.0001, start + seconds);
-    tone.connect(shape).connect(out);
-    tone.start(start);
-    tone.stop(start + seconds + 0.02);
-  };
-  partial(pitch, slideTo, level, length, "sine");
-  partial(pitch * 3.98, slideTo * 3.98, level * 0.22, length * 0.22, "sine");
+/** Seconds of blank before the first sample that can be heard. */
+export function blankBefore(samples: Float32Array, rate: number): number {
+  const first = samples.findIndex((sample) => Math.abs(sample) > 0.003);
+  return Math.max(0, first / rate - 0.001);
 }
 
-/** New top plays: one note each, going up, six at most. */
-export function playNews(count: number): void {
-  const notes = Math.min(6, Math.max(1, count));
-  for (let index = 0; index < notes; index += 1) note(index * 0.085, SCALE[index]!, { level: 0.75 + index * 0.05 });
+async function read(name: Name): Promise<Sound> {
+  const answer = await fetch(FILES[name]);
+  if (!answer.ok) throw new Error(`Sound ${name}: ${answer.status}`);
+  // Read apart from what plays, so that it can be ready before the first click.
+  const buffer = await new OfflineAudioContext(2, 1, 48_000).decodeAudioData(await answer.arrayBuffer());
+  return { buffer, from: blankBefore(buffer.getChannelData(0), buffer.sampleRate) };
 }
 
-/** A friend passed the player: two notes falling, more cheeky than sad. */
-export function playPassed(after = 0): void {
-  note(after, 783.99, { level: 0.9, length: 0.28 });
-  note(after + 0.13, 523.25, { level: 0.95, length: 0.5, slideTo: 493.88 });
+function sound(name: Name): Promise<Sound> {
+  let known = sounds.get(name);
+  if (!known) {
+    known = read(name);
+    sounds.set(name, known);
+    // Not there this time: asked for again the next.
+    known.catch(() => sounds.delete(name));
+  }
+  return known;
 }
+
+/** Gets the sounds ready, so that the first one is heard at once. */
+export function loadSounds(): void {
+  if (!on || typeof OfflineAudioContext === "undefined") return;
+  for (const name of Object.keys(FILES) as Name[]) sound(name).catch(() => undefined);
+}
+
+function play(name: Name, after = 0): void {
+  // Opened now, not once the file is there: a click only counts for so long.
+  const speaker = open();
+  if (!speaker) return;
+  const asked = performance.now();
+  sound(name)
+    .then(({ buffer, from }) => {
+      const waited = performance.now() - asked;
+      if (!on || waited > TOO_LATE_MS) return;
+      const source = speaker.context.createBufferSource();
+      source.buffer = buffer;
+      source.connect(speaker.output);
+      source.start(speaker.context.currentTime + Math.max(0, after - waited / 1000), from);
+    })
+    .catch(() => undefined);
+}
+
+/** New top plays. */
+export const playNews = () => play("news");
 
 /** Everything has been seen. */
-export function playClear(): void {
-  [783.99, 1046.5, 1318.51, 1567.98].forEach((pitch, index) => note(index * 0.055, pitch, { level: 0.5, length: 0.5 }));
-}
+export const playClear = () => play("clear");
 
 /** A card put away. */
-export function playTap(): void {
-  note(0, 659.25, { level: 0.5, length: 0.16 });
-}
+export const playTap = () => play("tap");
 
 /** What has just arrived, friends who passed the player first. */
 export function playArrivals(passed: number, news: number): void {
-  if (passed > 0) playPassed();
-  if (news > 0) window.setTimeout(() => playNews(news), passed > 0 ? 420 : 0);
+  if (passed > 0) play("passed");
+  if (news > 0) play("news", passed > 0 ? AFTER_PASSED_S : 0);
 }

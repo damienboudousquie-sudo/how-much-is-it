@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import type { Friend, FriendPlay, FriendsOnMapResponse, FriendsResponse, Mode } from "@osu-pp/shared";
 import { useAccount } from "./account";
 import { ApiError, fetchFriends, fetchFriendsOnMap } from "./api";
-import { playArrivals, playClear, playTap } from "./sounds";
+import { loadSounds, playArrivals, playClear, playTap } from "./sounds";
 import { notSeen, withSeen } from "./seen";
 import { readJson, writeJson } from "./storage";
 
@@ -119,6 +119,7 @@ function receive(data: FriendsResponse): void {
   const arrived = notSeen(all, readSet(seenKey()) ?? new Set(), countFrom()).filter((key) => !state.fresh.has(key));
   const arrivedPassed = arrived.filter((key) => passed.has(key)).length;
   if (watching) {
+    loadSounds();
     set({ data, unread: 0, fresh: new Set([...state.fresh, ...arrived]) });
     if (data.pending === 0 || arrived.length > 0) markSeen(all);
     if (arrived.length > 0) playArrivals(arrivedPassed, arrived.length - arrivedPassed);

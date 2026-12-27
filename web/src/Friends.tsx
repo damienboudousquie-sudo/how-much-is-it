@@ -131,7 +131,7 @@ function Circle(props: { onOpen(play: PlayTarget, mode: Mode): void; allowed: bo
               setSounds(!sounds);
               setSoundsOn(!sounds);
               // Turned on: a taste of them.
-              if (!sounds) playNews(3);
+              if (!sounds) playNews();
             }}
           >
             <span className="toggle-track" aria-hidden="true" />
