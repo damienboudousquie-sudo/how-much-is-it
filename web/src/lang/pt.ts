@@ -421,9 +421,6 @@ const friends: FriendsCopy = {
   worthAsk: "Vale a pena com",
   worthAcc: "Sua precisão",
   worthReset: "Minha precisão de sempre",
-  worthFrom: "vale a partir de {acc}",
-  worthNever: "nada a ganhar",
-  worthNeverMiss: "nada a ganhar com {misses}",
 
   needTitle: "Quanto eu preciso?",
   needFcAt: "FC com {acc}",

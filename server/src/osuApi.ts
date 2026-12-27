@@ -626,6 +626,15 @@ export function appGet(path: string, signal?: AbortSignal, current = false): Pro
   return apiGet(path, signal, current);
 }
 
+let waited: () => boolean = () => false;
+
+/** Says when visitors are waiting for a queue of calls to osu!: background collections stop meanwhile. */
+export function visitorsWait(check: () => boolean): void {
+  waited = check;
+}
+
+export const visitorsWaiting = () => waited();
+
 /** Whether osu! asked us to slow down right now (background jobs wait it out). */
 export function osuLimited(): boolean {
   return Date.now() < limitedUntil;

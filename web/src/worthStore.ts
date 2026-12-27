@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { accuracyFor, bestAccuracy, defaultClockRate, ppForGain, WORTH_GAIN, WORTH_MIN_ACC, worthKey, worthPp, type Mode, type WorthMap } from "@osu-pp/shared";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { bestAccuracy, defaultClockRate, WORTH_GAIN, WORTH_MIN_ACC, worthKey, worthPp, type Mode, type WorthMap } from "@osu-pp/shared";
 import { useAccount } from "./account";
 import { fetchWorth } from "./api";
 import { readJson, writeJson } from "./storage";
@@ -50,6 +50,8 @@ export function useScore(): { accuracy: number; misses: number; usual: number | 
 
 const GROUP = 20;
 const GROUP_WAIT_MS = 60;
+/** Maps the server had not finished: soon at first, they are often there a moment later. */
+const SOON_MS = 500;
 const RETRY_MS = 1500;
 const TRIES = 10;
 /** After that many tries (the site restarts, no network), the maps still on screen wait this long for the next ones. */
@@ -58,7 +60,20 @@ const REST_MS = 30_000;
 /** `undefined`: not known yet; null: this map cannot be calculated. */
 const kept = new Map<string, WorthMap | null>();
 const watchers = new Map<string, Set<() => void>>();
-const queue = new Map<string, { mode: Mode; name: string; tries: number }>();
+interface Item {
+  mode: Mode;
+  name: string;
+  tries: number;
+}
+const queue = new Map<string, Item>();
+/** Maps not on screen yet, that the next page of a list will show: asked for once the others are there. */
+const spare = new Map<string, Item>();
+/** How many lists are about to show each of them. */
+const ahead = new Map<string, number>();
+/** Asked for, not answered yet. */
+const flying = new Set<string>();
+/** The spare ones start after this long with nothing else to ask: a visitor going through the filters needs none. */
+const SPARE_WAIT_MS = 400;
 let timer: number | undefined;
 let running = 0;
 
@@ -68,7 +83,10 @@ function settle(key: string, value: WorthMap | null): void {
 }
 
 function plan(wait = GROUP_WAIT_MS): void {
-  if (queue.size === 0) return;
+  if (queue.size === 0) {
+    if (spare.size === 0 || running > 0) return;
+    wait = Math.max(wait, SPARE_WAIT_MS);
+  }
   window.clearTimeout(timer);
   timer = window.setTimeout(send, wait);
 }
@@ -81,19 +99,29 @@ function startAgain(key: string, item: { mode: Mode; name: string }): void {
 
 function send(): void {
   if (running >= 2) return;
-  const first = queue.values().next().value;
-  if (!first) return;
-  const group = [...queue].filter(([, item]) => item.mode === first.mode).slice(0, GROUP);
-  for (const [key] of group) queue.delete(key);
+  const from = queue.size > 0 ? queue : spare;
+  const first = from.values().next().value;
+  if (!first || (from === spare && running > 0)) return;
+  const group = [...from].filter(([, item]) => item.mode === first.mode).slice(0, GROUP);
+  for (const [key] of group) {
+    from.delete(key);
+    flying.add(key);
+  }
   running += 1;
   if (queue.size > 0) plan();
   /** Cards that left the screen meanwhile do not need their answer any more. */
-  const later = (key: string, item: { mode: Mode; name: string; tries: number }) => {
-    if (!watchers.get(key)?.size) return;
+  const later = (key: string, item: Item) => {
+    if (!watchers.get(key)?.size) {
+      if (ahead.has(key) && item.tries + 1 < TRIES) spare.set(key, { ...item, tries: item.tries + 1 });
+      return;
+    }
     if (item.tries + 1 < TRIES) queue.set(key, { ...item, tries: item.tries + 1 });
     else window.setTimeout(() => startAgain(key, item), REST_MS);
   };
   fetchWorth(first.mode, group.map(([, item]) => item.name))
+    .finally(() => {
+      for (const [key] of group) flying.delete(key);
+    })
     .then((answer) => {
       const known = new Map(answer.maps.map((map) => [worthKey(map.beatmapId, map.mods, map.rate), map]));
       const missing = new Set(answer.missing);
@@ -109,17 +137,77 @@ function send(): void {
     })
     .finally(() => {
       running -= 1;
-      plan(RETRY_MS);
       // Fresh requests do not wait for the ones being tried again.
-      if ([...queue.values()].some((item) => item.tries === 0)) plan();
+      const tries = Math.min(...[...(queue.size > 0 ? queue : spare).values()].map((item) => item.tries));
+      plan(tries === 0 ? GROUP_WAIT_MS : tries <= 2 ? SOON_MS : RETRY_MS);
     });
 }
 
+export interface WorthTarget {
+  beatmapId: number;
+  mode: Mode;
+  mods: readonly string[];
+  rate?: number | null;
+}
+
+function nameOf(target: WorthTarget): string {
+  const usualRate = defaultClockRate(target.mods);
+  const rate = target.rate != null && usualRate != null && Math.abs(target.rate - usualRate) > 0.001 ? Math.round(target.rate * 100) / 100 : null;
+  return worthKey(target.beatmapId, target.mods, rate);
+}
+
+const keyOf = (target: WorthTarget): string => `${target.mode}:${nameOf(target)}`;
+
+/** Whether the pp of a map are already here. */
+export const worthReady = (target: WorthTarget): boolean => kept.has(keyOf(target));
+
+/** Asks for the pp of maps about to be shown, after the ones on screen. Returns what gives them up. */
+export function prepareWorth(targets: readonly WorthTarget[]): () => void {
+  const keys = [...new Set(targets.map(keyOf))];
+  for (const key of keys) {
+    ahead.set(key, (ahead.get(key) ?? 0) + 1);
+    if (kept.has(key) || queue.has(key) || spare.has(key) || flying.has(key)) continue;
+    const split = key.indexOf(":");
+    spare.set(key, { mode: key.slice(0, split) as Mode, name: key.slice(split + 1), tries: 0 });
+  }
+  plan();
+  return () => {
+    for (const key of keys) {
+      const left = (ahead.get(key) ?? 1) - 1;
+      if (left > 0) ahead.set(key, left);
+      else {
+        ahead.delete(key);
+        spare.delete(key);
+      }
+    }
+  };
+}
+
+/** Once started it goes on until other maps take their place, even if the visitor is elsewhere on the list by then. */
+export function usePrepareWorth(targets: readonly WorthTarget[], start: boolean): void {
+  const keys = targets.map(keyOf).join(",");
+  const giveUp = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (!start) return;
+    const before = giveUp.current;
+    // In this order: the maps of both lists keep their place.
+    giveUp.current = prepareWorth(targets);
+    before?.();
+    // The same maps in a new list change nothing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keys, start]);
+  useEffect(
+    () => () => {
+      giveUp.current?.();
+      giveUp.current = null;
+    },
+    [],
+  );
+}
+
 /** The pp of a map for a few scores. `undefined` while it loads, `null` when there is nothing to show. */
-export function useWorth(target: { beatmapId: number; mode: Mode; mods: readonly string[]; rate?: number | null } | null): WorthMap | null | undefined {
-  const usualRate = target ? defaultClockRate(target.mods) : null;
-  const rate = target?.rate != null && usualRate != null && Math.abs(target.rate - usualRate) > 0.001 ? Math.round(target.rate * 100) / 100 : null;
-  const name = target ? worthKey(target.beatmapId, target.mods, rate) : "";
+export function useWorth(target: WorthTarget | null): WorthMap | null | undefined {
+  const name = target ? nameOf(target) : "";
   const mode = target?.mode ?? "osu";
   const key = name && `${mode}:${name}`;
   const [, refresh] = useState(0);
@@ -135,7 +223,8 @@ export function useWorth(target: { beatmapId: number; mode: Mode; mods: readonly
     const watcher = () => refresh((count) => count + 1);
     const group = watchers.get(key) ?? new Set();
     watchers.set(key, group.add(watcher));
-    if (!queue.has(key) && group.size === 1) {
+    if (!queue.has(key) && !flying.has(key) && group.size === 1) {
+      spare.delete(key);
       queue.set(key, { mode, name, tries: 0 });
       plan();
     }
@@ -166,20 +255,19 @@ export function useOwnMode(mode: Mode): boolean {
   return profile != null && top.length > 0 && (profile.mode ?? "osu") === mode;
 }
 
-/** pp and gain of one score on a map, and the accuracy from which it is worth it. */
+/** pp and gain of one score on a map. */
 export function useVerdict(map: WorthMap | null | undefined, mode: Mode, accuracy: number, misses: number) {
   const { top, gainFor } = useAccount();
   const own = useOwnMode(mode);
-  const enough = useMemo(() => (map && own ? ppForGain(top, map.beatmapId, WORTH_GAIN) : null), [map, own, top]);
   return useMemo(() => {
     if (!map) return null;
     // 100 % with a miss does not exist: the closest score that does.
     const real = Math.min(accuracy, bestAccuracy(map, misses));
     const pp = worthPp(map, real, misses) ?? 0;
-    return { accuracy: real, pp, gain: own ? gainFor(map.beatmapId, pp) : null, from: enough == null ? null : accuracyFor(map, misses, enough) };
+    return { accuracy: real, pp, gain: own ? gainFor(map.beatmapId, pp) : null };
     // gainFor only changes with the top.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [map, accuracy, misses, own, enough, top]);
+  }, [map, accuracy, misses, own, top]);
 }
 
 /** Violet for a small gain, pink for a big one: the site's own farm colours. */

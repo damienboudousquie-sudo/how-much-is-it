@@ -127,7 +127,7 @@ export function PopularPage(props: { onOpen(hit: DiscoverHit): void }) {
               />
             ))}
           </div>
-          <More shown={shown} total={list.length} onMore={() => setShown(shown + PAGE)} />
+          <More shown={shown} total={list.length} onMore={() => setShown(shown + PAGE)} maps={list} />
         </>
       ) : (
         !error && <OsuLoader />

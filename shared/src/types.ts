@@ -653,14 +653,17 @@ export interface FriendsResponse {
   friends: Friend[];
   news: FriendNews[];
   passed: FriendPassed[];
-  /** Friends whose top plays are still being read: worth asking again in a few seconds. */
+  /** Friends whose top plays are being read, or read again: worth asking again in a few seconds. */
   pending: number;
+  /** Among them, the ones the page knows nothing about yet and who may have something new. */
+  missing: number;
 }
 
 export interface FriendsOnMapResponse {
   state: "ok" | "permission";
   scores: FriendPlay[];
   friends: Friend[];
+  /** Friends whose top plays have never been read so far: worth asking again in a few seconds. */
   pending: number;
 }
 

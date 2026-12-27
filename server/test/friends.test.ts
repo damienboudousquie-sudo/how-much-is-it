@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -63,6 +63,9 @@ async function start(world: World) {
   return { friends: await import("../src/friends"), account: await import("../src/account"), optOut: await import("../src/optOut") };
 }
 
+/** The friends whose top was asked for, in order (7 is the player). */
+const read = () => calls.map((call) => Number(/^\/users\/(\d+)\/scores/.exec(call.path)?.[1])).filter((id) => id > 0 && id !== 7);
+
 /** Asks again, like the page does, until every top has been read. */
 async function settled<T extends { pending: number }>(ask: () => Promise<T>): Promise<T> {
   for (;;) {
@@ -119,6 +122,53 @@ describe("friends", () => {
     expect((await friends.friendsOnMap("sid", 1, "mania")).scores).toEqual([]);
   });
 
+  it("keeps the tops over a restart, and only reads again the friends who came back to osu!", async () => {
+    const seen = (id: number, days: number) => ({ target: { id, username: `friend${id}`, is_online: false, last_visit: ago(days), statistics: { pp: 4000 } } });
+    const list = [relation(11, true, 4000, seen(11, 2)), relation(12, true, 3000, seen(12, 2)), relation(13, true, 2000, seen(13, 90))];
+    const world = { friends: () => json(list), tops };
+    const { friends } = await start(world);
+    const first = await friends.friendsPage("sid");
+    // Away for three months: read as well, but nothing on the page waits for them.
+    expect([first.pending, first.missing]).toEqual([3, 2]);
+    const before = await settled(() => friends.friendsPage("sid"));
+    await vi.waitFor(() => expect(readdirSync(join(root.dir, "cache/friend-tops")).sort()).toEqual(["osu-11.json", "osu-12.json", "osu-13.json"]));
+    expect(readFileSync(join(root.dir, "cache/friend-tops/osu-11.json"), "utf8")).not.toContain("friend");
+
+    // Two hours later the site starts again; friend 12 has been back since.
+    calls.length = 0;
+    list[1] = relation(12, true, 3000, { target: { ...seen(12, 2).target, last_visit: new Date(Date.now() + 7_200_000).toISOString() } });
+    const later = Date.now() + 2 * 3_600_000;
+    vi.spyOn(Date, "now").mockImplementation(() => later);
+    vi.resetModules();
+    const again = await import("../src/friends");
+    const page = await again.friendsPage("sid");
+    expect([page.pending, page.missing]).toEqual([1, 0]);
+    expect(page.news.map((play) => play.beatmapId)).toEqual(before.news.map((play) => play.beatmapId));
+    expect(page.passed).toEqual(before.passed);
+    // On a map, what is known is the answer.
+    expect(await again.friendsOnMap("sid", 1, "osu")).toMatchObject({ pending: 0, scores: [{ friend: 13 }, { friend: 11 }] });
+    await settled(() => again.friendsPage("sid"));
+    expect(read()).toEqual([12]);
+  });
+
+  it("reads the friends seen last first", async () => {
+    const seen = (id: number, days: number) => relation(id, true, 4000, { target: { id, username: `friend${id}`, last_visit: ago(days), statistics: { pp: 4000 } } });
+    const { friends } = await start({ friends: () => json([seen(21, 60), seen(22, 20), seen(23, 0.1), relation(24, true, 100), seen(25, 3)]), tops });
+    await settled(() => friends.friendsPage("sid"));
+    expect(read()).toEqual([23, 25, 24, 22, 21]);
+  });
+
+  it("deletes the file of a player who asks to be forgotten", async () => {
+    const { friends, account } = await start({ friends: () => json([relation(11, true, 4000)]), tops });
+    await settled(() => friends.friendsPage("sid"));
+    const files = await import("../src/topFiles");
+    await files.saveTop("osu", 7, { at: Date.now(), plays: [] });
+    expect(await files.readTop("osu", 7)).not.toBeNull();
+    await account.deleteAccount("sid");
+    await vi.waitFor(async () => expect(await files.readTop("osu", 7)).toBeNull());
+    expect(await files.readTop("osu", 11)).not.toBeNull();
+  });
+
   it("asks for the permission instead of failing when the sign-in is older than this page", async () => {
     const { friends, account } = await start({ allowed: false, friends: () => json([relation(11, true, 4000)]), tops });
     expect(await friends.friendsPage("sid")).toMatchObject({ state: "permission", friends: [], pending: 0 });
@@ -151,6 +201,11 @@ describe("friends", () => {
   it("says that a refresh is on its way until it has arrived", async () => {
     const { friends } = await start({ friends: () => json([relation(11, true, 4000), relation(12, true, 3000)]), tops });
     await settled(() => friends.friendsPage("sid"));
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", async (address: string, init?: RequestInit) => {
+      if (String(address).includes("/users/1")) await new Promise((resolve) => setTimeout(resolve, 150));
+      return real(address, init);
+    });
     const later = Date.now() + 10 * 60_000;
     vi.spyOn(Date, "now").mockImplementation(() => later);
     expect((await friends.friendsPage("sid", { fresh: true })).pending).toBe(2);
@@ -229,6 +284,26 @@ describe("friends", () => {
     expect(account.returnFromCookie(account.returnCookie("/friends").split(";")[0])).toBe("/friends");
     expect(account.returnCookie("/")).toContain("Max-Age=0");
     expect(new URL(account.loginRedirect().url).searchParams.get("scope")).toBe("identify public friends.read");
+  });
+});
+
+describe("when a top is read again", () => {
+  it("goes by the friend's last visit, once a day at least", async () => {
+    const { due } = (await start({})).friends;
+    const now = Date.now();
+    const [minutes, ttl] = [60_000, 25 * 60_000];
+    const top = (age: number) => ({ at: now - age * minutes });
+    expect(due(undefined, null, ttl, now)).toBe(true);
+    expect(due(top(20), now, ttl, now)).toBe(false);
+    expect(due(top(30), now, ttl, now)).toBe(true);
+    // They hide their visits: as before.
+    expect(due(top(30), null, ttl, now)).toBe(true);
+    // Not back since, then back, then just before the reading (their last play may not have been counted).
+    expect(due(top(600), now - 700 * minutes, ttl, now)).toBe(false);
+    expect(due(top(600), now - 500 * minutes, ttl, now)).toBe(true);
+    expect(due(top(600), now - 605 * minutes, ttl, now)).toBe(true);
+    expect(due(top(25 * 60), now - 40 * 1440 * minutes, ttl, now)).toBe(true);
+    expect(due({ ...top(600), retryAt: now + 1 }, now, ttl, now)).toBe(false);
   });
 });
 

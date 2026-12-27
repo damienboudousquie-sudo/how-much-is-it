@@ -2,15 +2,16 @@ import { ppGain, weightedPp, type Friend, type FriendNews, type FriendPassed, ty
 import { onDelete, osuFriends, playerData, type ApiRelation, type PlayerAccount } from "./account";
 import { AppError } from "./errors";
 import { Lru } from "./lru";
-import { appGet, osuLimited } from "./osuApi";
+import { appGet, osuLimited, visitorsWait } from "./osuApi";
 import { optedOut } from "./optOut";
 import { pathMode, toTop, type ApiScore } from "./osuPlayer";
+import { forgetTops, readTop, saveTop } from "./topFiles";
 
 /**
  * The player's osu! friends: their new top plays, who went past the player, and their scores on
- * a map. Everything stays in memory: neither who follows whom nor the friends' plays are written
- * down. The friends' tops are read one after the other with the site's own key, a few times a day
- * at most, and the page fills in as they arrive.
+ * a map. Who follows whom stays in memory and is never written down. The friends' tops are read
+ * with the site's own key and kept on disk (topFiles.ts): the page shows what is known at once,
+ * and only the friends who came back to osu! since are read again, behind it.
  */
 
 const LIST_TTL_MS = 10 * 60 * 1000;
@@ -19,6 +20,10 @@ const TOP_TTL_MS = 25 * 60 * 1000;
 const QUIET_TTL_MS = 60 * 60 * 1000;
 /** "Refresh" was clicked: only the tops just read are kept. */
 const FRESH_TTL_MS = 5 * 60 * 1000;
+/** A friend who has not been on osu! since their top was read has nothing new: once a day, just in case. */
+const AWAY_TTL_MS = 24 * 60 * 60 * 1000;
+/** Their last visit can be this late: the friends list is kept a while, and osu! takes a moment to count a play. */
+const VISIT_MARGIN_MS = 15 * 60 * 1000;
 /** After three failures, how long before trying again. */
 const RETRY_MS = 3 * 60 * 1000;
 /** osu! did not give the list: the one of before is used this long before asking again. */
@@ -32,9 +37,19 @@ const PASSED_DAYS = 30;
 /** Newest plays given, for all friends and again for the ones who follow back. */
 const MAX_NEWS = 80;
 const MAX_PASSED = 30;
-/** Pause between two tops asked to osu!, all players together. */
-const STEP_MS = 300;
+/**
+ * osu! asks for 60 calls a minute in general and allows short bursts. Someone opening the page
+ * gets one, so that the friends who played lately are there in seconds; then one top a second,
+ * all players together. Behind the rest of the site nobody waits: slower, one at a time.
+ */
+const BURST = 40;
+const STEP_MS = 1000;
+const LANES = 3;
+const QUIET_STEP_MS = 1500;
+const FAILED_MS = 500;
 
+/** When each friend was last seen on osu!, as their friends' lists say. Missing: they hide it. */
+const visits = new Lru<number>(50_000);
 const lists = new Lru<{ at: number; friends: Friend[] }>(1000);
 const listJobs = new Map<number, Promise<Friend[] | null>>();
 
@@ -54,6 +69,8 @@ onDelete((userId) => {
   lists.delete(String(userId));
   // A list on its way is not kept when it arrives.
   listJobs.delete(userId);
+  tops.forget((key) => key.endsWith(`:${userId}`));
+  void forgetTops(userId);
 });
 
 /** Whether a player's friends list is in memory. */
@@ -173,13 +190,44 @@ function light(plays: readonly FriendPlay[], now: number): FriendPlay[] {
   });
 }
 
-function keepTop(key: string, plays: readonly FriendPlay[]): void {
+const topKey = (mode: Mode, id: number) => `${mode}:${id}`;
+
+function setTop(key: string, at: number, plays: readonly FriendPlay[]): void {
   const now = Date.now();
   const kept = light(plays, now);
-  tops.set(key, { at: now, plays: kept, news: newPlays(kept, now), sum: weightedPp(kept.map((play) => play.pp)) });
+  tops.set(key, { at, plays: kept, news: newPlays(kept, now), sum: weightedPp(kept.map((play) => play.pp)) });
 }
 
-const topKey = (mode: Mode, id: number) => `${mode}:${id}`;
+function keepTop({ mode, id }: Job, plays: readonly FriendPlay[]): void {
+  const key = topKey(mode, id);
+  const at = Date.now();
+  setTop(key, at, plays);
+  if (optedOut(id)) return;
+  unsaved.delete(key);
+  void saveTop(mode, id, { at, plays: tops.get(key)!.plays! });
+}
+
+/** Tops looked for on disk and not there. */
+const unsaved = new Set<string>();
+
+/** Takes from the disk the tops that are not in memory: after a restart, or left out for others. */
+async function recall(mode: Mode, friends: readonly Friend[]): Promise<void> {
+  const away = friends.filter(({ id }) => !tops.get(topKey(mode, id)) && !unsaved.has(topKey(mode, id)));
+  if (unsaved.size > 50_000) unsaved.clear();
+  for (let from = 0; from < away.length; from += 32) {
+    await Promise.all(
+      away.slice(from, from + 32).map(async ({ id }) => {
+        const key = topKey(mode, id);
+        const saved = await readTop(mode, id);
+        // Read from osu! meanwhile, or asked to be forgotten.
+        if (tops.get(key) || optedOut(id)) return;
+        if (saved) setTop(key, saved.at, saved.plays);
+        else unsaved.add(key);
+      }),
+    );
+  }
+}
+
 interface Job {
   id: number;
   mode: Mode;
@@ -187,67 +235,148 @@ interface Job {
 }
 const urgent = new Map<string, Job>();
 const later = new Map<string, Job>();
-let reading = false;
+/** Being asked to osu! right now; they stay in the queue until the answer is there. */
+const active = new Set<string>();
+let lanes = 0;
+let quietLane = false;
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** When a friend was last on osu!. Null: they hide it. */
+const visitOf = (friend: Friend, now: number): number | null => (friend.online ? now : (visits.get(String(friend.id)) ?? null));
+
+/** Whether a top has to be read (again). */
+export function due(top: Pick<Top, "at" | "retryAt"> | undefined, visit: number | null, ttl: number, now: number): boolean {
+  if (!top) return true;
+  if (top.retryAt != null) return now >= top.retryAt;
+  const away = visit != null && visit + VISIT_MARGIN_MS < top.at;
+  return now - top.at >= (away ? Math.max(ttl, AWAY_TTL_MS) : ttl);
+}
+
 /**
- * Puts the friends whose top is missing or old in the queue. Returns how many are on their way,
- * the ones somebody else asked for included. `quiet`: nobody is looking, the open pages go first.
+ * Puts the friends whose top is missing or old in the queue: the last ones seen on osu! first, the
+ * ones away for so long that they cannot be in the news after everybody else. `quiet`: nobody is
+ * looking, the open pages go first. `pending`: how many are on their way, the ones somebody else
+ * asked for included; `unknown`: the ones never read among them; `missing`: the ones never read
+ * who may have something new.
  */
-function want(mode: Mode, friends: readonly Friend[], ttl: number, quiet = false): number {
+function want(mode: Mode, friends: readonly Friend[], ttl: number, quiet = false): { pending: number; unknown: number; missing: number } {
   const now = Date.now();
-  let count = 0;
-  friends.forEach((friend, index) => {
-    const key = topKey(mode, friend.id);
-    const kept = tops.get(key);
-    const good = kept != null && (kept.retryAt != null ? now < kept.retryAt : now - kept.at < ttl);
-    if (good && !urgent.has(key) && !later.has(key)) return;
-    count += 1;
-    if (urgent.has(key)) return;
-    const job = later.get(key) ?? { id: friend.id, mode, tries: 0 };
-    if (index < URGENT && !quiet) {
+  const long = since(PASSED_DAYS, now);
+  // Hidden: as likely to have played as someone seen a week ago.
+  const hidden = since(7, now);
+  const rows = friends
+    .map((friend) => {
+      const key = topKey(mode, friend.id);
+      const top = tops.get(key);
+      const visit = visitOf(friend, now);
+      return { id: friend.id, key, top, visit, known: top?.plays != null, asleep: visit != null && visit < long };
+    })
+    .sort((a, b) => Number(a.asleep) - Number(b.asleep) || Number(a.known) - Number(b.known) || (b.visit ?? hidden) - (a.visit ?? hidden));
+  let pending = 0;
+  let unknown = 0;
+  let missing = 0;
+  let first = 0;
+  for (const { id, key, top, visit, known, asleep } of rows) {
+    if (!urgent.has(key) && !later.has(key) && !due(top, visit, ttl, now)) continue;
+    pending += 1;
+    if (!known) unknown += 1;
+    if (!known && !asleep) missing += 1;
+    const wanted = !quiet && !asleep && first < URGENT;
+    if (wanted) first += 1;
+    if (urgent.has(key)) continue;
+    const job = later.get(key) ?? { id, mode, tries: 0 };
+    if (wanted) {
       later.delete(key);
       urgent.set(key, job);
     } else later.set(key, job);
-  });
-  if (!reading && urgent.size + later.size > 0) {
-    reading = true;
-    void readAll().finally(() => (reading = false));
   }
-  return count;
+  for (let free = Math.min(LANES - lanes, urgent.size); free > 0; free -= 1) void readUrgent();
+  if (!quietLane && later.size > 0) void readLater();
+  return { pending, unknown, missing };
 }
 
-async function readAll(): Promise<void> {
+/** The next one nobody is reading. */
+function nextOf(queue: ReadonlyMap<string, Job>): [string, Job] | undefined {
+  for (const entry of queue) if (!active.has(entry[0])) return entry;
+  return undefined;
+}
+
+async function readUrgent(): Promise<void> {
+  lanes += 1;
+  try {
+    for (let next = nextOf(urgent); next; next = nextOf(urgent)) await readOne(...next);
+  } finally {
+    lanes -= 1;
+  }
+}
+
+async function readLater(): Promise<void> {
+  quietLane = true;
+  try {
+    for (;;) {
+      if (urgent.size === 0) {
+        const next = nextOf(later);
+        if (!next) return;
+        await readOne(...next);
+      }
+      await pause(QUIET_STEP_MS);
+    }
+  } finally {
+    quietLane = false;
+  }
+}
+
+let tokens = BURST;
+let filledAt = performance.now();
+
+/** Waits for the right to call osu!: a burst, then one call a second. */
+async function turn(): Promise<void> {
   for (;;) {
-    const queue = urgent.size > 0 ? urgent : later;
-    const next = queue.entries().next().value;
-    if (!next) return;
     // osu! asks for a rest: the page says that it is still loading.
     if (osuLimited()) {
       await pause(2000);
       continue;
     }
-    const [key, job] = next;
-    // From both: a page may have moved it up while it was being read.
-    const done = () => {
-      urgent.delete(key);
-      later.delete(key);
-    };
-    try {
-      const scores = await appGet(`/users/${job.id}/scores/best?mode=${pathMode(job.mode)}&limit=100`, undefined, true);
-      keepTop(key, optedOut(job.id) ? [] : friendPlays(job.id, toTop(Array.isArray(scores) ? (scores as ApiScore[]) : [])));
-      done();
-    } catch (error) {
-      done();
-      job.tries += 1;
-      if (error instanceof AppError && error.code === "not_found") keepTop(key, []);
-      else if (job.tries < 3) later.set(key, job);
-      else tops.set(key, { ...(tops.get(key) ?? { at: 0, plays: null, news: [], sum: 0 }), retryAt: Date.now() + RETRY_MS });
+    const now = performance.now();
+    tokens = Math.min(BURST, tokens + (now - filledAt) / STEP_MS);
+    filledAt = now;
+    if (tokens >= 1) {
+      tokens -= 1;
+      return;
     }
-    await pause(STEP_MS);
+    await pause((1 - tokens) * STEP_MS + 5);
   }
 }
+
+async function readOne(key: string, job: Job): Promise<void> {
+  active.add(key);
+  // From both: a page may move it up while it is being read.
+  const done = () => {
+    urgent.delete(key);
+    later.delete(key);
+  };
+  try {
+    await turn();
+    const scores = await appGet(`/users/${job.id}/scores/best?mode=${pathMode(job.mode)}&limit=100`, undefined, true);
+    keepTop(job, optedOut(job.id) ? [] : friendPlays(job.id, toTop(Array.isArray(scores) ? (scores as ApiScore[]) : [])));
+    done();
+  } catch (error) {
+    done();
+    const code = error instanceof AppError ? error.code : null;
+    // Told to slow down: not this friend's fault.
+    if (code !== "rate_limited") job.tries += 1;
+    if (code === "not_found") keepTop(job, []);
+    else if (job.tries < 3) later.set(key, job);
+    else tops.set(key, { ...(tops.get(key) ?? { at: 0, plays: null, news: [], sum: 0 }), retryAt: Date.now() + RETRY_MS });
+    await pause(FAILED_MS);
+  } finally {
+    active.delete(key);
+  }
+}
+
+// The collections that run behind the site leave osu! to the people looking at the page.
+visitorsWait(() => urgent.size > 0);
 
 /* ---------- answers ---------- */
 
@@ -265,6 +394,7 @@ async function friendsOf(sessionId: string | undefined, userId: number, fresh: b
           lists.delete(String(userId));
           return null;
         }
+        noteVisits(relations);
         const friends = readFriends(relations, userId);
         if (wanted()) lists.set(String(userId), { at: Date.now(), friends });
         return friends;
@@ -284,6 +414,15 @@ async function friendsOf(sessionId: string | undefined, userId: number, fresh: b
   return job;
 }
 
+function noteVisits(relations: readonly ApiRelation[]): void {
+  for (const { target } of relations) {
+    if (!target) continue;
+    const at = target.last_visit ? Date.parse(target.last_visit) : NaN;
+    if (Number.isFinite(at)) visits.set(String(target.id), at);
+    else visits.delete(String(target.id));
+  }
+}
+
 /** The player's friends, without the ones who asked the site to forget them. */
 async function circle(sessionId: string | undefined, fresh = false): Promise<{ account: PlayerAccount; friends: Friend[] | null }> {
   const account = await playerData(sessionId);
@@ -295,8 +434,9 @@ async function circle(sessionId: string | undefined, fresh = false): Promise<{ a
 export async function friendsPage(sessionId: string | undefined, { fresh = false, quiet = false } = {}): Promise<FriendsResponse> {
   const { account, friends } = await circle(sessionId, fresh);
   const { mode } = account;
-  if (!friends) return { state: "permission", mode, friends: [], news: [], passed: [], pending: 0 };
-  const pending = want(mode, friends, fresh ? FRESH_TTL_MS : quiet ? QUIET_TTL_MS : TOP_TTL_MS, quiet);
+  if (!friends) return { state: "permission", mode, friends: [], news: [], passed: [], pending: 0, missing: 0 };
+  await recall(mode, friends);
+  const { pending, missing } = want(mode, friends, fresh ? FRESH_TTL_MS : quiet ? QUIET_TTL_MS : TOP_TTL_MS, quiet);
   const mine = new Map(account.top.map((play) => [play.beatmapId, play]));
   const news: FriendNews[] = [];
   const passed: FriendPassed[] = [];
@@ -310,7 +450,7 @@ export async function friendsPage(sessionId: string | undefined, { fresh = false
     passed.push(...passedPlays(top.plays, mine));
   }
   const mutual = new Set(friends.filter((friend) => friend.mutual).map((friend) => friend.id));
-  return { state: "ok", mode, friends: shown, news: newestOf(news, mutual, MAX_NEWS, true), passed: newestOf(passed, mutual, MAX_PASSED), pending };
+  return { state: "ok", mode, friends: shown, news: newestOf(news, mutual, MAX_NEWS, true), passed: newestOf(passed, mutual, MAX_PASSED), pending, missing };
 }
 
 export async function friendsOnMap(sessionId: string | undefined, beatmapId: number, mode: Mode | undefined): Promise<FriendsOnMapResponse> {
@@ -318,7 +458,9 @@ export async function friendsOnMap(sessionId: string | undefined, beatmapId: num
   if (!friends) return { state: "permission", scores: [], friends: [], pending: 0 };
   // Their tops are read in the player's main mode: they say nothing about a map of another one.
   if (mode && mode !== account.mode) return { state: "ok", scores: [], friends: [], pending: 0 };
-  const pending = want(account.mode, friends, QUIET_TTL_MS);
+  await recall(account.mode, friends);
+  // Scores already there are shown as they are: their next reading holds nobody up.
+  const { unknown } = want(account.mode, friends, QUIET_TTL_MS);
   const scores: FriendPlay[] = [];
   const there: Friend[] = [];
   for (const friend of friends) {
@@ -327,5 +469,5 @@ export async function friendsOnMap(sessionId: string | undefined, beatmapId: num
     scores.push(play);
     there.push(friend);
   }
-  return { state: "ok", scores: scores.sort((a, b) => b.pp - a.pp), friends: there, pending };
+  return { state: "ok", scores: scores.sort((a, b) => b.pp - a.pp), friends: there, pending: unknown };
 }

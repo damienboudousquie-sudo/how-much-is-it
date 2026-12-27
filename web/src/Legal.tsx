@@ -118,6 +118,7 @@ function French() {
         <li>
           Ta liste d'amis sert à l'onglet Amis et aux scores de tes amis sur une map. Elle est lue chez osu! quand tu utilises le site, gardée un moment en mémoire, jamais
           enregistrée, et montrée à toi seul. De tes amis, le site ne lit que ce qui est public : pseudo, avatar, pp et meilleurs scores.
+          Ces meilleurs scores sont gardés sur le serveur avec l'id osu! de leur auteur, un mois au plus après la dernière lecture, sans dire de qui il est l'ami.
         </li>
         <li>
           Sont conservés : ton id et ton pseudo osu!, ton profil public et tes meilleurs scores (suggestions, carte de profil), tes maps épinglées ou marquées, tes pp
@@ -270,6 +271,7 @@ function English() {
         <li>
           Your friends list is used for the Friends tab and your friends' scores on a map. It is read from osu! while you use the site, kept in memory for a while, never saved,
           and shown to you alone. Of your friends, the site only reads what is public: username, avatar, pp and top plays.
+          Those top plays are kept on the server under their player's osu! id, a month at most after the last reading, without saying whose friend they are.
         </li>
         <li>
           Kept: your osu! id and username, your public profile and top plays (suggestions, profile card), your pinned or marked maps, your pp and rank read once a day for

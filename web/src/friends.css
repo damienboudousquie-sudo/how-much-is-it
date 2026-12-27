@@ -259,12 +259,21 @@
   color: var(--pink-ink);
 }
 
-.map-worth > .worth-from {
-  flex: 0 1 auto;
-  min-width: 0;
-  margin-left: auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* Figures that come after their card fade in; the ones ready before it are simply there. */
+.map-worth.is-late > * {
+  animation: worth-in 0.22s ease-out;
+}
+
+@keyframes worth-in {
+  from { opacity: 0; }
+}
+
+/* Marks the end of a list, to get the figures of the next maps ready. */
+.worth-ahead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
 }
 
 .map.skeleton {
@@ -1200,21 +1209,8 @@ button.rank-row:hover {
     padding-right: 12px;
   }
 
-  /* Two lines for a signed-in player: the score and its gain, then from when it is worth it. */
-  .map-worth.is-own {
-    flex-wrap: wrap;
-    align-content: center;
-    min-height: 52px;
-  }
-
-  .map-worth.is-own > .worth-from {
-    flex: 1 0 100%;
-    margin: 0;
-  }
-
-  .random-link .map-worth.is-own {
+  .random-link .map-worth {
     justify-content: center;
-    text-align: center;
   }
 
   .map.skeleton {

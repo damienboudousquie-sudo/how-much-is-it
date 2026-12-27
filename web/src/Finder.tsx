@@ -40,7 +40,7 @@ import { addPage, hitKey, updateShown } from "./results";
 import { beatmapPath } from "./route";
 import { fromQuery, toQuery } from "./share";
 import { readJson, writeJson } from "./storage";
-import { WorthBar, WorthLine } from "./Worth";
+import { WorthAhead, WorthBar, WorthLine } from "./Worth";
 
 const SETTINGS_KEY = "osu-pp-lookup:finder";
 const PRESETS: [number, number][] = [
@@ -192,7 +192,10 @@ export const Finder = memo(function Finder(props: { mode: Mode; onMode: (mode: M
   const [hits, setHits] = useState<DiscoverHit[]>([]);
   const [meta, setMeta] = useState<Omit<DiscoverResponse, "results"> | null>(null);
   const [status, setStatus] = useState<Status>({ kind: "idle" });
-  const [appending, setAppending] = useState(false);
+  /** The next maps are being fetched: "ahead" of the click, or because it was "asked". */
+  const [appending, setAppending] = useState<"ahead" | "asked" | null>(null);
+  /** How far the list was when fetching ahead was last tried: a failure waits for the click. */
+  const triedAt = useRef(-1);
   const controller = useRef<AbortController | null>(null);
   const generation = useRef(0);
   const pollTimer = useRef<number | null>(null);
@@ -229,7 +232,7 @@ export const Finder = memo(function Finder(props: { mode: Mode; onMode: (mode: M
     setSettings((current) => ({ ...current, ranges: { ...current.ranges, [key]: { ...current.ranges[key], [side]: value } } }));
   }
 
-  async function run(options: { append?: boolean; silent?: boolean; poll?: boolean } = {}) {
+  async function run(options: { append?: boolean; ahead?: boolean; silent?: boolean; poll?: boolean } = {}) {
     // Whatever comes next, a refresh planned with the previous settings must not run.
     if (pollTimer.current != null) window.clearTimeout(pollTimer.current);
     if (!options.append && !options.poll) polls.current = 0;
@@ -251,10 +254,13 @@ export const Finder = memo(function Finder(props: { mode: Mode; onMode: (mode: M
     const current = new AbortController();
     controller.current = current;
     const gen = options.append ? generation.current : ++generation.current;
-    if (options.append) setAppending(true);
-    else if (!options.silent) {
-      setStatus({ kind: "loading" });
-      setShown(FIRST);
+    if (options.append) setAppending(options.ahead ? "ahead" : "asked");
+    else {
+      triedAt.current = -1;
+      if (!options.silent) {
+        setStatus({ kind: "loading" });
+        setShown(FIRST);
+      }
     }
     const page = (offset: number) =>
       fetchDiscover(
@@ -302,10 +308,12 @@ export const Finder = memo(function Finder(props: { mode: Mode; onMode: (mode: M
         later(4000);
         return;
       }
+      // Fetched ahead of the click: the click will tell.
+      if (options.ahead) return;
       setStatus({ kind: "error", message: caught instanceof Error ? caught.message : t.searchFailed });
       if (!options.append && !options.silent) setHits([]);
     } finally {
-      if (options.append) setAppending(false);
+      if (options.append) setAppending(null);
     }
   }
 
@@ -352,8 +360,18 @@ export const Finder = memo(function Finder(props: { mode: Mode; onMode: (mode: M
   function showMore() {
     const next = shown + MORE;
     setShown(next);
-    if (next > listed.length && meta?.hasMore) void run({ append: true });
+    if (next > listed.length && meta?.hasMore && !appending) void run({ append: true });
   }
+
+  /** The end of the list is close: what the next click shows is fetched now, once the search has settled. */
+  function fetchAhead() {
+    if (appending || status.kind !== "done" || !meta?.hasMore || meta.catalog || meta.analyzing > 0) return;
+    if (shown + MORE <= listed.length || triedAt.current === loaded.current) return;
+    triedAt.current = loaded.current;
+    void run({ append: true, ahead: true });
+  }
+  /** Pressed, and the maps are not here yet. */
+  const waitingForMore = appending === "asked" || (appending === "ahead" && shown > listed.length);
 
   function toggleSort(key: SortKey) {
     const index = sort.findIndex((rule) => rule.key === key);
@@ -619,8 +637,9 @@ export const Finder = memo(function Finder(props: { mode: Mode; onMode: (mode: M
 
       {hits.length > 0 && canShowMore && (
         <div className="more">
-          <button type="button" className="button" data-testid="finder-more" disabled={appending} onClick={showMore}>
-            {appending ? <span className="spinner" aria-hidden="true" /> : t.showMore}
+          <WorthAhead maps={listed} shown={shown} step={MORE} onNear={fetchAhead} />
+          <button type="button" className="button" data-testid="finder-more" disabled={waitingForMore} onClick={showMore}>
+            {waitingForMore ? <span className="spinner" aria-hidden="true" /> : t.showMore}
           </button>
         </div>
       )}

@@ -421,9 +421,6 @@ const friends: FriendsCopy = {
   worthAsk: "이 기록이면 이득일까?",
   worthAcc: "내 정확도",
   worthReset: "내 평소 정확도",
-  worthFrom: "{acc}부터 이득",
-  worthNever: "얻는 pp 없음",
-  worthNeverMiss: "{misses}면 얻는 pp 없음",
 
   needTitle: "얼마나 해야 할까?",
   needFcAt: "{acc} FC",

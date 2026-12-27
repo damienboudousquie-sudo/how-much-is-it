@@ -421,9 +421,6 @@ const friends: FriendsCopy = {
   worthAsk: "Стоит ли играть с",
   worthAcc: "Ваша точность",
   worthReset: "Моя обычная точность",
-  worthFrom: "выгодно от {acc}",
-  worthNever: "ничего не даст",
-  worthNeverMiss: "ничего не даст: {misses}",
 
   needTitle: "Сколько мне нужно?",
   needFcAt: "FC на {acc}",

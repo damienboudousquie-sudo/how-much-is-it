@@ -4,7 +4,7 @@ import { weightedPp, type Mode, type TopPlay } from "@osu-pp/shared";
 import { writeWhole } from "./disk";
 import { repoRoot } from "./env";
 import { AppError } from "./errors";
-import { apiKeyConfigured, appGet, osuLimited } from "./osuApi";
+import { apiKeyConfigured, appGet, osuLimited, visitorsWaiting } from "./osuApi";
 import { optedOut } from "./optOut";
 import { onShutdown } from "./shutdown";
 
@@ -403,7 +403,7 @@ function hungriest(): Mode | null {
 }
 
 async function tick(): Promise<void> {
-  if (osuLimited()) return;
+  if (osuLimited() || visitorsWaiting()) return;
   step++;
   const next = queue.shift();
   if (next) {

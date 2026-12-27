@@ -421,9 +421,6 @@ const friends: FriendsCopy = {
   worthAsk: "这个成绩值不值？",
   worthAcc: "你的准确度",
   worthReset: "我平时的准确度",
-  worthFrom: "{acc} 起有收益",
-  worthNever: "不加 pp",
-  worthNeverMiss: "{misses} 时不加 pp",
 
   needTitle: "我需要打多少？",
   needFcAt: "{acc} FC",

@@ -4,7 +4,7 @@ import { useAccount } from "./account";
 import { formatPp } from "./format";
 import { fill, useI18n, type Copy } from "./i18n";
 import { trackEvent } from "./track";
-import { chooseScore, useOwnMode, useScore, useVerdict, useWorth, verdictOf } from "./worthStore";
+import { chooseScore, usePrepareWorth, useScore, useVerdict, useWorth, verdictOf, worthReady, type WorthTarget } from "./worthStore";
 
 /** "98,4 %", "100 %" */
 export function shortAccuracy(value: number): string {
@@ -99,44 +99,60 @@ function readAccuracy(raw: string): number | null {
 }
 
 /**
- * The last line of a map card: the pp of the score in mind, what it adds to the player's total,
- * and the accuracy from which the map is worth it. Its height never changes, so that the list
- * does not move while the figures arrive.
+ * The last line of a map card: the pp of the score in mind, and what it adds to the player's
+ * total. Its height never changes, so that the list does not move while the figures arrive.
  */
 export function WorthLine(props: { beatmapId: number; mode: Mode; mods: readonly string[] }) {
   const { t } = useI18n();
   const score = useScore();
   const line = useRef<HTMLSpanElement>(null);
-  const [near, setNear] = useState(false);
+  /** Ready before the card, thanks to WorthAhead: drawn with it. */
+  const [ready] = useState(() => worthReady(props));
+  const [near, setNear] = useState(ready);
   // Maps far down the list are not calculated until the visitor gets close to them.
   useEffect(() => {
     if (near || !line.current) return;
-    const observer = new IntersectionObserver(([entry]) => entry?.isIntersecting && setNear(true), { rootMargin: "240px" });
+    const observer = new IntersectionObserver(([entry]) => entry?.isIntersecting && setNear(true), { rootMargin: "800px" });
     observer.observe(line.current);
     return () => observer.disconnect();
   }, [near]);
-  const own = useOwnMode(props.mode);
   const map = useWorth(near ? props : null);
   const verdict = useVerdict(map, props.mode, score.accuracy, score.misses);
 
   return (
-    <span className={own ? "map-worth is-own" : "map-worth"} ref={line}>
+    <span className={ready ? "map-worth" : "map-worth is-late"} ref={line}>
       {verdict && (
         <>
           <span className="worth-score">
             {shortAccuracy(verdict.accuracy)} {missText(t, score.misses)}
           </span>
           <span className="worth-pp">{formatPp(verdict.pp)} pp</span>
-          {verdict.gain != null && (
-            <>
-              <span className={`worth-gain is-${verdictOf(verdict.gain)}`}>{gainText(verdict.gain)} pp</span>
-              <span className="worth-from">
-                {verdict.from != null ? fill(t.worthFrom, { acc: shortAccuracy(verdict.from) }) : score.misses > 0 ? fill(t.worthNeverMiss, { misses: missText(t, score.misses) }) : t.worthNever}
-              </span>
-            </>
-          )}
+          {verdict.gain != null && <span className={`worth-gain is-${verdictOf(verdict.gain)}`}>{gainText(verdict.gain)} pp</span>}
         </>
       )}
     </span>
   );
+}
+
+/**
+ * Put at the end of a list: when the visitor gets close to it, the pp of the maps that come with
+ * "Show more" are calculated, so that their cards appear complete. `step`: how many each press
+ * adds; the last ones added are finished too. `onNear`: to fetch the maps themselves when the list
+ * has no more in store.
+ */
+export function WorthAhead(props: { maps: readonly WorthTarget[]; shown: number; step: number; onNear?: () => void }) {
+  const mark = useRef<HTMLSpanElement>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    if (!mark.current) return;
+    const observer = new IntersectionObserver(([entry]) => entry && setNear(entry.isIntersecting), { rootMargin: "1200px" });
+    observer.observe(mark.current);
+    return () => observer.disconnect();
+  }, []);
+  const { maps, shown, step, onNear } = props;
+  usePrepareWorth(maps.slice(Math.max(0, shown - step), shown + step), near);
+  useEffect(() => {
+    if (near) onNear?.();
+  });
+  return <span className="worth-ahead" aria-hidden="true" ref={mark} />;
 }

@@ -394,9 +394,6 @@ export const friends = {
   worthAsk: "Worth it with",
   worthAcc: "Your accuracy",
   worthReset: "My usual accuracy",
-  worthFrom: "worth it from {acc}",
-  worthNever: "nothing to gain",
-  worthNeverMiss: "nothing to gain with {misses}",
 
   needTitle: "What do I need?",
   needFcAt: "FC at {acc}",

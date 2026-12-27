@@ -11,7 +11,7 @@ import { Avatar, Phrase, PlayScore, Relation } from "./People";
 import { beatmapPath, FRIENDS_PATH, loginPath, playerPath } from "./route";
 import { playNews, setSounds, soundsOn } from "./sounds";
 import { trackEvent } from "./track";
-import { shortAccuracy, WorthBar, WorthLine } from "./Worth";
+import { shortAccuracy, WorthAhead, WorthBar, WorthLine } from "./Worth";
 import { useWorth } from "./worthStore";
 
 /** Shown at once; the rest on request. */
@@ -148,13 +148,13 @@ function Circle(props: { onOpen(play: PlayTarget, mode: Mode): void; allowed: bo
       {data && data.friends.length === 0 && <p className="friends-calm">{t.friendsNone}</p>}
       {data && data.friends.length > 0 && (
         <>
-          {data.pending > 0 && (
+          {data.missing > 0 && (
             <p className="friends-reading" role="status">
-              <span className="spinner small" aria-hidden="true" /> {fill(t.friendsReading, { n: data.pending })}
+              <span className="spinner small" aria-hidden="true" /> {fill(t.friendsReading, { n: data.missing })}
             </p>
           )}
           {scope === "mutual" && mutuals === 0 && <p className="friends-calm">{t.friendsNoMutual}</p>}
-          <Passed plays={passed} friends={byId} fresh={fresh} mode={mode} waiting={data.pending > 0} onOpen={open} />
+          <Passed plays={passed} friends={byId} fresh={fresh} mode={mode} waiting={data.missing > 0} onOpen={open} />
           <div className="friends-grid">
             <News
               key={`${scope}:${only ?? ""}`}
@@ -163,7 +163,7 @@ function Circle(props: { onOpen(play: PlayTarget, mode: Mode): void; allowed: bo
               chosen={chosen}
               fresh={fresh}
               mode={mode}
-              waiting={data.pending > 0}
+              waiting={data.missing > 0}
               onAll={() => setOnly(null)}
               onOpen={open}
             />
@@ -320,6 +320,7 @@ function News(props: {
       </div>
       {list.length > shown && (
         <div className="more">
+          <WorthAhead maps={list.map((play) => ({ beatmapId: play.beatmapId, mode: props.mode, mods: play.mods }))} shown={shown} step={NEWS_FIRST} />
           <button type="button" className="ghost" onClick={() => setShown(shown + NEWS_FIRST)}>
             {t.showMore}
           </button>

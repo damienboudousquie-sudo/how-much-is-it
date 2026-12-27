@@ -15,6 +15,8 @@ import { readJson, writeJson } from "./storage";
 const FIRST_LOOK_MS = 4000;
 const QUIET_EVERY_MS = 10 * 60 * 1000;
 const FILLING_MS = 3000;
+/** The page is full already: what changes since the last visit can come a little later. */
+const REFRESHING_MS = 6000;
 const QUIET_FILLING_MS = 25_000;
 /** On the very first visit, only the last days count as new. */
 const FIRST_DAYS = 2;
@@ -143,7 +145,7 @@ async function load(how: "page" | "fresh" | "quiet"): Promise<void> {
     set({ loading: false, error: null });
     receive(data);
     if (data.state === "permission") return;
-    if (data.pending > 0 && watching) schedule(FILLING_MS);
+    if (data.pending > 0 && watching) schedule(data.missing > 0 ? FILLING_MS : REFRESHING_MS);
     else if (data.pending > 0 && quietFillings < 20) {
       quietFillings += 1;
       schedule(QUIET_FILLING_MS);

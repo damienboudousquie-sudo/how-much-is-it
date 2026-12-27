@@ -421,9 +421,6 @@ const friends: FriendsCopy = {
   worthAsk: "このスコアで得する？",
   worthAcc: "あなたの精度",
   worthReset: "いつもの精度",
-  worthFrom: "{acc}から得",
-  worthNever: "ppは増えない",
-  worthNeverMiss: "{misses}ではppは増えない",
 
   needTitle: "どれくらい必要？",
   needFcAt: "{acc}でFC",

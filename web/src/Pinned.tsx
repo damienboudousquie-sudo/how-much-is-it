@@ -95,7 +95,7 @@ export function PinnedMaps(props: { onOpen(hit: DiscoverHit): void }) {
               <MapCard key={item.id} hit={item.hit} rank={index + 1} showRank={false} hideFarm onOpen={props.onOpen} />
             ))}
           </div>
-          <More shown={count} total={shown.length} onMore={() => setCount(count + PAGE)} />
+          <More shown={count} total={shown.length} onMore={() => setCount(count + PAGE)} maps={shown.map((item) => item.hit)} />
         </>
       )}
     </section>

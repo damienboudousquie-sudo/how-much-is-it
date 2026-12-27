@@ -14,6 +14,8 @@ export interface ApiUser {
   cover?: { url?: string | null; custom_url?: string | null };
   playmode?: string;
   is_online?: boolean;
+  /** Null when the player hides it. */
+  last_visit?: string | null;
   statistics?: {
     pp?: number;
     global_rank?: number | null;
