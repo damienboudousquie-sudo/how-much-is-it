@@ -21,6 +21,11 @@ export class Lru<T> {
     this.onEvict(value, key);
   }
 
+  /** Deletes every entry whose key matches. */
+  forget(matches: (key: string) => boolean): void {
+    for (const key of [...this.map.keys()]) if (matches(key)) this.delete(key);
+  }
+
   set(key: string, value: T): void {
     if (this.map.has(key)) {
       const previous = this.map.get(key) as T;

@@ -1,5 +1,6 @@
 import { modRate, type DiscoverHit, type Mode, type RandomPick, type RandomResponse, type TopPlay } from "@osu-pp/shared";
-import { playerData } from "./account";
+import { onDelete, playerData } from "./account";
+import { Lru } from "./lru";
 import { getProfileStyle } from "./mapStyle";
 import { analyzeNow } from "./patternStore";
 import { coverFor, loadRangeMaps, type PpDbMap } from "./ppDb";
@@ -18,6 +19,9 @@ const PICKS = 5;
 /** After this long, the maps already found are enough: the page asks for more while they are played with. */
 const PATIENCE_MS = 1500;
 const DEADLINE_MS = 12_000;
+/** Draws that ended after their request: kept this long for the player's next one. */
+const SPARE_MS = 20 * 60 * 1000;
+const MAX_SPARE = 10;
 /** Top plays a draw may start from. */
 const SEEDS = 60;
 /** What a score with the player's usual accuracy gives, next to an SS. */
@@ -121,14 +125,25 @@ async function draw(play: TopPlay, mode: Mode, refused: ReadonlySet<number>, tak
   return spare;
 }
 
+const spares = new Lru<{ at: number; picks: RandomPick[] }>(500);
+onDelete((userId) => spares.forget((key) => key.startsWith(`${userId}:`)));
+
 export async function randomMaps(sessionId: string | undefined, skip: ReadonlySet<number> = new Set(), mode?: Mode): Promise<RandomResponse> {
   const account = await playerData(sessionId, mode);
   const plays = [...account.top].sort((a, b) => b.pp - a.pp).slice(0, SEEDS);
   const refused = new Set([...account.top.map((play) => play.beatmapId), ...skip]);
   for (const [id, mark] of Object.entries(account.marks)) if (mark === "done" || mark === "no") refused.add(Number(id));
-  const taken = new Set<number>();
+  const key = `${account.profile.id}:${account.mode}`;
+  const spare = spares.get(key) ?? { at: 0, picks: [] };
+  spares.set(key, spare);
+  const old = spare.picks.splice(0);
+  const picks = Date.now() - spare.at < SPARE_MS ? old.filter((pick) => !refused.has(pick.hit.beatmapId)) : [];
+  const taken = new Set<number>(picks.map((pick) => pick.hit.beatmapId));
   const seeds = shuffled(plays);
-  const picks: RandomPick[] = [];
+  const keep = (late: readonly RandomPick[]) => {
+    spare.at = Date.now();
+    spare.picks = [...spare.picks, ...late].slice(-MAX_SPARE);
+  };
   const started = Date.now();
   let over = false;
   await new Promise<void>((resolve) => {
@@ -144,7 +159,8 @@ export async function randomMaps(sessionId: string | undefined, skip: ReadonlySe
           const seed = seeds.shift();
           if (!seed) return;
           const pick = await draw(seed, account.mode, refused, taken).catch(() => null);
-          if (pick) picks.push(pick);
+          if (pick && over) keep([pick]);
+          else if (pick) picks.push(pick);
           check();
         }
       }),
@@ -156,6 +172,7 @@ export async function randomMaps(sessionId: string | undefined, skip: ReadonlySe
   });
   over = true;
   const list = picks.slice(0, PICKS);
+  if (picks.length > PICKS) keep(picks.slice(PICKS));
   const starred = await withOfficialStars(list.map((pick) => pick.hit));
   return { picks: list.map((pick, index) => ({ ...pick, hit: starred[index]! })) };
 }

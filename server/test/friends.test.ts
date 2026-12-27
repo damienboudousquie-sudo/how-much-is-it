@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { TopPlay } from "@osu-pp/shared";
+import { weightedPp, type TopPlay } from "@osu-pp/shared";
 
 const root = vi.hoisted(() => ({ dir: "" }));
 vi.mock("../src/env", () => ({
@@ -73,6 +73,7 @@ async function settled<T extends { pending: number }>(ask: () => Promise<T>): Pr
 }
 
 beforeEach(() => {
+  vi.restoreAllMocks();
   process.env.OSU_CLIENT_ID = "1";
   process.env.OSU_CLIENT_SECRET = "x";
   process.env.PUBLIC_URL = "https://site.test";
@@ -147,6 +148,80 @@ describe("friends", () => {
     await expect(friends.friendsPage(undefined)).rejects.toMatchObject({ status: 401 });
   });
 
+  it("says that a refresh is on its way until it has arrived", async () => {
+    const { friends } = await start({ friends: () => json([relation(11, true, 4000), relation(12, true, 3000)]), tops });
+    await settled(() => friends.friendsPage("sid"));
+    const later = Date.now() + 10 * 60_000;
+    vi.spyOn(Date, "now").mockImplementation(() => later);
+    expect((await friends.friendsPage("sid", { fresh: true })).pending).toBe(2);
+    // The next requests of the page do not ask for a refresh: they must wait for it all the same.
+    expect((await friends.friendsPage("sid")).pending).toBeGreaterThan(0);
+    await settled(() => friends.friendsPage("sid"));
+    expect(calls.filter((call) => call.path.startsWith("/users/11/")).length).toBe(2);
+  });
+
+  it("leaves a friend who cannot be read alone for a while, with the pp osu! gives", async () => {
+    let down = true;
+    const { friends } = await start({ friends: () => json([relation(11, true, 4000)]), tops });
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", (address: string, init?: RequestInit) => {
+      if (!down || !String(address).includes("/users/11/")) return real(address, init);
+      calls.push({ path: "/users/11/", version: null });
+      return Promise.resolve(json({}, 500));
+    });
+    const page = await settled(() => friends.friendsPage("sid"));
+    expect(page.friends[0]).toMatchObject({ id: 11, pp: 4000 });
+    const tried = calls.filter((call) => call.path.startsWith("/users/11/")).length;
+    expect((await friends.friendsPage("sid", { fresh: true })).pending).toBe(0);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(calls.filter((call) => call.path.startsWith("/users/11/")).length).toBe(tried);
+    // Three minutes later, even for the menu.
+    down = false;
+    const later = Date.now() + 3 * 60_000 + 1000;
+    vi.spyOn(Date, "now").mockImplementation(() => later);
+    expect((await friends.friendsPage("sid", { quiet: true })).pending).toBe(1);
+    expect((await settled(() => friends.friendsPage("sid"))).news.length).toBeGreaterThan(0);
+  });
+
+  it("reads the friends of an open page before the ones of the menu", async () => {
+    const many = Array.from({ length: 12 }, (_, i) => relation(100 + i, true, 5000 - i));
+    let list = many;
+    const { friends } = await start({ friends: () => json(list), tops });
+    await friends.friendsPage("sid", { quiet: true });
+    list = [relation(11, true, 4000)];
+    const later = Date.now() + 61_000;
+    vi.spyOn(Date, "now").mockImplementation(() => later);
+    await friends.friendsPage("sid", { fresh: true });
+    await vi.waitFor(() => expect(calls.some((call) => call.path.startsWith("/users/11/"))).toBe(true), { timeout: 3000 });
+    expect(calls.filter((call) => call.path.startsWith("/users/1") && !call.path.startsWith("/users/11/")).length).toBeLessThan(4);
+  });
+
+  it("falls back on the list of before when osu! is down, without asking at every request", async () => {
+    let down = false;
+    const { friends } = await start({ friends: () => (down ? json({}, 500) : json([relation(11, true, 4000)])), tops });
+    await settled(() => friends.friendsPage("sid"));
+    down = true;
+    const later = Date.now() + 11 * 60_000;
+    vi.spyOn(Date, "now").mockImplementation(() => later);
+    for (let i = 0; i < 4; i += 1) expect((await friends.friendsPage("sid")).friends).toHaveLength(1);
+    expect(calls.filter((call) => call.path === "/friends").length).toBe(2);
+  });
+
+  it("does not keep a list that arrives after the account was deleted", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const { friends, account } = await start({ friends: () => json([]), tops });
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", (address: string, init?: RequestInit) =>
+      String(address).endsWith("/friends") ? (calls.push({ path: "/friends", version: null }), new Promise<Response>((resolve) => (answer = resolve))) : real(address, init),
+    );
+    const asked = friends.friendsPage("sid").catch(() => null);
+    await vi.waitFor(() => expect(calls.some((call) => call.path === "/friends")).toBe(true));
+    await account.deleteAccount("sid");
+    answer(json([relation(11, true, 4000)]));
+    await asked;
+    expect(friends.listKept(7)).toBe(false);
+  });
+
   it("comes back to the page that asked for the sign-in, and to no other site", async () => {
     const { account } = await start({});
     expect(account.returnPath("/friends")).toBe("/friends");
@@ -164,10 +239,11 @@ describe("a friend's total", () => {
       5,
       Array.from({ length: 100 }, (_, i) => ({ beatmapId: i + 1, pp: 300 - i, accuracy: 98, mods: [], at: ago(3) })),
     );
+    const sum = weightedPp(plays.map((play) => play.pp));
     const friend = { id: 5, username: "f", avatarUrl: null, country: null, mutual: true, online: false, pp: 6000, rank: 5000 };
-    expect(friends.inMode(friend, plays)).toMatchObject({ pp: 6000, rank: 5000 });
-    expect(friends.inMode({ ...friend, pp: 12_000 }, plays)).toMatchObject({ pp: 5599, rank: null });
-    expect(friends.inMode(friend, [])).toMatchObject({ pp: null, rank: null });
+    expect(friends.inMode(friend, sum)).toMatchObject({ pp: 6000, rank: 5000 });
+    expect(friends.inMode({ ...friend, pp: 12_000 }, sum)).toMatchObject({ pp: 5599, rank: null });
+    expect(friends.inMode(friend, 0)).toMatchObject({ pp: null, rank: null });
   });
 });
 
@@ -183,5 +259,16 @@ describe("a top play as a news line", () => {
     expect(news[0]!.gain).toBeCloseTo(262.2, 1);
     // Plays without a date (old saves) are left out rather than shown as new.
     expect(friends.friendPlays(5, [{ beatmapId: 1, pp: 1, accuracy: null, mods: [] }])).toEqual([]);
+  });
+});
+
+describe("the newest plays", () => {
+  it("leaves room for the friends who follow back, and for the last play of each one", async () => {
+    const { friends } = await start({});
+    const play = (friend: number, days: number) => ({ friend, beatmapId: friend * 1000 + days, setId: null, title: "", artist: "", version: "", stars: null, pp: 1, accuracy: null, mods: [], misses: 0, at: ago(days) });
+    const plays = [play(3, 12), play(2, 9), play(2, 10), play(3, 13), ...Array.from({ length: 6 }, (_, i) => play(1, i + 1))];
+    const kept = friends.newestOf(plays, new Set([2]), 3, true).map((item) => [item.friend, item.beatmapId % 1000]);
+    expect(kept).toEqual([[1, 1], [1, 2], [1, 3], [2, 9], [2, 10], [3, 12]]);
+    expect(friends.newestOf(plays, new Set([2]), 3)).toHaveLength(5);
   });
 });

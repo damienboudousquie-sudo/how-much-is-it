@@ -52,8 +52,10 @@ const GROUP = 20;
 const GROUP_WAIT_MS = 60;
 const RETRY_MS = 1500;
 const TRIES = 10;
+/** After that many tries (the site restarts, no network), the maps still on screen wait this long for the next ones. */
+const REST_MS = 30_000;
 
-/** undefined: not known yet; null: this map cannot be calculated. */
+/** `undefined`: not known yet; null: this map cannot be calculated. */
 const kept = new Map<string, WorthMap | null>();
 const watchers = new Map<string, Set<() => void>>();
 const queue = new Map<string, { mode: Mode; name: string; tries: number }>();
@@ -71,6 +73,12 @@ function plan(wait = GROUP_WAIT_MS): void {
   timer = window.setTimeout(send, wait);
 }
 
+function startAgain(key: string, item: { mode: Mode; name: string }): void {
+  if (kept.has(key) || queue.has(key) || !watchers.get(key)?.size) return;
+  queue.set(key, { mode: item.mode, name: item.name, tries: 0 });
+  plan();
+}
+
 function send(): void {
   if (running >= 2) return;
   const first = queue.values().next().value;
@@ -81,8 +89,9 @@ function send(): void {
   if (queue.size > 0) plan();
   /** Cards that left the screen meanwhile do not need their answer any more. */
   const later = (key: string, item: { mode: Mode; name: string; tries: number }) => {
-    if (item.tries + 1 >= TRIES) settle(key, null);
-    else if (watchers.get(key)?.size) queue.set(key, { ...item, tries: item.tries + 1 });
+    if (!watchers.get(key)?.size) return;
+    if (item.tries + 1 < TRIES) queue.set(key, { ...item, tries: item.tries + 1 });
+    else window.setTimeout(() => startAgain(key, item), REST_MS);
   };
   fetchWorth(first.mode, group.map(([, item]) => item.name))
     .then((answer) => {
@@ -114,9 +123,16 @@ export function useWorth(target: { beatmapId: number; mode: Mode; mods: readonly
   const mode = target?.mode ?? "osu";
   const key = name && `${mode}:${name}`;
   const [, refresh] = useState(0);
+  const value = key ? kept.get(key) : undefined;
+  const drawn = value !== undefined;
   useEffect(() => {
-    if (!key || kept.has(key)) return;
-    const watcher = () => refresh((value) => value + 1);
+    if (!key) return;
+    if (kept.has(key)) {
+      // It arrived between the drawing and now.
+      if (!drawn) refresh((count) => count + 1);
+      return;
+    }
+    const watcher = () => refresh((count) => count + 1);
     const group = watchers.get(key) ?? new Set();
     watchers.set(key, group.add(watcher));
     if (!queue.has(key) && group.size === 1) {
@@ -130,8 +146,10 @@ export function useWorth(target: { beatmapId: number; mode: Mode; mods: readonly
         queue.delete(key);
       }
     };
+    // Only what was drawn first for this map matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, mode, name]);
-  return key ? kept.get(key) : undefined;
+  return value;
 }
 
 /* ---------- what it means for the player ---------- */

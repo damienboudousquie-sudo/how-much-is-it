@@ -3,6 +3,7 @@ import type { Friend, FriendPlay, FriendsOnMapResponse, FriendsResponse, Mode } 
 import { useAccount } from "./account";
 import { ApiError, fetchFriends, fetchFriendsOnMap } from "./api";
 import { playArrivals, playClear, playTap } from "./sounds";
+import { notSeen, withSeen } from "./seen";
 import { readJson, writeJson } from "./storage";
 
 /**
@@ -17,7 +18,9 @@ const FILLING_MS = 3000;
 const QUIET_FILLING_MS = 25_000;
 /** On the very first visit, only the last days count as new. */
 const FIRST_DAYS = 2;
-const MAX_SEEN = 500;
+const MAX_SEEN = 1500;
+/** Requests of a map's page while its friends are being read. */
+const MAX_ASKED = 60;
 const SCOPE_KEY = "osu-pp-lookup:friends-scope";
 
 export type Scope = "mutual" | "all";
@@ -66,6 +69,7 @@ export function scoped(data: FriendsResponse, scope: Scope): Friend[] {
 
 let player = 0;
 const seenKey = () => `osu-pp-lookup:friends-seen:${player}`;
+const sinceKey = () => `osu-pp-lookup:friends-since:${player}`;
 const hiddenKey = () => `osu-pp-lookup:friends-hidden:${player}`;
 
 function readSet(key: string): Set<string> | null {
@@ -73,7 +77,16 @@ function readSet(key: string): Set<string> | null {
   return Array.isArray(saved) ? new Set(saved.filter((item): item is string => typeof item === "string")) : null;
 }
 
-const writeSet = (key: string, value: ReadonlySet<string>) => writeJson(key, [...value].slice(-MAX_SEEN));
+/** From when plays count as new: a little before the first look, the same for good. */
+function countFrom(): number {
+  const saved = readJson<unknown>(sinceKey(), null);
+  if (typeof saved === "number") return saved;
+  const since = Date.now() - FIRST_DAYS * 86_400_000;
+  writeJson(sinceKey(), since);
+  return since;
+}
+
+const markSeen = (shown: ReadonlySet<string>) => writeJson(seenKey(), withSeen(readSet(seenKey()) ?? new Set(), shown, MAX_SEEN));
 
 function itemsOf(data: FriendsResponse, scope: Scope): { passed: Set<string>; all: Set<string> } {
   const shown = new Set(scoped(data, scope).map((friend) => friend.id));
@@ -88,30 +101,26 @@ let watching = false;
 let timer: number | undefined;
 let turn = 0;
 let quietFillings = 0;
+/** A request was due while the page was hidden. */
+let missed = false;
 
 function schedule(wait: number): void {
   window.clearTimeout(timer);
   timer = window.setTimeout(() => {
     // A page nobody looks at asks for nothing: it catches up when it is shown again.
-    if (document.visibilityState === "visible") void load(watching ? "page" : "quiet");
+    if (document.visibilityState !== "visible") missed = true;
+    else void load(watching ? "page" : "quiet");
   }, wait);
 }
 
 function receive(data: FriendsResponse): void {
   const { passed, all } = itemsOf(data, state.scope);
   // Read again each time: another tab of the site may have shown them already.
-  let seen = readSet(seenKey());
-  if (!seen) {
-    const limit = Date.now() - FIRST_DAYS * 86_400_000;
-    seen = new Set([...all].filter((key) => Number(key.split(":")[2]) < limit));
-    if (data.pending === 0) writeSet(seenKey(), seen);
-  }
-  const known = seen;
-  const arrived = [...all].filter((key) => !known.has(key) && !state.fresh.has(key));
+  const arrived = notSeen(all, readSet(seenKey()) ?? new Set(), countFrom()).filter((key) => !state.fresh.has(key));
   const arrivedPassed = arrived.filter((key) => passed.has(key)).length;
   if (watching) {
     set({ data, unread: 0, fresh: new Set([...state.fresh, ...arrived]) });
-    if (data.pending === 0 || arrived.length > 0) writeSet(seenKey(), new Set([...known, ...all]));
+    if (data.pending === 0 || arrived.length > 0) markSeen(all);
     if (arrived.length > 0) playArrivals(arrivedPassed, arrived.length - arrivedPassed);
     return;
   }
@@ -157,13 +166,13 @@ export function setScope(scope: Scope): void {
   if (!state.data) return;
   if (watching) {
     // Everything on the page counts as seen, whoever it comes from.
-    writeSet(seenKey(), new Set([...(readSet(seenKey()) ?? []), ...itemsOf(state.data, scope).all]));
+    markSeen(itemsOf(state.data, scope).all);
   } else receive(state.data);
 }
 
 export function hidePassed(play: FriendPlay, last: boolean): void {
   const hidden = new Set([...state.hidden, playKey(play)]);
-  writeSet(hiddenKey(), hidden);
+  writeJson(hiddenKey(), [...hidden].slice(-MAX_SEEN));
   set({ hidden });
   if (last) playClear();
   else playTap();
@@ -178,6 +187,7 @@ export function useFriendsWatch(): void {
     turn += 1;
     heard = 0;
     quietFillings = 0;
+    missed = false;
     window.clearTimeout(timer);
     set({ ...nothing, scope: state.scope, hidden: id ? (readSet(hiddenKey()) ?? new Set()) : new Set() });
     if (!id) return;
@@ -186,7 +196,8 @@ export function useFriendsWatch(): void {
     if (watching) void load("page");
     else schedule(FIRST_LOOK_MS);
     const back = () => {
-      if (document.visibilityState !== "visible" || Date.now() - last < 60_000) return;
+      if (document.visibilityState !== "visible" || (!missed && Date.now() - last < 60_000)) return;
+      missed = false;
       last = Date.now();
       schedule(1500);
     };
@@ -230,16 +241,24 @@ export function useFriendsOnMap(beatmapId: number, mode: Mode, wanted: boolean):
     const control = new AbortController();
     let next: number | undefined;
     let asked = 0;
+    let failures = 0;
+    /** What is known stays, and nothing says any more that the rest is coming. */
+    const stop = () => setAnswer((current) => ({ ...(current ?? { state: "ok", scores: [], friends: [] }), pending: 0 }));
     const ask = () => {
       asked += 1;
       fetchFriendsOnMap(beatmapId, mode, control.signal)
         .then((data) => {
+          failures = 0;
           setAnswer(data);
-          if (data.pending > 0 && asked < 25) next = window.setTimeout(ask, FILLING_MS + asked * 200);
+          if (data.pending === 0) return;
+          if (asked < MAX_ASKED) next = window.setTimeout(ask, Math.min(8000, FILLING_MS + asked * 200));
+          else stop();
         })
         .catch(() => {
-          if (!control.signal.aborted && asked < 3) next = window.setTimeout(ask, 5000);
-          else if (!control.signal.aborted) setAnswer((current) => current ?? { state: "ok", scores: [], friends: [], pending: 0 });
+          if (control.signal.aborted) return;
+          failures += 1;
+          if (failures < 3) next = window.setTimeout(ask, 5000);
+          else stop();
         });
     };
     ask();
