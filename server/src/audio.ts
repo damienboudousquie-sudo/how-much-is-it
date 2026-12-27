@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
@@ -110,6 +111,13 @@ async function downloadArchive(setId: number): Promise<Buffer> {
   throw new AppError("unavailable", "The mirrors did not send the song.", 502);
 }
 
+/** Two songs of a set must not share a file: "春.mp3" and "秋.mp3" would both be "_.mp3". */
+export function songFile(setId: number, name: string): string {
+  const safe = name.replace(/[^a-z0-9._-]/gi, "_").slice(0, 80);
+  const mark = safe === name ? "" : `${createHash("sha1").update(name).digest("hex").slice(0, 10)}-`;
+  return `${setId}-${mark}${safe}`;
+}
+
 export async function mapAudio(beatmapId: number, setHint: number | null): Promise<{ bytes: Buffer; type: string }> {
   const text = await fetchBeatmapText(beatmapId);
   const audioName = field(text, "AudioFilename");
@@ -119,8 +127,7 @@ export async function mapAudio(beatmapId: number, setHint: number | null): Promi
   if (!audioName || !Number.isInteger(setId) || setId <= 0) throw new AppError("not_found", "This map does not name its song.", 404);
   const ext = (audioName.split(".").pop() ?? "mp3").toLowerCase();
   const type = TYPES[ext] ?? "application/octet-stream";
-  const safe = audioName.replace(/[^a-z0-9._-]/gi, "_").slice(0, 80);
-  const file = join(DIR, `${setId}-${safe}`);
+  const file = join(DIR, songFile(setId, audioName));
   const cached = await readFile(file).catch(() => null);
   if (cached) return { bytes: cached, type };
 

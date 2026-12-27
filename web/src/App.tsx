@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import type { DiscoverHit, LookupResponse, MapMeta, Mode, ProfileChoke } from "@osu-pp/shared";
 import { fetchHealth, fetchLookup } from "./api";
 import { BeatmapView, type MapPreview, type PlayPreset } from "./BeatmapView";
@@ -80,9 +80,13 @@ export function App() {
   const [discord, setDiscord] = useState<string | null>(null);
   const nav = useRef<Navigation | null>(null);
   const routeRef = useRef(route);
+  /** Number of the last mapset asked for: only that one may open a page. */
+  const lastSet = useRef(0);
   const fromList = useRef(false);
   /** Where each list was scrolled to when it was left, by address. */
   const scrolls = useRef<Record<string, number>>({});
+  /** Where the next page opens. */
+  const landing = useRef<number | null>(null);
   const mapsMode = useRef<Mode>(route.page === "maps" ? route.mode : "osu");
   // The finder starts with the first visit of its page, then stays: results and scroll survive.
   const finderSeen = useRef(route.page === "maps");
@@ -107,7 +111,7 @@ export function App() {
         // Back on a list, where it was left; any other page opens at its top.
         const back = next.page === "maps" ? previous.page !== "maps" : previous.page === "beatmap" && LISTS.has(next.page);
         const top = back ? (scrolls.current[after] ?? 0) : 0;
-        if (previous.page !== "maps" || next.page !== "maps") window.requestAnimationFrame(() => window.scrollTo(0, top));
+        if (previous.page !== "maps" || next.page !== "maps") landing.current = top;
         // Until the next page has loaded, the tab must not carry the name of the last one.
         setTitle(null);
       }
@@ -120,6 +124,13 @@ export function App() {
     return onNavigate(onChange);
   }, []);
 
+  // Once the page has changed and before it is seen: it never shows at the place of the last one.
+  useLayoutEffect(() => {
+    if (landing.current == null) return;
+    window.scrollTo(0, landing.current);
+    landing.current = null;
+  }, [route]);
+
   // Every plain link to a page of the site opens it without loading everything again.
   useEffect(() => {
     function onClick(event: globalThis.MouseEvent) {
@@ -127,8 +138,10 @@ export function App() {
       const link = (event.target as Element | null)?.closest?.("a[href]");
       if (!(link instanceof HTMLAnchorElement) || link.target || link.hasAttribute("download") || link.origin !== window.location.origin) return;
       if (/^\/(api|og|assets)\//.test(link.pathname) || /\.[a-z0-9]{2,5}$/i.test(link.pathname)) return;
+      // A place on the page already open: the browser knows how to go there.
+      if (link.hash && link.pathname === window.location.pathname) return;
       event.preventDefault();
-      navigate(`${link.pathname}${link.search}`);
+      navigate(`${link.pathname}${link.search}${link.hash}`);
     }
     document.addEventListener("click", onClick);
     return () => document.removeEventListener("click", onClick);
@@ -168,24 +181,29 @@ export function App() {
     document.title = shownTitle ? `${shownTitle} · how much is it ?` : HOME_TITLE;
   }, [shownTitle]);
 
-  function open(target: OpenTarget, preset: PlayPreset | null = null, prefetched: LookupResponse | null = null, preview: MapPreview | null = null) {
+  // The same functions from one render to the next: the cards of a list are then left alone.
+  const open = useCallback((target: OpenTarget, preset: PlayPreset | null = null, prefetched: LookupResponse | null = null, preview: MapPreview | null = null) => {
     nav.current = { id: target.id, setId: target.setId, preset, prefetched, preview };
     const current = routeRef.current;
     // Same map: show it again so that a new preset applies.
     if (current.page === "beatmap" && current.id === target.id) return setRoute({ page: "beatmap", id: target.id });
     navigate(beatmapPath(target.id));
-  }
+  }, []);
 
   async function openSet(setId: number) {
+    const turn = ++lastSet.current;
+    const from = routeRef.current;
+    // The visitor may have gone elsewhere meanwhile: they are not pulled back.
+    const late = () => turn !== lastSet.current || routeRef.current !== from;
     setResolving(true);
     setResolveError(null);
     try {
       const data = await fetchLookup({ beatmapsetId: setId, mods: [], clockRate: null, accuracy: 100, misses: 0, combo: null });
-      open({ id: data.meta.beatmapId, mode: data.meta.mode, setId }, null, data);
+      if (!late()) open({ id: data.meta.beatmapId, mode: data.meta.mode, setId }, null, data);
     } catch (caught) {
-      setResolveError(caught instanceof Error ? caught.message : t.searchFailed);
+      if (!late()) setResolveError(caught instanceof Error ? caught.message : t.searchFailed);
     } finally {
-      setResolving(false);
+      if (turn === lastSet.current) setResolving(false);
     }
   }
 
@@ -202,7 +220,7 @@ export function App() {
   }, []);
   const onPageTitle = useCallback((name: string) => setTitle(name), []);
 
-  function openHit(hit: DiscoverHit) {
+  const openHit = useCallback((hit: DiscoverHit) => {
     open({ id: hit.beatmapId, mode: hit.mode, setId: hit.beatmapsetId }, { mods: hit.mods }, null, {
       title: hit.title,
       artist: hit.artist,
@@ -213,11 +231,12 @@ export function App() {
       pp: hit.pp,
       mods: hit.mods,
     });
-  }
+  }, [open]);
 
-  function openChoke(choke: Pick<ProfileChoke, "beatmapId" | "setId" | "mods">, mode: Mode) {
+  const openChoke = useCallback((choke: Pick<ProfileChoke, "beatmapId" | "setId" | "mods">, mode: Mode) => {
     open({ id: choke.beatmapId, mode, setId: choke.setId ?? undefined }, { mods: choke.mods });
-  }
+  }, [open]);
+  const pickMode = useCallback((mode: Mode) => navigate(mapsPath(mode), { replace: true }), []);
 
   function backToMaps(event: MouseEvent<HTMLAnchorElement>, mode: Mode) {
     if (!plainClick(event)) return;
@@ -341,7 +360,7 @@ export function App() {
       {/* Kept mounted so results and scroll survive a visit to a map. */}
       {finderSeen.current && (
         <div hidden={route.page !== "maps"}>
-          <Finder mode={finderMode} onMode={(mode) => navigate(mapsPath(mode), { replace: true })} onOpen={openHit} />
+          <Finder mode={finderMode} onMode={pickMode} onOpen={openHit} />
         </div>
       )}
 

@@ -23,8 +23,17 @@ export function setNumberLocale(lang: Lang): void {
   locale = LOCALES[lang];
 }
 
+/** Making one of these takes far longer than using it: a page of cards writes hundreds of numbers. */
+const formats = new Map<string, Intl.NumberFormat>();
+function write(value: number, min?: number, max?: number): string {
+  const key = `${locale}|${min}|${max}`;
+  let format = formats.get(key);
+  if (!format) formats.set(key, (format = new Intl.NumberFormat(locale, { minimumFractionDigits: min, maximumFractionDigits: max })));
+  return format.format(value);
+}
+
 export function formatPp(value: number, digits = 0): string {
-  return value.toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return write(value, digits, digits);
 }
 
 /** "98,54 %" */
@@ -34,15 +43,15 @@ export function formatAccuracy(value: number): string {
 
 export function formatStat(value: number | null): string {
   if (value == null || !Number.isFinite(value)) return "—";
-  return value.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return write(value, 1, 1);
 }
 
 export function formatStars(value: number): string {
-  return value.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return write(value, 2, 2);
 }
 
 export function formatCount(value: number): string {
-  return value.toLocaleString(locale);
+  return write(value);
 }
 
 export function formatPercent(value: number): string {
@@ -52,7 +61,7 @@ export function formatPercent(value: number): string {
 export function formatBpm(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return "—";
   const rounded = Math.round(value);
-  return Math.abs(value - rounded) < 0.05 ? String(rounded) : value.toLocaleString(locale, { maximumFractionDigits: 1 });
+  return Math.abs(value - rounded) < 0.05 ? String(rounded) : write(value, 0, 1);
 }
 
 export function formatLength(seconds: number | null): string {
@@ -62,7 +71,7 @@ export function formatLength(seconds: number | null): string {
 }
 
 export function formatRate(value: number): string {
-  return `${value.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}×`;
+  return `${write(value, 2, 2)}×`;
 }
 
 export function osuMapUrl(beatmapsetId: number | null, beatmapId: number, mode: Mode): string {

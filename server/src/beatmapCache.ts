@@ -85,6 +85,15 @@ const SOURCES = [
   (id: number) => `https://osu.direct/api/osu/${id}`,
 ];
 const restUntil = SOURCES.map(() => 0);
+/** Failures in a row: a source that is really down rests longer and longer. */
+const downs = SOURCES.map(() => 0);
+/** A source that has not answered after this long is overtaken by the next one, in ms. */
+const PATIENCE_MS = 2000;
+const MAX_REST_MS = 5 * 60_000;
+
+function rest(index: number): void {
+  restUntil[index] = Date.now() + Math.min(MAX_REST_MS, 15_000 * 2 ** Math.min(5, downs[index]!++));
+}
 const stats = SOURCES.map(() => ({ ok: 0, limited: 0, missing: 0, failed: 0, ms: 0 }));
 
 /** Per-source download counts, for /api/scan. */
@@ -105,15 +114,23 @@ export function downloadStats() {
 }
 let turn = 0;
 
-function sourceOrder(): number[] {
+/** When the first source is ready again (in the past: one is). */
+export const sourcesBackAt = (): number => Math.min(...restUntil);
+
+/** `quiet`: work nobody waits for leaves the sources that rest alone. */
+function sourceOrder(quiet: boolean): number[] {
   const start = turn++ % SOURCES.length;
   const order = SOURCES.map((_, index) => (start + index) % SOURCES.length);
   const now = Date.now();
+  if (quiet) return order.filter((index) => restUntil[index]! <= now);
   return [...order.filter((index) => restUntil[index]! <= now), ...order.filter((index) => restUntil[index]! > now)];
 }
 
-async function fetchFrom(index: number, id: number): Promise<Uint8Array | number> {
-  const result = await fetchFromSource(index, id);
+async function fetchFrom(index: number, id: number, overtaken: AbortSignal): Promise<Uint8Array | number> {
+  const started = Date.now();
+  const result = await fetchFromSource(index, id, overtaken);
+  // Stopped because another source was quicker, and it had not kept anybody waiting.
+  if (result === 0 && overtaken.aborted && Date.now() - started < PATIENCE_MS) return result;
   const entry = stats[index]!;
   if (typeof result !== "number") entry.ok += 1;
   else if (result === 429) entry.limited += 1;
@@ -122,17 +139,20 @@ async function fetchFrom(index: number, id: number): Promise<Uint8Array | number
   return result;
 }
 
-async function fetchFromSource(index: number, id: number): Promise<Uint8Array | number> {
+async function fetchFromSource(index: number, id: number, overtaken: AbortSignal): Promise<Uint8Array | number> {
   const started = Date.now();
+  const lost = () => {
+    if (!overtaken.aborted || Date.now() - started >= PATIENCE_MS) rest(index);
+    return 0;
+  };
   let response: Response;
   try {
     response = await remoteFetch(SOURCES[index]!(id), {
       headers: { Accept: "text/plain,*/*", "User-Agent": "osu-pp-lookup/1.0" },
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.any([overtaken, AbortSignal.timeout(10_000)]),
     });
   } catch {
-    restUntil[index] = Date.now() + 15_000;
-    return 0;
+    return lost();
   }
   if (response.status === 429) {
     const retry = Number(response.headers.get("retry-after")) || 30;
@@ -140,41 +160,68 @@ async function fetchFromSource(index: number, id: number): Promise<Uint8Array | 
     return 429;
   }
   if (!response.ok) {
-    if (response.status !== 404) restUntil[index] = Date.now() + 15_000;
+    if (response.status !== 404) rest(index);
     return response.status;
   }
-  const bytes = await readBytes(response, MAX_BYTES);
+  let bytes: Buffer | null;
+  try {
+    bytes = await readBytes(response, MAX_BYTES);
+  } catch {
+    // Cut off half-way.
+    return lost();
+  }
   if (!bytes) return 413;
   const buffer = new Uint8Array(bytes);
   // A mirror may answer with a page instead of the file: that counts as missing there.
   if (!looksLikeOsu(decodeOsu(buffer))) return 404;
   stats[index]!.ms += Date.now() - started;
+  downs[index] = 0;
   return buffer;
 }
 
-async function download(id: number, store = true): Promise<{ bytes: Uint8Array; text: string }> {
-  const statuses: number[] = [];
-  let buffer: Uint8Array | null = null;
-  let reference404 = false;
-  for (const index of sourceOrder()) {
-    const result = await fetchFrom(index, id);
-    if (typeof result !== "number") {
-      buffer = result;
-      break;
-    }
-    statuses.push(result);
-    // osu.ppy.sh is the reference: if it has no such map, nobody has.
-    if (index === 0 && result === 404) {
-      reference404 = true;
-      break;
-    }
-  }
+/** The first source to give the file: each one gets a head start on the next. */
+function firstOf(order: readonly number[], id: number): Promise<{ buffer: Uint8Array | null; statuses: number[]; gone: boolean }> {
+  return new Promise((resolve) => {
+    const statuses: number[] = [];
+    const overtaken = new AbortController();
+    let asked = 0;
+    let waiting = 0;
+    let timer: NodeJS.Timeout | undefined;
+    let over = false;
+    const finish = (buffer: Uint8Array | null, gone = false) => {
+      over = true;
+      clearTimeout(timer);
+      resolve({ buffer, statuses, gone });
+      overtaken.abort();
+    };
+    const next = () => {
+      clearTimeout(timer);
+      if (asked === order.length) return waiting === 0 ? finish(null) : undefined;
+      const index = order[asked++]!;
+      waiting += 1;
+      if (asked < order.length) timer = setTimeout(next, PATIENCE_MS);
+      void fetchFrom(index, id, overtaken.signal).then((result) => {
+        waiting -= 1;
+        if (over) return;
+        if (typeof result !== "number") return finish(result);
+        statuses.push(result);
+        // osu.ppy.sh is the reference: if it has no such map, nobody has.
+        if (index === 0 && result === 404) return finish(null, true);
+        next();
+      });
+    };
+    next();
+  });
+}
+
+async function download(id: number, store = true, quiet = false): Promise<{ bytes: Uint8Array; text: string }> {
+  const { buffer, statuses, gone } = await firstOf(sourceOrder(quiet), id);
   if (!buffer) {
-    if (reference404) throw new AppError("not_found", tr("map.missing"), 404);
+    if (gone) throw new AppError("not_found", tr("map.missing"), 404);
     if (statuses.includes(413)) throw new AppError("unavailable", tr("map.huge"), 502);
     // A mirror without the map proves nothing (new maps reach them late): only osu! can say
     // it does not exist. Otherwise it stays unknown and is asked again later.
-    if (statuses.includes(429) && statuses.every((status) => status === 429 || status === 404)) {
+    if (statuses.length === 0 || statuses.includes(429)) {
       throw new AppError("rate_limited", tr("search.osuWait", { seconds: 30 }), 429);
     }
     throw new AppError("unavailable", tr("map.download"), 502);
@@ -208,14 +255,14 @@ const recentText = new Lru<{ bytes: Uint8Array; text: string }>(300);
  * The .osu text for pattern analysis. Uses the lookup cache when the map was opened,
  * otherwise downloads without writing to disk, so scanning a range does not fill it.
  */
-export async function fetchBeatmapText(id: number): Promise<string> {
+export async function fetchBeatmapText(id: number, quiet = false): Promise<string> {
   const cached = maps.get(String(id)) ?? recentText.get(String(id));
   if (cached) return cached.text;
   const disk = await readDisk(id);
   if (disk) return disk.text;
   let pending = inflight.get(id);
   if (!pending) {
-    pending = download(id, false).finally(() => inflight.delete(id));
+    pending = download(id, false, quiet).finally(() => inflight.delete(id));
     inflight.set(id, pending);
   }
   const file = await pending;
@@ -279,7 +326,7 @@ export async function refreshIfChanged(id: number, checksum: string | null): Pro
   checked.set(key, Date.now());
   // osu! first: mirrors are the ones that lag behind.
   for (const index of SOURCES.keys()) {
-    const bytes = await fetchFrom(index, id);
+    const bytes = await fetchFrom(index, id, AbortSignal.timeout(2 * PATIENCE_MS));
     if (typeof bytes === "number" || md5(bytes) !== wanted) continue;
     const file = { bytes, text: decodeOsu(bytes) };
     recentText.set(String(id), file);

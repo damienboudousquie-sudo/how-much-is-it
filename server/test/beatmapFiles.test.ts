@@ -42,6 +42,53 @@ describe("map files", () => {
     await expect(fetchBeatmapText(910)).rejects.toMatchObject({ code: "not_found" });
   });
 
+  it("does not wait for a source that says nothing: the next one is asked, and goes first afterwards", async () => {
+    // No source is resting from the tests above.
+    vi.resetModules();
+    const { fetchBeatmapText } = await import("../src/beatmapCache");
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", vi.fn((url: string, init: RequestInit) => {
+      const { host } = new URL(url);
+      asked.push(host);
+      if (host !== "osu.ppy.sh") return Promise.resolve(new Response(bytes));
+      return new Promise((_resolve, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason)));
+    }));
+    const start = Date.now();
+    // Three in a row: whatever source comes first, osu! is asked first once.
+    for (let id = 920; id < 923; id++) expect(await fetchBeatmapText(id)).toContain("osu file format");
+    expect(asked.filter((host) => host === "osu.ppy.sh").length).toBe(1);
+    expect(Date.now() - start).toBeLessThan(4000);
+    asked.length = 0;
+    for (let id = 923; id < 926; id++) await fetchBeatmapText(id);
+    expect(asked).not.toContain("osu.ppy.sh");
+  });
+
+  it("work nobody waits for leaves the sources that rest alone", async () => {
+    vi.resetModules();
+    const { fetchBeatmapText, sourcesBackAt } = await import("../src/beatmapCache");
+    // One source refuses everything, the two others ask for a pause.
+    const get = vi.fn(async (url: string) => (String(url).includes("catboy") ? new Response("", { status: 403 }) : new Response("", { status: 429, headers: { "retry-after": "20" } })));
+    vi.stubGlobal("fetch", get);
+    await expect(fetchBeatmapText(940, true)).rejects.toMatchObject({ code: "rate_limited" });
+    expect(get).toHaveBeenCalledTimes(3);
+    await expect(fetchBeatmapText(941, true)).rejects.toMatchObject({ code: "rate_limited" });
+    expect(get).toHaveBeenCalledTimes(3);
+    expect(sourcesBackAt() - Date.now()).toBeGreaterThan(10_000);
+    // Somebody waits for this one: it is asked all the same.
+    await expect(fetchBeatmapText(942)).rejects.toMatchObject({ code: "rate_limited" });
+    expect(get).toHaveBeenCalledTimes(6);
+  });
+
+  it("asks elsewhere when a download stops half-way", async () => {
+    let calls = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      if (++calls > 1) return new Response(bytes);
+      return new Response(new ReadableStream({ start: (stream) => (stream.enqueue(bytes.slice(0, 20)), stream.error(new Error("cut"))) }));
+    }));
+    expect(await fetchBeatmapText(930)).toContain("osu file format");
+    expect(calls).toBe(2);
+  });
+
   it("downloads a map again when its mapper changed it", async () => {
     primeBeatmap(78, bytes);
     const newer = new TextEncoder().encode(`${new TextDecoder().decode(bytes)}\n// v2`);

@@ -6,7 +6,7 @@ import { recommendFor } from "../recommend";
 import { discover, lookup } from "../service";
 import { mapSummary } from "../summary";
 import { emoji } from "./emojis";
-import { banner, colourOf, column, comboText, cut, dots, figures, fixed, link, linkButton, linkText, listRow, mapLine, mapLink, mapUrl, missText, n, namedMods, pager, pages, pct, plainText, player, playerHeader, playerUrl, pp, PINK, ppOver, readMods, rememberMap, shownMods, signed, SITE, spaced, starsShort, starsText, statusText, table, whichMap, type Asked, type Reply } from "./kit";
+import { banner, colourOf, column, comboText, cut, dots, figures, fixed, link, linkButton, linkText, listRow, mapLine, mapLink, mapUrl, missText, n, namedMods, pager, pages, pct, plainMod, plainText, player, playerHeader, playerUrl, pp, PINK, ppOver, readMods, rememberMap, shownMods, signed, SITE, spaced, starsShort, starsText, statusText, table, whichMap, type Asked, type Reply } from "./kit";
 import { linkOf } from "./links";
 import { publicPlayer } from "../players";
 import { say } from "./texts";
@@ -95,7 +95,7 @@ export async function farm(asked: Asked): Promise<Reply> {
   const mode = (options.mode as Mode | undefined) ?? "osu";
   const [low, high] = [Number(options.min ?? 0), Number(options.max ?? 0)].sort((a, b) => a - b) as [number, number];
   const mods = readMods(options.mods, mode);
-  const wanted = new Set(mods.map((mod) => (mod === "NC" ? "DT" : mod)));
+  const wanted = new Set(mods.map(plainMod));
   const filters = emptyFilters();
   for (const mod of FINDER_MODS) if (wanted.has(mod)) filters[mod] = "on";
   const styles = mode === "osu" && typeof options.type === "string" ? [options.type as Exclude<MapStyle, "any">] : [];
@@ -122,7 +122,7 @@ export async function farm(asked: Asked): Promise<Reply> {
 
 export async function recommend(asked: Asked): Promise<Reply> {
   const account = await player(asked);
-  const mods = readMods(asked.options.mods, account.mode).map((mod) => (mod === "NC" ? "DT" : mod));
+  const mods = readMods(asked.options.mods, account.mode).map(plainMod);
   const combo = FINDER_MODS.filter((mod) => mods.includes(mod)).join("");
   const wanted = combo ? [combo] : /^nm$/i.test(String(asked.options.mods ?? "")) ? ["NM"] : null;
   const answer = await recommendFor(account, new Set(), 24, wanted);

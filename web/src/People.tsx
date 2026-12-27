@@ -38,11 +38,6 @@ export function Relation(props: { friend: Friend }) {
   );
 }
 
-/** "Sign in with osu!", then back to the same page. */
-export function loginPath(back: string): string {
-  return `/api/auth/login?back=${encodeURIComponent(back)}`;
-}
-
 /** A sentence with parts of it in bold: "{name} passed you on {map}". */
 export function Phrase(props: { text: string; parts: Record<string, ReactNode> }) {
   return (

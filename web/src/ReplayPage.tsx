@@ -15,6 +15,7 @@ import { ReplayStage } from "./ReplayStage";
 import { ReplayVideo } from "./ReplayVideo";
 import { beatmapPath } from "./route";
 import { trackEvent } from "./track";
+import "./replay.css";
 
 /** The player's own replays: added from their files, kept in this browser, played with the skin and settings of their choice. */
 
@@ -91,13 +92,13 @@ export function ReplayPage() {
           ssPp: answer.ss,
         };
         await keep("replays", saved).catch(() => undefined);
-        if (mine !== turn.current) return;
+        // In the list in any case: only the last file given is opened.
         setList((now) => {
           const next = [saved, ...(now ?? []).filter((item) => item.id !== saved.id)];
           for (const old of next.slice(KEPT)) void drop("replays", old.id).catch(() => undefined);
           return next.slice(0, KEPT);
         });
-        setCurrent(saved);
+        if (mine === turn.current) setCurrent(saved);
       } catch (caught) {
         if (mine !== turn.current) return;
         setError(caught instanceof ReplayError || caught instanceof RangeError ? (caught.message === "auto" ? t.replayAuto : t.replayBad) : caught instanceof Error ? caught.message : t.searchFailed);

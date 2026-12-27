@@ -262,7 +262,6 @@ app.get("/api/osu/:id", async (request, reply) => {
   }
 });
 
-/** The full song of a map (pulled from its .osz), for the auto player. */
 /** A map's background, from this site: osu!'s own address does not let a page copy the picture into a video. */
 app.get("/api/backdrop/:set", async (request, reply) => {
   const set = String((request.params as { set: string }).set);
@@ -277,6 +276,7 @@ app.get("/api/backdrop/:set", async (request, reply) => {
   }
 });
 
+/** The full song of a map (pulled from its .osz), for the auto player. */
 app.get("/api/audio/:id", async (request, reply) => {
   const id = Number((request.params as { id?: string }).id);
   const hint = Number((request.query as { s?: string }).s ?? 0);
@@ -514,7 +514,6 @@ app.post("/api/replay", async (request, reply) => {
   }
 });
 
-/** Checksums of maps, to build an osu! collection in the browser. */
 /** pp all along a replay, from what the browser read in it. */
 app.post("/api/replay/live", BIG_BODY, async (request, reply) => {
   try {
@@ -529,6 +528,7 @@ app.get("/api/skins", async (_request, reply): Promise<SkinsResponse> => {
   return { skins: await skinList() };
 });
 
+/** Checksums of maps, to build an osu! collection in the browser. */
 app.post("/api/collection", async (request, reply) => {
   try {
     const raw = (request.body as { ids?: unknown } | null)?.ids;

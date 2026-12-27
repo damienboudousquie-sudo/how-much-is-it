@@ -41,8 +41,9 @@ export function splitTops(a: readonly TopPlay[], b: readonly TopPlay[]): { commo
 
 export async function comparePlayers(first: string, second: string, askedMode?: Mode): Promise<CompareResponse> {
   // The first player's main mode decides when none is asked, so both are read in the same one.
-  const a = await publicPlayer(first, askedMode);
-  const b = await publicPlayer(second, a.mode);
+  const [a, b] = askedMode
+    ? await Promise.all([publicPlayer(first, askedMode), publicPlayer(second, askedMode)])
+    : await publicPlayer(first).then(async (one) => [one, await publicPlayer(second, one.mode)] as const);
   if (a.profile.id === b.profile.id) throw new AppError("invalid", tr("player.same"), 400);
   const [insightsA, insightsB] = await Promise.all([insightsOf(a), insightsOf(b)]);
   return { mode: a.mode, a: { insights: insightsA }, b: { insights: insightsB }, ...splitTops(a.top, b.top) };

@@ -23,10 +23,11 @@ export function ReplayVideo(props: { replay: SavedReplay; skin: SkinChoice; sett
     const cancel = new AbortController();
     let url: string | null = null;
     let awake: { release: () => Promise<void> } | null = null;
+    let over = false;
     // A phone left alone would switch itself off half-way.
     void navigator.wakeLock
       ?.request("screen")
-      .then((lock) => (cancel.signal.aborted ? void lock.release() : (awake = lock)))
+      .then((lock) => (over || cancel.signal.aborted ? lock.release() : void (awake = lock)))
       .catch(() => undefined);
     make({
       replay,
@@ -45,7 +46,10 @@ export function ReplayVideo(props: { replay: SavedReplay; skin: SkinChoice; sett
         if (cancel.signal.aborted) return;
         setError((caught as Error | null)?.name === "NoVideoError" ? words.current.videoNo : words.current.videoError);
       })
-      .finally(() => void awake?.release().catch(() => undefined));
+      .finally(() => {
+        over = true;
+        void awake?.release().catch(() => undefined);
+      });
     return () => {
       cancel.abort();
       if (url) URL.revokeObjectURL(url);

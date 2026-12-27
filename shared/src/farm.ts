@@ -105,8 +105,6 @@ export interface FarmCandidate {
  */
 export const UNREAD_TYPE_FIT = 1;
 
-
-
 /** log(pp) minus what stars and length usually give. Positive means cheap pp. */
 function residual(map: FarmCandidate): number {
   const length = Math.max(30, map.lengthSeconds ?? 120);

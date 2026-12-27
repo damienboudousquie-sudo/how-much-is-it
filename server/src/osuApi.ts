@@ -318,15 +318,15 @@ async function requestToken(): Promise<string> {
   if (!response.ok) {
     throw new AppError("unavailable", tr("search.osuDenied"), 502);
   }
-  const json = (await response.json()) as { access_token?: string; expires_in?: number };
-  if (!json.access_token || !json.expires_in) {
+  const json = (await response.json().catch(() => null)) as { access_token?: string; expires_in?: number } | null;
+  if (!json?.access_token || !json.expires_in) {
     throw new AppError("unavailable", tr("search.osuDown"), 502);
   }
   token = { access: json.access_token, expiresAt: Date.now() + json.expires_in * 1000 };
   return token.access;
 }
 
-async function apiGet(path: string, signal?: AbortSignal, current = false): Promise<unknown> {
+async function apiGet(path: string, signal?: AbortSignal, current = false, again = true): Promise<unknown> {
   if (Date.now() < limitedUntil) {
     const seconds = Math.max(1, Math.ceil((limitedUntil - Date.now()) / 1000));
     throw new AppError("rate_limited", tr("search.osuWait", { seconds }), 429);
@@ -352,7 +352,9 @@ async function apiGet(path: string, signal?: AbortSignal, current = false): Prom
   }
 
   if (response.status === 401) {
-    token = null;
+    // The token was taken back before its time: one more try with a new one.
+    if (token?.access === access) token = null;
+    if (again) return apiGet(path, signal, current, false);
     throw new AppError("unavailable", tr("search.osuSession"), 502);
   }
   if (response.status === 404) throw new AppError("not_found", tr("map.missing"), 404);
@@ -362,7 +364,13 @@ async function apiGet(path: string, signal?: AbortSignal, current = false): Prom
     throw new AppError("rate_limited", tr("search.osuWait", { seconds: retry }), 429);
   }
   if (!response.ok) throw new AppError("unavailable", tr("search.osuDown"), 502);
-  return response.json();
+  try {
+    return await response.json();
+  } catch (error) {
+    // Cut off half-way, or a maintenance page.
+    if (signal?.aborted) throw error;
+    throw new AppError("unavailable", tr("search.osuDown"), 502);
+  }
 }
 
 /**
@@ -391,10 +399,29 @@ export async function officialStars(beatmapId: number, mods: readonly string[], 
   return typeof stars === "number" && Number.isFinite(stars) ? stars : null;
 }
 
+const setJobs = new Map<number, Promise<RemoteSet>>();
+
 export async function getBeatmapset(id: number, signal?: AbortSignal): Promise<RemoteSet> {
   const cached = setCache.get(String(id));
   if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.set;
+  // Hovering a card then clicking it asks twice for the same set: the second waits for the first.
+  const running = setJobs.get(id);
+  if (running) {
+    try {
+      return await running;
+    } catch (error) {
+      // The first visitor left: this one still wants it.
+      if (error instanceof AppError || signal?.aborted) throw error;
+    }
+  }
+  const job = readBeatmapset(id, signal).finally(() => {
+    if (setJobs.get(id) === job) setJobs.delete(id);
+  });
+  setJobs.set(id, job);
+  return job;
+}
 
+async function readBeatmapset(id: number, signal?: AbortSignal): Promise<RemoteSet> {
   if (apiKeyConfigured()) {
     try {
       const json = await apiGet(`/beatmapsets/${id}`, signal);

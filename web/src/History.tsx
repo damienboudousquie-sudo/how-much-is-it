@@ -22,11 +22,12 @@ const DAY = 86_400_000;
 const at = (day: string) => Date.parse(`${day}T00:00:00Z`);
 
 /** Round values for the horizontal lines: 1, 2, 2.5 or 5 times a power of ten. */
-function ticks(low: number, high: number, count = 4): number[] {
+export function ticks(low: number, high: number, count = 4): number[] {
   const span = Math.max(1, high - low);
   const raw = span / count;
   const power = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((k) => k * power).find((value) => value >= raw * 0.85) ?? raw;
+  // pp and ranks are written whole: a step under 1 would show the same number twice.
+  const step = Math.max(1, [1, 2, 2.5, 5, 10].map((k) => k * power).find((value) => value >= raw * 0.85) ?? raw);
   const out: number[] = [];
   for (let value = Math.ceil(low / step) * step; value <= high + 1e-6; value += step) out.push(Math.round(value));
   return out;

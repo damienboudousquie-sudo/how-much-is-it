@@ -34,7 +34,7 @@ const PP_MODS = ["EZ", "HD", "HR", "DT", "HT", "FL"] as const;
 type ModKey = (typeof PP_MODS)[number];
 
 export function comboOf(mods: readonly string[]): ModKey[] {
-  const set = new Set(mods.map((mod) => (mod === "NC" ? "DT" : mod === "PF" || mod === "SD" ? "" : mod)));
+  const set = new Set(mods.map((mod) => (mod === "NC" ? "DT" : mod === "DC" ? "HT" : mod === "PF" || mod === "SD" ? "" : mod)));
   return PP_MODS.filter((mod) => set.has(mod));
 }
 
@@ -100,6 +100,15 @@ async function fcPp(beatmapId: number, mods: readonly string[], accuracy: number
   return value;
 }
 
+/** What `work` gives, or null at `deadline`: it goes on, and is ready for the next visit. */
+export async function within<T>(deadline: number, work: Promise<T | null>): Promise<T | null> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(resolve, Math.max(0, deadline - Date.now()), null);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
 function median(values: number[], fallback: number): number {
   if (values.length < 3) return fallback;
   const sorted = [...values].sort((a, b) => a - b);
@@ -115,7 +124,7 @@ function median(values: number[], fallback: number): number {
  * scored (play pp ÷ accuracy share), capped by the map's SS pp. So a 230 pp play with 4
  * misses on a map worth 420 at SS counts as ~280, not 420.
  */
-async function scoreRatio(plays: TopPlay[], mode: Mode): Promise<{ ratio: number; levels: number[] }> {
+async function scoreRatio(plays: TopPlay[], mode: Mode, deadline: number): Promise<{ ratio: number; levels: number[] }> {
   const ratios: number[] = [];
   const accShares: number[] = [];
   const found: { play: TopPlay; ss: number }[] = [];
@@ -124,7 +133,7 @@ async function scoreRatio(plays: TopPlay[], mode: Mode): Promise<{ ratio: number
     Array.from({ length: 8 }, async () => {
       for (let play = queue.shift(); play; play = queue.shift()) {
         const mods = play.mods.filter((mod) => mod !== "CL");
-        const ss = await ssPp(play.beatmapId, mods, mode);
+        const ss = await within(deadline, ssPp(play.beatmapId, mods, mode));
         if (!ss || ss <= 0) continue;
         ratios.push(Math.min(1, play.pp / ss));
         found.push({ play, ss });
@@ -218,6 +227,9 @@ function dislikeFactor(hit: DiscoverHit, no: readonly PinInfo[]): number {
 /** The same for any player (Discord bot). `count`: how many maps to return. `asked`: only these mod combinations, whatever the top is played with. */
 export async function recommendFor(account: PlayerAccount, skip: ReadonlySet<number> = new Set(), count = 40, asked: readonly string[] | null = null): Promise<RecommendResponse> {
   const RESULTS = count;
+  // Whatever osu! and the mirrors do, the page comes in a bearable time.
+  const start = Date.now();
+  const topDeadline = start + 7000;
   const { top, marks, mode, profile: player } = account;
   const disliked = Object.entries(marks)
     .filter(([, mark]) => mark === "no")
@@ -236,7 +248,7 @@ export async function recommendFor(account: PlayerAccount, skip: ReadonlySet<num
   // the lowest to 10 % above the highest. A choke on a much harder map counts for what the
   // player really scored there, not for the map's SS pp (see scoreRatio).
   const best = plays.slice(0, 20);
-  const { ratio, levels } = await scoreRatio(best, mode);
+  const { ratio, levels } = await scoreRatio(best, mode, topDeadline);
   const ssMin = levels.length >= 3 ? Math.round(levels[0]) : Math.round((plays[Math.min(plays.length - 1, 19)].pp * 0.95) / ratio);
   // Top: 10 % above the best level, to leave room to progress.
   const ssMax = levels.length >= 3 ? Math.round(levels[levels.length - 1] * 1.1) : Math.round((plays[0].pp * 1.1) / ratio);
@@ -260,7 +272,7 @@ export async function recommendFor(account: PlayerAccount, skip: ReadonlySet<num
       if (standard && !profile) return;
       const scores = profile ? styleScores(profile, { version: "" }, modRate(play.mods)) : null;
       const main = scores ? (primaryStyle(scores) as Group) : "hybrid";
-      const info = await ssInfo(play.beatmapId, play.mods.filter((mod) => mod !== "CL"), mode);
+      const info = await within(topDeadline, ssInfo(play.beatmapId, play.mods.filter((mod) => mod !== "CL"), mode));
       reads.push({
         group: main,
         combo: comboOf(play.mods).join("") || "NM",
@@ -351,7 +363,7 @@ export async function recommendFor(account: PlayerAccount, skip: ReadonlySet<num
   // Maps whose pp is only an estimate until our calculator has read them.
   const rough = new Set<number>();
   // A list asked for the first time is still on its way: worth a few seconds rather than an empty page.
-  const patience = Date.now() + 14_000;
+  const patience = start + 12_000;
   const search = async (request: DiscoverRequest, only?: ReadonlySet<number>) => {
     for (;;) {
       const answer = await discover(request, undefined, only);
@@ -460,7 +472,7 @@ export async function recommendFor(account: PlayerAccount, skip: ReadonlySet<num
   // The lists' pp come from a mirror that may lag behind the pp rework: show the same pp as
   // the map page (our calculator), with the gain that goes with it, and drop what our pp put
   // outside the range (replaced from the same group while time remains).
-  const deadline = Date.now() + (rough.size > 0 ? 16_000 : 8000);
+  const deadline = Math.max(Date.now() + 3000, Math.min(Date.now() + (rough.size > 0 ? 16_000 : 8000), start + 16_000));
   const exact = new Set<number>();
   const errors: number[] = [];
   async function recompute(list: Pick[]): Promise<void> {
@@ -469,7 +481,7 @@ export async function recommendFor(account: PlayerAccount, skip: ReadonlySet<num
       Array.from({ length: 6 }, async () => {
         for (let hit = queue.shift(); hit; hit = queue.shift()) {
           if (Date.now() > deadline) break;
-          const ss = await ssInfo(hit.beatmapId, hit.mods, mode);
+          const ss = await within(deadline, ssInfo(hit.beatmapId, hit.mods, mode));
           if (!ss) continue;
           if (rough.has(hit.beatmapId)) {
             errors.push(ss.pp / hit.pp);

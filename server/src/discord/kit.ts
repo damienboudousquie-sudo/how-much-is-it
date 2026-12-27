@@ -217,6 +217,9 @@ export function readMods(raw: unknown, mode: Mode): string[] {
   return sanitizeMods(text.match(/.{2}/g) ?? [], mode);
 }
 
+/** NC is DT and DC is HT to whoever looks for a mod. */
+export const plainMod = (mod: string): string => (mod === "NC" ? "DT" : mod === "DC" ? "HT" : mod);
+
 /* ---------- buttons ---------- */
 
 export const row = (...components: unknown[]) => ({ type: 1, components: components.filter(Boolean) });

@@ -1,8 +1,9 @@
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
-import { readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { MAP_STYLES, type MapMark, type Mode, type PinInfo, type TopPlay, type UserProfile } from "@osu-pp/shared";
+import { writeWhole } from "./disk";
 import { repoRoot } from "./env";
 import { AppError } from "./errors";
 import { dropOldLangs } from "./discord/langs";
@@ -104,26 +105,8 @@ function loadSessions(): Map<string, Session> {
   return sessions;
 }
 
-const writes = new Map<string, Promise<void>>();
-
-/** Writes of the same file go one after the other: at once, the older could win, and Windows refuses them. */
-async function writeJson(file: string, value: unknown): Promise<void> {
-  const before = writes.get(file);
-  const job = (async () => {
-    await before?.catch(() => undefined);
-    mkdirSync(DIR, { recursive: true });
-    const temp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
-    // Readable by the site alone.
-    await writeFile(temp, JSON.stringify(value), { mode: 0o600 });
-    await rename(temp, file);
-  })();
-  writes.set(file, job);
-  try {
-    await job;
-  } finally {
-    if (writes.get(file) === job) writes.delete(file);
-  }
-}
+/** Readable by the site alone. */
+const writeJson = (file: string, value: unknown) => writeWhole(file, JSON.stringify(value), 0o600);
 
 const savedSessions = (): Record<string, SavedSession> =>
   Object.fromEntries([...loadSessions()].map(([id, { accessToken, refreshToken, ...rest }]) => [id, { ...rest, sealed: seal({ accessToken, refreshToken }) }]));
@@ -144,18 +127,36 @@ onShutdown(() => {
 });
 
 const players = new Map<number, PlayerFile>();
+/** When each player's file was last asked for: the ones nobody uses any more leave the memory. */
+const usedAt = new Map<number, number>();
+const UNUSED_MS = 60 * 60 * 1000;
+
+setInterval(() => {
+  const cutoff = Date.now() - UNUSED_MS;
+  for (const [userId, at] of usedAt) {
+    if (at > cutoff) continue;
+    usedAt.delete(userId);
+    players.delete(userId);
+  }
+}, 10 * 60 * 1000).unref();
 
 function playerPath(userId: number): string {
   return join(DIR, `player-${userId}.json`);
 }
 
 function loadPlayer(userId: number): PlayerFile | null {
+  usedAt.set(userId, Date.now());
   const cached = players.get(userId);
   if (cached) return cached;
+  const file = readPlayer(userId);
+  if (file) players.set(userId, file);
+  return file;
+}
+
+/** The same without keeping it in memory: the daily job goes through every player. */
+function readPlayer(userId: number): PlayerFile | null {
   try {
-    const file = JSON.parse(readFileSync(playerPath(userId), "utf8")) as PlayerFile;
-    players.set(userId, file);
-    return file;
+    return players.get(userId) ?? (JSON.parse(readFileSync(playerPath(userId), "utf8")) as PlayerFile);
   } catch {
     return null;
   }
@@ -163,6 +164,7 @@ function loadPlayer(userId: number): PlayerFile | null {
 
 async function savePlayer(userId: number, file: PlayerFile): Promise<void> {
   players.set(userId, file);
+  usedAt.set(userId, Date.now());
   await writeJson(playerPath(userId), file);
 }
 
@@ -172,10 +174,10 @@ const pendingStates = new Map<string, number>();
 const MAX_PENDING = 10_000;
 
 /** Pages a sign-in may come back to, the home page otherwise: never an address given from outside. */
-const RETURN_TO = new Set(["/friends", "/random", "/foryou"]);
+const RETURN_TO = /^\/(?:friends|random|foryou|profile|pinned|popular|players|replay|b\/[1-9]\d{0,9})$/;
 
 export function returnPath(raw: unknown): string {
-  return typeof raw === "string" && RETURN_TO.has(raw) ? raw : "/";
+  return typeof raw === "string" && RETURN_TO.test(raw) ? raw : "/";
 }
 
 /** The osu! page to send the browser to, and the state its cookie must bring back. */
@@ -233,7 +235,9 @@ async function tokenRequest(body: Record<string, string>): Promise<TokenAnswer> 
     }
     throw new AppError("login_failed", `osu! refused the sign-in (HTTP ${response.status}${detail ? `: ${detail}` : ""}).`, 401);
   }
-  return (await response.json()) as TokenAnswer;
+  const answer = (await response.json().catch(() => null)) as TokenAnswer | null;
+  if (!answer?.access_token) throw new AppError("unavailable", "osu! did not answer. Try again.", 502);
+  return answer;
 }
 
 async function apiGet<T>(path: string, accessToken: string, version = API_VERSION): Promise<T> {
@@ -249,7 +253,12 @@ async function apiGet<T>(path: string, accessToken: string, version = API_VERSIO
   if (response.status === 401) throw new AppError("signed_out", "Your osu! sign-in expired. Sign in again.", 401);
   if (response.status === 403) throw new AppError("forbidden", `osu! refused ${path}.`, 403);
   if (!response.ok) throw new AppError("unavailable", `osu! answered HTTP ${response.status} to ${path}.`, 502);
-  return (await response.json()) as T;
+  try {
+    return (await response.json()) as T;
+  } catch {
+    // Cut off half-way.
+    throw new AppError("unavailable", "osu! did not answer. Try again.", 502);
+  }
 }
 
 /**
@@ -598,6 +607,7 @@ async function dropIfInactive(userId: number): Promise<boolean> {
   const info = await stat(playerPath(userId)).catch(() => null);
   if (!info || Date.now() - info.mtimeMs < INACTIVE_MS) return false;
   players.delete(userId);
+  for (const job of deleteJobs) job(userId);
   await Promise.all([rm(playerPath(userId), { force: true }), forgetHistory(userId), forgetAuthor(userId)]);
   return true;
 }
@@ -616,7 +626,7 @@ export function startHistoryJob(): void {
     for (const name of names) {
       const userId = Number(/^player-(\d+)\.json$/.exec(name)?.[1]);
       if (!userId || (await dropIfInactive(userId))) continue;
-      const mode = loadPlayer(userId)?.profile.mode ?? "osu";
+      const mode = readPlayer(userId)?.profile.mode ?? "osu";
       if (await recordedToday(userId, mode)) continue;
       try {
         const user = (await appGet(`/users/${userId}/${pathMode(mode)}`)) as ApiUser;

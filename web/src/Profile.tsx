@@ -4,7 +4,8 @@ import { useAccount } from "./account";
 import { CopyLink } from "./CopyLink";
 import { Flag, countryName } from "./Flag";
 import { HistoryCharts } from "./History";
-import { playerPath } from "./route";
+import { loginPath, playerPath, PROFILE_PATH } from "./route";
+import { Kept } from "./kept";
 import { fetchProfile } from "./api";
 import { formatAccuracy } from "./format";
 import { OsuLoader } from "./OsuLoader";
@@ -41,7 +42,7 @@ const STYLE_COLOR: Record<string, string> = {
   fingercontrol: "#f2df5e",
 };
 
-let kept: { player: number; mode: string; data: ProfileInsights } | null = null;
+const kept = new Kept<ProfileInsights>();
 
 function StyleBar(props: { styles: ProfileInsights["styles"]; names: (style: string) => string }) {
   if (props.styles.length === 0) return <span className="pcard-none">—</span>;
@@ -448,23 +449,21 @@ export function ProfilePage(props: { onOpen: (choke: ProfileChoke, mode: Mode) =
   const account = useAccount();
   const player = account.profile?.id ?? 0;
   const [mode, setMode] = usePlayerMode();
-  const [data, setData] = useState<ProfileInsights | null>(kept && kept.player === player && kept.mode === mode ? kept.data : null);
+  const [data, setData] = useState<ProfileInsights | null>(() => kept.get(`${player}|${mode}`));
   const [error, setError] = useState<string | null>(null);
   const loaded = useRef<string | null>(null);
 
   useEffect(() => {
     if (!account.ready || !account.profile || loaded.current === mode) return;
     loaded.current = mode;
-    if (kept && kept.player === player && kept.mode === mode) {
-      setData(kept.data);
-      return;
-    }
-    setData(null);
+    const known = kept.get(`${player}|${mode}`);
+    setData(known);
     setError(null);
+    if (known) return;
     const controller = new AbortController();
     fetchProfile(mode, controller.signal)
       .then((answer) => {
-        kept = { player, mode, data: answer };
+        kept.set(`${player}|${mode}`, answer);
         setData(answer);
       })
       .catch((caught) => {
@@ -491,7 +490,7 @@ export function ProfilePage(props: { onOpen: (choke: ProfileChoke, mode: Mode) =
       <div className="profile-page">
         <div className="profile-empty">
           <p>{t.profileSignIn}</p>
-          <a className="login-osu" href="/api/auth/login">
+          <a className="login-osu" href={loginPath(PROFILE_PATH)}>
             {t.login}
           </a>
         </div>

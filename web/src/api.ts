@@ -11,7 +11,6 @@ export class ApiError extends Error {
   }
 }
 
-
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {

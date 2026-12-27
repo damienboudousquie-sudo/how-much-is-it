@@ -32,6 +32,19 @@ export interface Played {
   x: number;
 }
 
+/** The press that lights the drum at `t`: the last one of the 120 ms before. */
+function pressAt(presses: Played["presses"], t: number): Played["presses"][number] | null {
+  let lo = 0;
+  let hi = presses.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (presses[mid]!.time <= t) lo = mid + 1;
+    else hi = mid;
+  }
+  const last = presses[lo - 1];
+  return last && t - last.time < 120 ? last : null;
+}
+
 function comboAt(map: OsuMap, t: number): number {
   let combo = 0;
   for (const o of map.objects) {
@@ -134,7 +147,7 @@ export function drawTaiko(v: ModeView, map: OsuMap, t: number, play?: Played): v
     if (o.time > t) break;
     lastHit = o;
   }
-  const press = play?.presses.filter((item) => item.time <= t && t - item.time < 120).pop();
+  const press = play ? pressAt(play.presses, t) : null;
   if (press) {
     ctx.fillStyle = press.key === 1 || press.key === 3 ? "rgba(68,141,171,0.5)" : "rgba(235,69,44,0.5)";
     ctx.beginPath();
@@ -351,7 +364,8 @@ export function drawCatch(v: ModeView, map: OsuMap, t: number, preempt: number, 
   else if (prev) cx = prev.x;
   if (play) cx = play.x;
   // Fruits that were dropped go on falling past the plate.
-  const dropped = play ? fruits.filter((f, i) => f.time <= t && t - f.time < 400 && play.notes[i]?.hitAt == null) : [];
+  const dropped: Fruit[] = [];
+  if (play) for (let i = lo - 1; i >= 0 && t - fruits[i].time < 400; i--) if (play.notes[i]?.hitAt == null) dropped.push(fruits[i]);
 
   ctx.strokeStyle = "rgba(255,255,255,0.08)";
   ctx.lineWidth = v.dpr;
@@ -444,11 +458,12 @@ export function drawMania(v: ModeView, map: OsuMap, t: number, rate: number, pla
   const pressed = new Array<number>(keys).fill(0);
   const noteH = Math.max(6, colW * 0.32);
   if (play) for (let c = 0; c < keys; c++) if (play.keys & (1 << c)) pressed[c] = 1;
-  for (const [i, o] of map.objects.entries()) {
+  for (let i = 0; i < map.objects.length; i++) {
+    const o = map.objects[i];
     if (o.time - fall > t) break;
+    if (o.endTime + 400 < t) continue;
     const c = column(o);
     const result = play?.notes[i];
-    if (result && o.endTime + 400 < t) continue;
     if (result && result.hitAt == null && o.time < t) {
       // Missed: it goes on past the keys, faded.
       const y = hitY - ((o.time - t) / fall) * hitY;

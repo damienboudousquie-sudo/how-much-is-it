@@ -99,6 +99,11 @@ export function pathOf(route: AppRoute): string {
   }
 }
 
+/** "Sign in with osu!", then back to the same page. */
+export function loginPath(back: string): string {
+  return `/api/auth/login?back=${encodeURIComponent(back)}`;
+}
+
 const EVENT = "hmi:navigate";
 
 /** Goes to a page of the site without loading it again. */

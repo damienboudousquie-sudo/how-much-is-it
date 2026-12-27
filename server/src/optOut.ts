@@ -1,6 +1,6 @@
-import { mkdirSync, readFileSync } from "node:fs";
-import { rename, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeWhole } from "./disk";
 import { repoRoot } from "./env";
 
 /**
@@ -22,11 +22,7 @@ function load(): Set<number> {
   return ids;
 }
 
-async function save(): Promise<void> {
-  mkdirSync(join(repoRoot, "cache"), { recursive: true });
-  await writeFile(`${FILE}.tmp`, JSON.stringify([...load()]));
-  await rename(`${FILE}.tmp`, FILE);
-}
+const save = () => writeWhole(FILE, JSON.stringify([...load()]));
 
 export function optedOut(userId: number): boolean {
   return load().has(userId);

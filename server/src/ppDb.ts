@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { classifyStyle, farmHint, modRate, modsInCombo, type ConcreteStyle, type Mode } from "@osu-pp/shared";
+import { trimDir } from "./disk";
 import { AppError } from "./errors";
 import { repoRoot } from "./env";
 import { tr } from "./locale";
@@ -257,7 +258,19 @@ async function readStored(key: string): Promise<Stored | null> {
   }
 }
 
+/** Each search text with each combination is a file: the ones past their time are erased, and there is a limit to the rest. */
+const MAX_DISK = 1024 * 1024 * 1024;
+const TRIM_EVERY_MS = 6 * 60 * 60 * 1000;
+let trimmedAt = 0;
+
+function trimStored(): void {
+  if (Date.now() - trimmedAt < TRIM_EVERY_MS) return;
+  trimmedAt = Date.now();
+  void trimDir(DIR, MAX_DISK, TTL_MS).catch(() => undefined);
+}
+
 async function writeStored(key: string, stored: Stored): Promise<void> {
+  trimStored();
   try {
     await mkdir(DIR, { recursive: true });
     const path = fileFor(key);
@@ -299,12 +312,15 @@ interface Band {
   total: number | null;
   done: boolean;
   failed: boolean;
+  /** A list that failed is asked for again from then on, not by every search. */
+  retryAt: number;
   /** When the mirror gave this list. */
   at: number;
   ready: Promise<void>;
 }
 
 const bands = new Lru<Band>(48);
+const RETRY_MS = 15_000;
 
 function bandParams(mode: Mode, mods: string, low: number, offset: number): string {
   return new URLSearchParams({
@@ -338,11 +354,11 @@ function renewIfOld(mode: Mode, mods: string, low: number, key: string, band: Ba
 function startBand(mode: Mode, mods: string, low: number, refresh = false): Band {
   const key = `band\n${mode}\n${mods}\n${low}\n${bandWidth(low)}`;
   const existing = bands.get(key);
-  if (existing && !existing.failed && !refresh) {
+  if (existing && !refresh && (!existing.failed || Date.now() < existing.retryAt)) {
     renewIfOld(mode, mods, low, key, existing);
     return existing;
   }
-  const band: Band = { maps: [], total: null, done: false, failed: false, at: Date.now(), ready: Promise.resolve() };
+  const band: Band = { maps: [], total: null, done: false, failed: false, retryAt: 0, at: Date.now(), ready: Promise.resolve() };
   band.ready = (async () => {
     const disk = memory.get(key) ?? (await readStored(key));
     // A refresh only refetches a band older than REFRESH_MS; searches keep the old one meanwhile.
@@ -377,8 +393,9 @@ function startBand(mode: Mode, mods: string, low: number, refresh = false): Band
       void writeStored(key, stored);
       if (refresh) bands.set(key, band);
     } catch {
-      // Keep what arrived; the next search starts the band again.
+      // Keep what arrived; a search starts the band again a little later.
       band.failed = true;
+      band.retryAt = Date.now() + RETRY_MS;
       band.done = true;
     }
   })();
@@ -439,6 +456,8 @@ export interface RangeProgress extends RangeLoad {
   loaded: number;
   expected: number;
   complete: boolean;
+  /** The mirror failed on a part of it: nothing more is coming for now, but this is not all. */
+  partial: boolean;
 }
 
 /**
@@ -477,7 +496,7 @@ export async function loadRangeMaps(
     expected += band.done ? band.maps.length : Math.max(band.total ?? PAGE_SIZE, band.maps.length);
     for (const map of band.maps) if (map.pp >= input.ppMin && map.pp <= input.ppMax) maps.push(map);
   }
-  return { maps, limitedFrom: lowest > bottom ? lowest : null, loaded, expected, complete: list.every((band) => band.done) };
+  return { maps, limitedFrom: lowest > bottom ? lowest : null, loaded, expected, complete: list.every((band) => band.done), partial: list.some((band) => band.failed) };
 }
 
 /** Text search across the catalogue. The PP range is then a local filter. */

@@ -18,14 +18,38 @@ interface Triangle {
   speed: number;
   drift: number;
   phase: number;
-  alpha: number;
-  color: string;
   outline: boolean;
+  /** Drawn around its own centre, once: a frame only moves it. */
+  shape: Path2D;
+  paint: string | CanvasGradient;
 }
 
-function spawn(width: number, height: number, anywhere: boolean): Triangle {
+function shapeOf(size: number): Path2D {
+  const half = size / 2;
+  const height = size * 0.866;
+  const path = new Path2D();
+  path.moveTo(0, -height / 2);
+  path.lineTo(half, height / 2);
+  path.lineTo(-half, height / 2);
+  path.closePath();
+  return path;
+}
+
+function paintOf(ctx: CanvasRenderingContext2D, size: number, outline: boolean): string | CanvasGradient {
+  const alpha = 0.06 + Math.random() * 0.12;
+  const color = COLORS[Math.floor(Math.random() * COLORS.length)]!;
+  if (outline) return `rgba(${color}, ${Math.min(0.7, alpha * 2.6)})`;
+  const half = (size * 0.866) / 2;
+  const gradient = ctx.createLinearGradient(0, -half, 0, half);
+  gradient.addColorStop(0, `rgba(${color}, ${Math.min(0.55, alpha * 2.1)})`);
+  gradient.addColorStop(1, `rgba(${color}, ${alpha * 0.2})`);
+  return gradient;
+}
+
+function spawn(ctx: CanvasRenderingContext2D, width: number, height: number, anywhere: boolean): Triangle {
   const depth = Math.random();
   const size = 18 + depth * depth * 170;
+  const outline = Math.random() < 0.35;
   return {
     x: Math.random() * width,
     y: anywhere ? Math.random() * (height + size) : height + size,
@@ -34,32 +58,10 @@ function spawn(width: number, height: number, anywhere: boolean): Triangle {
     speed: (22 + depth * 48 + Math.random() * 10) / 3,
     drift: 8 + Math.random() * 14,
     phase: Math.random() * Math.PI * 2,
-    alpha: 0.06 + Math.random() * 0.12,
-    color: COLORS[Math.floor(Math.random() * COLORS.length)]!,
-    outline: Math.random() < 0.35,
+    outline,
+    shape: shapeOf(size),
+    paint: paintOf(ctx, size, outline),
   };
-}
-
-function draw(ctx: CanvasRenderingContext2D, item: Triangle, x: number) {
-  const half = item.size / 2;
-  const height = item.size * 0.866;
-  const top = item.y - height / 2;
-  ctx.beginPath();
-  ctx.moveTo(x, top);
-  ctx.lineTo(x + half, top + height);
-  ctx.lineTo(x - half, top + height);
-  ctx.closePath();
-  if (item.outline) {
-    ctx.strokeStyle = `rgba(${item.color}, ${Math.min(0.7, item.alpha * 2.6)})`;
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-  } else {
-    const gradient = ctx.createLinearGradient(0, top, 0, top + height);
-    gradient.addColorStop(0, `rgba(${item.color}, ${Math.min(0.55, item.alpha * 2.1)})`);
-    gradient.addColorStop(1, `rgba(${item.color}, ${item.alpha * 0.2})`);
-    ctx.fillStyle = gradient;
-    ctx.fill();
-  }
 }
 
 export function Triangles() {
@@ -71,24 +73,40 @@ export function Triangles() {
     if (!canvas || !ctx) return;
     let width = 0;
     let height = 0;
+    let dpr = 1;
     let items: Triangle[] = [];
     let frame = 0;
     let last = 0;
 
     const render = (time: number) => {
-      ctx.clearRect(0, 0, width, height);
-      for (const item of items) draw(ctx, item, item.x + Math.sin(time / 7500 + item.phase) * item.drift);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.lineWidth = 1.5;
+      for (const item of items) {
+        const x = item.x + Math.sin(time / 7500 + item.phase) * item.drift;
+        ctx.setTransform(dpr, 0, 0, dpr, x * dpr, item.y * dpr);
+        if (item.outline) {
+          ctx.strokeStyle = item.paint;
+          ctx.stroke(item.shape);
+        } else {
+          ctx.fillStyle = item.paint;
+          ctx.fill(item.shape);
+        }
+      }
     };
 
     const resize = () => {
+      // A phone's address bar comes and goes at every scroll: the picture is already tall enough.
+      const spare = height - window.innerHeight;
+      if (window.innerWidth === width && spare >= 0 && spare < 160) return;
       width = window.innerWidth;
       height = window.innerHeight;
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      canvas.style.height = `${height}px`;
       const count = Math.min(60, Math.round((width * height) / 26000));
-      while (items.length < count) items.push(spawn(width, height, true));
+      while (items.length < count) items.push(spawn(ctx, width, height, true));
       items = items.slice(0, count);
       render(performance.now());
     };
@@ -101,7 +119,7 @@ export function Triangles() {
       for (let index = 0; index < items.length; index += 1) {
         const item = items[index]!;
         item.y -= item.speed * step;
-        if (item.y < -item.size) items[index] = spawn(width, height, false);
+        if (item.y < -item.size) items[index] = spawn(ctx, width, height, false);
       }
       render(time);
     };

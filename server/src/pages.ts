@@ -1,7 +1,7 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import type { Mode, ProfileInsights } from "@osu-pp/shared";
+import { isLang, type Mode, type ProfileInsights } from "@osu-pp/shared";
 import { rateKey, visitorOf } from "./cloudflare";
 import { repoRoot } from "./env";
 import { AppError } from "./errors";
@@ -67,6 +67,22 @@ export function fillTemplate(template: string, page: PageInfo): string {
     html = html.replace(/<script type="module"[^>]*><\/script>/g, "").replace(/<div id="root"><\/div>/, () => `<div id="root"><main class="plain-page">${page.body}</main></div>`);
   }
   return html;
+}
+
+/** The first language of the browser that the site speaks, as the page itself picks it (web/src/i18n.tsx). */
+export function browserLang(header: unknown): string {
+  if (typeof header !== "string") return "en";
+  for (const tag of header.slice(0, 300).split(",")) {
+    const base = tag.trim().toLowerCase().split(/[-_;]/)[0];
+    if (isLang(base)) return base;
+  }
+  return "en";
+}
+
+/** The texts of each language are a file of their own: asked for with the page, they do not make it wait. */
+function langFiles(assets: string): Map<string, string> {
+  const names = existsSync(assets) ? readdirSync(assets) : [];
+  return new Map(names.map((name) => /^([a-z]{2})-[\w-]{8}\.js$/.exec(name)).filter((match) => match != null && isLang(match[1])).map((match) => [match![1]!, `/assets/${match![0]}`]));
 }
 
 const n = (value: number) => Math.round(value).toLocaleString("en-US");
@@ -178,8 +194,13 @@ const SITEMAP_MAPS = 20_000;
 
 export function registerPages(app: FastifyInstance): void {
   const template = readFileSync(join(repoRoot, "web", "dist", "index.html"), "utf8");
-  const send = (reply: FastifyReply, page: PageInfo, status = 200) =>
-    reply.status(status).header("content-type", "text/html; charset=utf-8").header("cache-control", "no-cache").header("vary", "user-agent").send(fillTemplate(template, page));
+  const langs = langFiles(join(repoRoot, "web", "dist", "assets"));
+  const send = (reply: FastifyReply, page: PageInfo, status = 200) => {
+    const lang = page.body ? undefined : langs.get(browserLang(reply.request.headers["accept-language"]));
+    let html = fillTemplate(template, page);
+    if (lang) html = html.replace("</head>", () => `  <link rel="modulepreload" crossorigin href="${lang}" />\n  </head>`);
+    return reply.status(status).header("content-type", "text/html; charset=utf-8").header("cache-control", "no-cache").header("vary", "user-agent, accept-language").send(html);
+  };
   const agent = (request: FastifyRequest) => String(request.headers["user-agent"] ?? "");
   const who = (request: FastifyRequest) => rateKey(visitorOf(request).ip);
 
@@ -257,9 +278,17 @@ export function registerPages(app: FastifyInstance): void {
   );
   let maps: { at: number; body: string } | null = null;
   app.get("/sitemap-maps.xml", async (_request, reply) => {
-    if (!maps || Date.now() - maps.at > 24 * 60 * 60 * 1000) maps = { at: Date.now(), body: urls(popularIds(SITEMAP_MAPS).map((item) => `/b/${item.id}`)) };
-    return reply.header("content-type", "application/xml").send(maps.body);
+    if (maps && Date.now() - maps.at < 24 * 60 * 60 * 1000) return reply.header("content-type", "application/xml").send(maps.body);
+    const ids = popularIds(SITEMAP_MAPS);
+    const body = urls(ids.map((item) => `/b/${item.id}`));
+    // Nothing collected yet: an empty list is not kept for the day.
+    if (ids.length > 0) maps = { at: Date.now(), body };
+    return reply.header("content-type", "application/xml").send(body);
   });
+
+  // Addresses cut short: the app would show these pages, but the site would call them missing.
+  app.get("/compare", async (_request, reply) => reply.redirect("/players", 301));
+  app.get("/maps", async (_request, reply) => reply.redirect("/", 301));
 
   /** Any other address: the app, which shows its home page, but said to be missing. */
   app.setNotFoundHandler((request, reply) => {

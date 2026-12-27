@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { gunzipSync, gzip } from "node:zlib";
 import { promisify } from "node:util";
 import type { PatternProfile } from "@osu-pp/shared";
-import { fetchBeatmapText } from "./beatmapCache";
+import { fetchBeatmapText, sourcesBackAt } from "./beatmapCache";
 import { repoRoot } from "./env";
 import { AppError } from "./errors";
 import { analyzePatterns, PATTERN_VERSION, SLOW_BPM } from "./patterns";
@@ -231,44 +231,55 @@ function settle(id: number): void {
   listeners.delete(id);
 }
 
-async function analyzeOne(id: number): Promise<void> {
+/** False when it could not be read for now: the sources asked for a rest. */
+async function analyzeOne(id: number): Promise<boolean> {
   try {
-    const text = await fetchBeatmapText(id);
+    const text = await fetchBeatmapText(id, true);
     put(id, analyzePatterns(text) ?? 0);
   } catch (error) {
-    if (error instanceof AppError && error.code === "rate_limited") pausedUntil = Date.now() + 8000;
-    else if (error instanceof AppError && error.code === "not_found") {
+    if (error instanceof AppError && error.code === "rate_limited") {
+      pausedUntil = Math.max(pausedUntil, Date.now() + 2000, sourcesBackAt());
+      return false;
+    }
+    if (error instanceof AppError && error.code === "not_found") {
       // Gone since it was first read: what is known of it stays.
       put(id, stale.has(id) ? (load().get(id) ?? 0) : 0);
     }
     // Other failures stay unknown and are retried later.
   }
+  return true;
 }
 
-function next(): number | undefined {
+function next(): { id: number; lane: number[] } | undefined {
   // The scan leaves room for searches: it never takes the last two slots.
-  if (urgent.length > 0) return urgent.shift();
-  if (background.length > 0) return background.shift();
-  if (scan.length > 0 && running < CONCURRENCY - 2) return scan.shift();
-  return undefined;
+  const lane = urgent.length > 0 ? urgent : background.length > 0 ? background : running < CONCURRENCY - 2 ? scan : undefined;
+  const id = lane?.shift();
+  return lane && id !== undefined ? { id, lane } : undefined;
 }
+
+let resting: NodeJS.Timeout | undefined;
 
 function pump(): void {
   while (running < CONCURRENCY) {
     if (Date.now() < pausedUntil) {
-      setTimeout(pump, pausedUntil - Date.now()).unref?.();
+      clearTimeout(resting);
+      resting = setTimeout(pump, pausedUntil - Date.now());
+      resting.unref?.();
       return;
     }
-    const id = next();
-    if (id === undefined) return;
+    const taken = next();
+    if (!taken) return;
+    const { id, lane } = taken;
     if (settled(id)) {
       settle(id);
       continue;
     }
     running += 1;
-    void analyzeOne(id).finally(() => {
+    void analyzeOne(id).then((read) => {
       running -= 1;
-      settle(id);
+      // Nobody waits for it: it goes back in line. A search is told it is still unknown.
+      if (read || lane === urgent) settle(id);
+      else lane.push(id);
       pump();
     });
   }
@@ -344,6 +355,8 @@ export function scanBacklog(): number {
 export async function analyzeNow(ids: Iterable<number>, budgetMs: number, signal?: AbortSignal): Promise<number> {
   const pending = enqueue(ids, "urgent");
   if (pending.length === 0) return 0;
+  // No source before that: they are read later, and the search goes on without them.
+  if (pausedUntil - Date.now() > budgetMs) return pending.length;
   const all = Promise.all(
     pending.map(
       (id) =>

@@ -103,7 +103,7 @@ export function parseOsu(text: string): OsuMap {
       if (index && parts && parts.length >= 3) colours[Number(index) - 1] = `rgb(${parts.slice(0, 3).join(",")})`;
     } else if (section === "TimingPoints") {
       const p = line.split(",");
-      if (p.length < 2) continue;
+      if (p.length < 2 || !Number.isFinite(Number(p[0]))) continue;
       timing.push({
         time: Number(p[0]),
         beatLength: Number(p[1]),
@@ -113,7 +113,7 @@ export function parseOsu(text: string): OsuMap {
       });
     } else if (section === "HitObjects") {
       const p = line.split(",");
-      if (p.length < 4) continue;
+      if (p.length < 4 || ![p[0], p[1], p[2]].every((value) => Number.isFinite(Number(value)))) continue;
       const type = Number(p[3]);
       const base: HitObject = {
         kind: "circle",
@@ -146,8 +146,9 @@ export function parseOsu(text: string): OsuMap {
           const [x, y] = item.split(":");
           return { x: Number(x), y: Number(y) };
         })];
-        base.slides = Math.max(1, Number(p[6] ?? 1));
-        base.length = Math.max(0, Number(p[7] ?? 0));
+        // The game takes no more than this many.
+        base.slides = Math.min(9000, Math.max(1, Math.floor(Number(p[6])) || 1));
+        base.length = Math.max(0, Number(p[7]) || 0);
         base.edges = p[8] ? p[8].split("|").map(Number) : null;
       } else if (type & 128) {
         // osu!mania long note: the end time leads the extras field ("end:sampleset:…").
@@ -157,7 +158,7 @@ export function parseOsu(text: string): OsuMap {
         base.kind = "spinner";
         base.x = 256;
         base.y = 192;
-        base.endTime = Number(p[5] ?? base.time);
+        base.endTime = Math.max(base.time, Number(p[5]) || base.time);
       }
       objects.push(base);
     }
@@ -190,9 +191,31 @@ export function parseOsu(text: string): OsuMap {
   return map;
 }
 
+/** The timing point in force at this moment (-1: none yet). */
+export function timingAt(timing: readonly TimingPoint[], time: number): number {
+  let lo = 0;
+  let hi = timing.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (timing[mid].time <= time) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo - 1;
+}
+
 function prepare(map: OsuMap): void {
+  // In order, the tempo before the speed of the sliders when both change at once, as in the game.
+  map.timing.sort((a, b) => a.time - b.time || Number(b.uninherited) - Number(a.uninherited));
   // Notes placed before the first timing point use its BPM, as in the game.
   const firstBeat = map.timing.find((tp) => tp.uninherited && tp.beatLength > 0)?.beatLength ?? 500;
+  /** Tempo and slider speed from each timing point on. */
+  const paces: { beat: number; sv: number }[] = [];
+  for (const tp of map.timing) {
+    const beat = paces.at(-1)?.beat ?? firstBeat;
+    // Some maps hold a tempo that is not a number: the one before goes on.
+    if (tp.uninherited) paces.push({ beat: tp.beatLength > 0 ? Math.min(60_000, Math.max(6, tp.beatLength)) : beat, sv: 1 });
+    else paces.push({ beat, sv: tp.beatLength < 0 ? Math.min(10, Math.max(0.1, -100 / tp.beatLength)) : 1 });
+  }
   let combo = 0;
   let colour = -1;
   for (const o of map.objects) {
@@ -204,15 +227,7 @@ function prepare(map: OsuMap): void {
     o.combo = combo;
     o.colour = colour;
     if (o.kind === "slider") {
-      let beat = firstBeat;
-      let sv = 1;
-      for (const tp of map.timing) {
-        if (tp.time > o.time) break;
-        if (tp.uninherited) {
-          beat = tp.beatLength;
-          sv = 1;
-        } else if (tp.beatLength < 0) sv = Math.min(10, Math.max(0.1, -100 / tp.beatLength));
-      }
+      const { beat, sv } = paces[timingAt(map.timing, o.time)] ?? { beat: firstBeat, sv: 1 };
       const velocity = map.sliderMultiplier * 100 * sv;
       o.beat = beat;
       o.slideTime = (o.length / velocity) * beat;
@@ -231,13 +246,22 @@ function prepare(map: OsuMap): void {
 function bezier(pts: Point[]): Point[] {
   const out: Point[] = [];
   const n = Math.max(8, Math.min(64, pts.length * 12));
+  // The same two lists for every point: a big slider has hundreds of thousands of steps.
+  const xs = new Float64Array(pts.length);
+  const ys = new Float64Array(pts.length);
   for (let i = 0; i <= n; i++) {
     const t = i / n;
-    const tmp = pts.map((p) => ({ ...p }));
-    for (let k = tmp.length - 1; k > 0; k--) {
-      for (let j = 0; j < k; j++) tmp[j] = { x: tmp[j].x + (tmp[j + 1].x - tmp[j].x) * t, y: tmp[j].y + (tmp[j + 1].y - tmp[j].y) * t };
+    for (let j = 0; j < pts.length; j++) {
+      xs[j] = pts[j].x;
+      ys[j] = pts[j].y;
     }
-    out.push(tmp[0]);
+    for (let k = pts.length - 1; k > 0; k--) {
+      for (let j = 0; j < k; j++) {
+        xs[j] += (xs[j + 1] - xs[j]) * t;
+        ys[j] += (ys[j + 1] - ys[j]) * t;
+      }
+    }
+    out.push({ x: xs[0], y: ys[0] });
   }
   return out;
 }
@@ -256,6 +280,8 @@ function arc(a: Point, b: Point, c: Point): Point[] | null {
   const ccw = norm(t1 - t0) < norm(t2 - t0);
   const sweep = ccw ? norm(t2 - t0) : -norm(t0 - t2);
   const n = Math.max(8, Math.ceil((Math.abs(sweep) * r) / 6));
+  // Three points almost in line: a circle as big as a planet. The game draws a plain curve then.
+  if (!(n <= 1000)) return null;
   const out: Point[] = [];
   for (let i = 0; i <= n; i++) {
     const t = t0 + (sweep * i) / n;

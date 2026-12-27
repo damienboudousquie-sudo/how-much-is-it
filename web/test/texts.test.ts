@@ -1,9 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { CHANGELOG } from "../src/Changelog";
 import { LAST_UPDATE } from "../src/day";
-import * as friends from "../src/i18nFriends";
+import { friends } from "../src/lang/en";
 
-const tables = Object.values(friends).find((value): value is Record<string, Record<string, string>> => typeof value === "object" && value != null && "en" in value)!;
+type Texts = Record<string, unknown>;
+const whole = Object.fromEntries(
+  Object.entries(import.meta.glob<{ copy: Texts }>(["../src/lang/*.ts", "!../src/lang/copy.ts"], { eager: true })).map(([path, module]) => [path.slice(-5, -3), module.copy]),
+);
+/** The texts of the friends, Random and "what do I need" pages alone. */
+const tables = Object.fromEntries(Object.entries(whole).map(([lang, copy]) => [lang, Object.fromEntries(Object.keys(friends).map((key) => [key, copy[key] as string]))]));
+/** Every sentence of a language, by its place. */
+function sentences(value: unknown, at = ""): [string, string][] {
+  if (typeof value === "string") return [[at, value]];
+  if (!value || typeof value !== "object") return [];
+  return Object.entries(value).flatMap(([key, inner]) => sentences(inner, at ? `${at}.${key}` : key));
+}
 const LANGS = ["en", "fr", "es", "de", "pt", "pl", "ru", "ko", "ja", "zh"];
 const holes = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort();
 
@@ -25,6 +36,18 @@ describe("texts of the friends, Random and \"what do I need\" pages", () => {
 
   it("the names of the menu stay short enough for five tabs on a phone", () => {
     for (const lang of LANGS) for (const key of ["navMapsTab", "navFriends"]) expect(tables[lang]![key]!.length, `${lang} ${key}`).toBeLessThanOrEqual(10);
+  });
+});
+
+describe("every text of the site", () => {
+  it("exists in the ten languages, with the same blanks to fill", () => {
+    expect(Object.keys(whole).sort()).toEqual([...LANGS].sort());
+    const english = new Map(sentences(whole.en));
+    for (const lang of LANGS) {
+      const texts = sentences(whole[lang]);
+      expect(texts.map(([key]) => key).sort(), lang).toEqual([...english.keys()].sort());
+      for (const [key, text] of texts) expect(holes(text), `${lang} ${key}`).toEqual(holes(english.get(key)!));
+    }
   });
 });
 

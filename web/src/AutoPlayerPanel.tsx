@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { previewUrl, stopPreview } from "./audioPreview";
+import { follow } from "./drag";
 import { useI18n } from "./i18n";
 import { trackEvent } from "./track";
 import { AutoPlayer, type PlayerStatus } from "./player/engine";
@@ -97,16 +98,8 @@ export function AutoPlayerPopup(props: {
       };
       setSize(last);
     };
-    window.addEventListener("pointermove", move);
-    window.addEventListener(
-      "pointerup",
-      () => {
-        window.removeEventListener("pointermove", move);
-        // Reopens at this size next time.
-        saveSize(last);
-      },
-      { once: true },
-    );
+    // Reopens at this size next time.
+    follow(move, () => saveSize(last));
   };
 
   // Open just under the button, kept inside the window.
@@ -166,13 +159,12 @@ export function AutoPlayerPopup(props: {
   const drag = (event: ReactPointerEvent<HTMLDivElement>) => {
     if ((event.target as HTMLElement).closest("button") || !place) return;
     const start = { x: event.clientX, y: event.clientY, ...place };
-    const move = (e: PointerEvent) =>
+    follow((e) =>
       setPlace({
         left: Math.max(0, Math.min(window.innerWidth - 120, start.left + e.clientX - start.x)),
         top: Math.max(0, Math.min(window.innerHeight - 60, start.top + e.clientY - start.y)),
-      });
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", () => window.removeEventListener("pointermove", move), { once: true });
+      }),
+    );
   };
 
   return createPortal(
@@ -233,7 +225,7 @@ function AutoPlayerPanel(props: { beatmapId: number; setId: number | null; mods:
     rate: props.rate,
     hr: props.mods.includes("HR"),
     ez: props.mods.includes("EZ"),
-    hd: props.mods.includes("HD") || props.mods.includes("FL"),
+    hd: props.mods.includes("HD"),
     nc: props.mods.includes("NC"),
   };
 
@@ -345,9 +337,7 @@ function AutoPlayerPanel(props: { beatmapId: number; setId: number | null; mods:
     if (!rect || !player.current) return;
     const at = (x: number) => player.current?.seek((x - rect.left) / rect.width);
     at(event.clientX);
-    const move = (e: PointerEvent) => at(e.clientX);
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", () => window.removeEventListener("pointermove", move), { once: true });
+    follow((e) => at(e.clientX));
   };
 
   return (

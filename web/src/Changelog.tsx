@@ -18,6 +18,8 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
         "Menu: five tabs. To farm, For you and Most played are under Maps.",
         "Already signed in: allow the friends list once, in the Friends tab.",
         "More exact pp: “If I had FC'd” on profiles, osu!stable replays, osu!taiko and osu!mania (CL button).",
+        "The site loads faster, and dozens of small bugs are gone.",
+        "Picture and preview on the maps that had none.",
       ],
       fr: [
         "Nouvel onglet Amis : les nouveaux top plays de tes mutuals, qui t'est passé devant et votre classement, avec des sons qui se coupent.",
@@ -27,6 +29,8 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
         "Menu : cinq onglets. À farm, Pour toi et Les plus jouées sont dans Maps.",
         "Déjà connecté : autorise la liste d'amis une fois, dans l'onglet Amis.",
         "Des pp plus justes : « Si j'avais FC » des profils, replays osu!stable, osu!taiko et osu!mania (bouton CL).",
+        "Le site se charge plus vite, et des dizaines de petits bugs ont disparu.",
+        "Image et extrait sur les maps qui n'en avaient pas.",
       ],
       es: [
         "Nueva pestaña Amigos: los nuevos top plays de tus mutuals, quién te ha pasado y vuestra clasificación, con sonidos que se pueden quitar.",
@@ -36,6 +40,8 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
         "Menú: cinco pestañas. Para farmear, Para ti y Los más jugados están en Mapas.",
         "Si ya tenías la sesión iniciada: autoriza la lista de amigos una vez, en la pestaña Amigos.",
         "pp más exactos: «Si hubiera hecho FC» en los perfiles, replays de osu!stable, osu!taiko y osu!mania (botón CL).",
+        "La página carga más rápido y han desaparecido decenas de pequeños errores.",
+        "Imagen y fragmento en los mapas que no los tenían.",
       ],
       de: [
         "Neuer Tab Freunde: neue Top Plays deiner Mutuals, wer dich überholt hat und eure Rangliste, mit abschaltbaren Tönen.",
@@ -45,6 +51,8 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
         "Menü: fünf Tabs. Zum Farmen, Für dich und Meistgespielt stehen unter Maps.",
         "Schon angemeldet: die Freundesliste einmal im Tab Freunde erlauben.",
         "Genauere pp: „Hätte ich FC gemacht“ in Profilen, osu!stable-Replays, osu!taiko und osu!mania (CL-Knopf).",
+        "Die Seite lädt schneller, und Dutzende kleine Fehler sind weg.",
+        "Bild und Hörprobe bei den Maps, die keine hatten.",
       ],
       pt: [
         "Nova aba Amigos: os novos top plays dos seus mutuals, quem te passou e o ranking de vocês, com sons que dá para desligar.",
@@ -54,6 +62,8 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
         "Menu: cinco abas. Para farmar, Para você e Mais jogados estão em Mapas.",
         "Já conectado: autorize a lista de amigos uma vez, na aba Amigos.",
         "pp mais exatos: “Se eu tivesse feito FC” nos perfis, replays do osu!stable, osu!taiko e osu!mania (botão CL).",
+        "O site carrega mais rápido, e dezenas de pequenos bugs sumiram.",
+        "Imagem e prévia nos mapas que não tinham.",
       ],
       pl: [
         "Nowa zakładka Znajomi: nowe top playe twoich mutuali, kto cię wyprzedził i wasz ranking, z dźwiękami, które można wyłączyć.",
@@ -63,6 +73,8 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
         "Menu: pięć zakładek. Do farmienia, Dla ciebie i Najczęściej grane są w zakładce Mapy.",
         "Już zalogowany: zezwól raz na listę znajomych, w zakładce Znajomi.",
         "Dokładniejsze pp: „Gdybym zrobił FC” na profilach, replaye z osu!stable, osu!taiko i osu!mania (przycisk CL).",
+        "Strona ładuje się szybciej, a dziesiątki małych błędów zniknęły.",
+        "Obrazek i fragment utworu przy mapach, które ich nie miały.",
       ],
       ru: [
         "Новая вкладка «Друзья»: новые топ-плеи взаимных друзей, кто вас обошёл и ваш рейтинг, со звуками, которые можно выключить.",
@@ -72,6 +84,8 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
         "Меню: пять вкладок. «Для фарма», «Для вас» и «Самые популярные» теперь в «Карты».",
         "Уже вошли: один раз разрешите список друзей во вкладке «Друзья».",
         "Точнее pp: «Если бы я сделал FC» в профилях, реплеи osu!stable, osu!taiko и osu!mania (кнопка CL).",
+        "Сайт загружается быстрее, исправлены десятки мелких ошибок.",
+        "Картинка и отрывок у карт, где их не было.",
       ],
       ko: [
         "새 친구 탭: 맞팔 친구의 새 탑 플레이, 나를 넘은 친구, 친구 순위. 알림 소리는 끌 수 있어요.",
@@ -81,6 +95,8 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
         "메뉴: 탭 다섯 개. 파밍용, 추천, 많이 플레이한 맵은(는) 맵 탭에 있어요.",
         "이미 로그인했다면: 친구 탭에서 친구 목록을 한 번 허용해 주세요.",
         "더 정확한 pp: 프로필의 “풀콤했다면”, osu!stable 리플레이, osu!taiko와 osu!mania (CL 버튼).",
+        "사이트가 더 빨리 열리고, 작은 버그 수십 개를 고쳤습니다.",
+        "이미지와 미리듣기가 없던 맵에도 표시됩니다.",
       ],
       ja: [
         "新しいフレンドタブ：相互フレンドの新しいトップスコア、あなたを抜いた人、順位。通知音はオフにできます。",
@@ -90,6 +106,8 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
         "メニュー：タブは5つ。ファーム、おすすめ、よく遊ばれる譜面は「譜面」の中です。",
         "ログイン済みの方：フレンドタブでフレンドリストを一度許可してください。",
         "pp がより正確に：プロフィールの「もしFCしていたら」、osu!stable のリプレイ、osu!taiko と osu!mania（CL ボタン）。",
+        "サイトの読み込みが速くなり、細かい不具合を数十件直しました。",
+        "画像と試聴がなかった譜面にも表示されます。",
       ],
       zh: [
         "新的好友标签：互关好友的新最佳成绩、谁超过了你，以及你们的排名，提示音可以关闭。",
@@ -99,6 +117,8 @@ export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & 
         "菜单：五个标签。刷分、推荐和热门谱面都在“谱面”里。",
         "已经登录过：在好友标签里授权一次好友列表即可。",
         "pp 更准确：个人页的“如果我全连了”、osu!stable 回放、osu!taiko 和 osu!mania（CL 按钮）。",
+        "网站加载更快，修复了数十个小问题。",
+        "以前没有图片和试听的谱面现在也有了。",
       ],
     },
   },

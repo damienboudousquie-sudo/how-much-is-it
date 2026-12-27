@@ -61,6 +61,8 @@ function FeedbackDialog(props: { onClose: () => void }) {
 
   useEffect(() => {
     area.current?.focus();
+  }, []);
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => event.key === "Escape" && props.onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -150,14 +152,19 @@ export function FeedbackInbox() {
   if (!account.ready) return null;
   if (!account.admin) return <p className="notice">404</p>;
 
-  const update = async (item: FeedbackItem, done: boolean) => {
-    setItems((list) => list?.map((entry) => (entry.id === item.id ? { ...entry, done } : entry)) ?? null);
-    await send(`/api/feedback/${item.id}`, { method: "PATCH", body: JSON.stringify({ done }) });
+  /** Shown at once, and put back as it was when the server did not take it. */
+  const change = async (next: (list: FeedbackItem[]) => FeedbackItem[], id: string, init: RequestInit) => {
+    const before = items;
+    setError(null);
+    setItems((list) => (list ? next(list) : list));
+    const answer = await send(`/api/feedback/${id}`, init).catch(() => null);
+    if (answer?.ok) return;
+    setItems(before);
+    setError(t.searchFailed);
   };
-  const remove = async (item: FeedbackItem) => {
-    setItems((list) => list?.filter((entry) => entry.id !== item.id) ?? null);
-    await send(`/api/feedback/${item.id}`, { method: "DELETE" });
-  };
+  const update = (item: FeedbackItem, done: boolean) =>
+    change((list) => list.map((entry) => (entry.id === item.id ? { ...entry, done } : entry)), item.id, { method: "PATCH", body: JSON.stringify({ done }) });
+  const remove = (item: FeedbackItem) => change((list) => list.filter((entry) => entry.id !== item.id), item.id, { method: "DELETE" });
 
   const shown = (items ?? []).filter((item) => filter === "all" || !item.done);
   const openCount = (items ?? []).filter((item) => !item.done).length;

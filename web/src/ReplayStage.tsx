@@ -3,7 +3,8 @@ import { stopPreview } from "./audioPreview";
 import { formatAccuracy, formatPp } from "./format";
 import { fill, useI18n } from "./i18n";
 import { OsuLoader } from "./OsuLoader";
-import type { ReplayFile } from "./osr";
+import { follow } from "./drag";
+import { gradeOf } from "./player/grade";
 import type { PlayerStatus } from "./player/engine";
 import { fileOf, framesOf, liveOf, mapOf, playerOf } from "./player/open";
 import type { ReplayPlayer } from "./player/replayPlayer";
@@ -22,18 +23,6 @@ const clockText = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
-
-/** SS, S, A… as osu!stable gives them. */
-function gradeOf(file: ReplayFile): string {
-  const total = file.n300 + file.n100 + file.n50 + file.misses + (file.mode === "mania" ? file.geki + file.katu : 0) + (file.mode === "catch" ? file.katu : 0);
-  if (file.mode === "mania" || file.mode === "catch") return "";
-  const great = total ? file.n300 / total : 0;
-  if (great === 1) return "SS";
-  if (great > 0.9 && file.n50 / total <= 0.01 && file.misses === 0) return "S";
-  if ((great > 0.8 && file.misses === 0) || great > 0.9) return "A";
-  if ((great > 0.7 && file.misses === 0) || great > 0.8) return "B";
-  return great > 0.6 ? "C" : "D";
-}
 
 export function ReplayStage(props: { replay: SavedReplay; skin: SkinChoice; settings: ReplaySettings; /** Something else needs the ears, and the computer. */ quiet: boolean }) {
   const { t } = useI18n();
@@ -158,10 +147,18 @@ export function ReplayStage(props: { replay: SavedReplay; skin: SkinChoice; sett
 
   const toggle = () => {
     const p = player.current;
-    if (!p || state !== "ready" || music === "loading") return;
+    if (!p || state !== "ready" || music === "loading" || quiet.current) return;
     p.unlockAudio();
-    if (p.togglePlay()) return;
-    if (waiting.current) void p.playMusic(waiting.current, true).then((ok) => ok && (waiting.current = null));
+    if (p.togglePlay() || !waiting.current) return;
+    p.playMusic(waiting.current, true)
+      .then((ok) => ok && (waiting.current = null))
+      .catch(() => {
+        // Not a sound this browser can play: the replay goes on without it.
+        waiting.current = null;
+        if (player.current !== p) return;
+        setMusic("silent");
+        p.playSilent();
+      });
   };
   const toggleFull = () => {
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
@@ -179,7 +176,7 @@ export function ReplayStage(props: { replay: SavedReplay; skin: SkinChoice; sett
   useEffect(() => {
     const update = () => setFull(document.fullscreenElement != null && document.fullscreenElement === box.current);
     const key = (event: KeyboardEvent) => {
-      if (event.ctrlKey || event.metaKey || event.altKey || (event.target as Element).closest?.("input, textarea, select, button, a, [role=dialog]")) return;
+      if (quiet.current || event.ctrlKey || event.metaKey || event.altKey || (event.target as Element).closest?.("input, textarea, select, button, a, [role=dialog], [role=slider]")) return;
       if (event.key === " ") act.current.toggle();
       else if (event.key === "ArrowLeft") act.current.jump(-5000);
       else if (event.key === "ArrowRight") act.current.jump(5000);
@@ -200,13 +197,11 @@ export function ReplayStage(props: { replay: SavedReplay; skin: SkinChoice; sett
     if (!rect) return;
     const at = (x: number) => player.current?.seek((x - rect.left) / rect.width);
     at(event.clientX);
-    const move = (e: PointerEvent) => at(e.clientX);
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", () => window.removeEventListener("pointermove", move), { once: true });
+    follow((e) => at(e.clientX));
   };
 
   const picture = replay.setId ? `https://assets.ppy.sh/beatmaps/${replay.setId}/covers/${plain ? "cover@2x" : "fullsize"}.jpg` : null;
-  const grade = file ? gradeOf(file) : "";
+  const grade = file ? gradeOf({ ...file, accuracy: replay.accuracy }) : "";
   return (
     <div className={`replay-stage${full ? " full" : ""}`} ref={box} data-testid="replay-stage" data-sure={state === "ready" ? String(player.current?.judged.sure) : undefined}>
       <div className="replay-screen" onClick={toggle} onDoubleClick={toggleFull}>
@@ -258,7 +253,7 @@ export function ReplayStage(props: { replay: SavedReplay; skin: SkinChoice; sett
         )}
       </div>
       <div className="auto-controls">
-        <button type="button" className="auto-play" aria-label={playing ? t.playerPause : t.playerPlay} disabled={state !== "ready" || music === "loading"} onClick={toggle}>
+        <button type="button" className="auto-play" aria-label={playing ? t.playerPause : t.playerPlay} disabled={state !== "ready" || music === "loading" || props.quiet} onClick={toggle}>
           <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
             {playing ? <path d="M6 5h4v14H6zM14 5h4v14h-4z" fill="currentColor" /> : <path d="M7.5 5.5v13l11-6.5z" fill="currentColor" />}
           </svg>

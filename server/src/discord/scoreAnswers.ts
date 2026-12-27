@@ -2,7 +2,7 @@ import type { Mode } from "@osu-pp/shared";
 import { AppError } from "../errors";
 import { rankForPp } from "../osuApi";
 import { gradeEmoji } from "./emojis";
-import { banner, colourOf, comboOf, comboText, cut, dots, each, fixed, flag, hitLine, link, linkButton, listRow, live, mapLine, mapLink, mapUrl, missText, n, pager, pages, pct, plainText, playRow, player, playerHeader, playerUrl, pp, ppOver, PINK, readMods, rankText, rememberMap, shownMods, signed, spaced, starsShort, statusText, whichMap, when, type Asked, type Embed, type Reply } from "./kit";
+import { banner, colourOf, comboOf, comboText, cut, dots, each, fixed, flag, hitLine, link, linkButton, listRow, live, mapLine, mapLink, mapUrl, missText, n, pager, pages, pct, plainMod, plainText, playRow, player, playerHeader, playerUrl, pp, ppOver, PINK, readMods, rankText, rememberMap, shownMods, signed, spaced, starsShort, statusText, whichMap, when, type Asked, type Embed, type Reply } from "./kit";
 import { linkOf } from "./links";
 import { fcAccuracy, felt, mapLeaderboard, nearFc, playerScores, scoresOnMap, weighted, worthOf, type Play, type ScoreList, type Worth } from "./scores";
 import { say } from "./texts";
@@ -80,8 +80,9 @@ async function scoreList(asked: Asked, kind: Exclude<ScoreList, "recent">, title
   const { mods, search, sort, reverse } = asked.options;
   if (typeof mods === "string" && mods) {
     const wanted = readMods(mods, account.mode);
-    const plain = (play: Play) => play.mods.filter((mod) => mod !== "CL").map((mod) => (mod === "NC" ? "DT" : mod));
-    const need = wanted.map((mod) => (mod === "NC" ? "DT" : mod));
+    // These change nothing to the map: a play with one of them is still a NM play.
+    const plain = (play: Play) => play.mods.filter((mod) => mod !== "CL" && mod !== "SD" && mod !== "PF").map(plainMod);
+    const need = wanted.map(plainMod);
     list = list.filter(({ play }) => (/^nm$/i.test(mods) ? plain(play).length === 0 : need.every((mod) => plain(play).includes(mod))));
   }
   if (typeof search === "string" && search.trim()) {

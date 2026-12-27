@@ -23,13 +23,14 @@ import {
 import { ApiError, fetchCalculate, fetchLookup } from "./api";
 import { formatBpm, formatLength, formatPercent, formatPp, formatRate, formatStars, formatStat, numberLocaleOf, osuDirectUrl, osuMapUrl } from "./format";
 import { StarPill } from "./Badges";
-import { AutoPlayerPopup } from "./AutoPlayerPanel";
 import { togglePreview, usePreviewPlaying } from "./audioPreview";
 import { fill, useI18n, type Copy } from "./i18n";
 import { useAccount } from "./account";
 import { PageBoundary } from "./Safety";
 
 // Under the figures of the map: arrives just after them.
+// The player that draws the map: a big file, only for those who watch it.
+const AutoPlayerPopup = lazy(() => import("./AutoPlayerPanel").then((module) => ({ default: module.AutoPlayerPopup })));
 const MapNeed = lazy(() => import("./Need").then((module) => ({ default: module.MapNeed })));
 
 export interface PlayPreset {
@@ -223,6 +224,7 @@ export function BeatmapView(props: {
       window.setTimeout(() => setCopied((current) => (current === key ? null : current)), 1200);
     } catch {
       setError(t.copyFailed);
+      window.setTimeout(() => setError((current) => (current === t.copyFailed ? null : current)), 2500);
     }
   }
 
@@ -358,22 +360,18 @@ export function BeatmapView(props: {
             <a className="button ghost" href={osuDirectUrl(meta.beatmapsetId, meta.beatmapId)}>
               {t.osuDirect}
             </a>
-            {(
-              <button
-                ref={autoButton}
-                type="button"
-                className={showAuto ? "button ghost on" : "button ghost"}
-                aria-pressed={showAuto}
-                onClick={() =>
-                  setShowAuto((value) => {
-                    if (!value) trackEvent("auto_open");
-                    return !value;
-                  })
-                }
-              >
-                {showAuto ? t.hideAuto : `▶ ${t.watchAuto}`}
-              </button>
-            )}
+            <button
+              ref={autoButton}
+              type="button"
+              className={showAuto ? "button ghost on" : "button ghost"}
+              aria-pressed={showAuto}
+              onClick={() => {
+                if (!showAuto) trackEvent("auto_open");
+                setShowAuto(!showAuto);
+              }}
+            >
+              {showAuto ? t.hideAuto : `▶ ${t.watchAuto}`}
+            </button>
             {meta.beatmapsetId != null && (
               <button type="button" className={previewing ? "button ghost on" : "button ghost"} aria-pressed={previewing} onClick={() => togglePreview(meta.beatmapsetId!, { title: meta.title, artist: meta.artist, cover: meta.cover })}>
                 {previewing ? `■ ${t.previewStop}` : `♪ ${t.previewPlay}`}
@@ -385,16 +383,20 @@ export function BeatmapView(props: {
       </section>
 
       {showAuto && (
-        <AutoPlayerPopup
-          key={meta.beatmapId}
-          anchor={autoButton.current}
-          title={`${meta.artist} - ${meta.title} [${meta.version}]`}
-          beatmapId={meta.beatmapId}
-          setId={meta.beatmapsetId ?? null}
-          mods={mods}
-          rate={rate}
-          onClose={closeAuto}
-        />
+        <PageBoundary at={String(meta.beatmapId)} quiet>
+          <Suspense fallback={null}>
+            <AutoPlayerPopup
+              key={meta.beatmapId}
+              anchor={autoButton.current}
+              title={`${meta.artist} - ${meta.title} [${meta.version}]`}
+              beatmapId={meta.beatmapId}
+              setId={meta.beatmapsetId ?? null}
+              mods={mods}
+              rate={rate}
+              onClose={closeAuto}
+            />
+          </Suspense>
+        </PageBoundary>
       )}
 
       {meta.difficulties.length > 1 && (

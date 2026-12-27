@@ -366,7 +366,9 @@ function flush(): Promise<void> {
 }
 
 async function writeDirty(): Promise<void> {
-  await mkdir(DIR, { recursive: true });
+  const cutoff = Date.now() - ACTIVE_MS;
+  for (const [visitor, entry] of active) if (entry.at < cutoff) active.delete(visitor);
+  if (dirty.size > 0) await mkdir(DIR, { recursive: true });
   for (const day of [...dirty]) {
     dirty.delete(day);
     const data = days.get(day);
@@ -420,6 +422,13 @@ function totalsOf(data: Day | null, into: Totals): void {
   }
 }
 
+/** The day `back` days before today, on the calendar: a day has 23 or 25 hours when the clocks change. */
+export function dayBefore(back: number, now = Date.now()): string {
+  const noon = new Date(`${dayOf(now)}T12:00:00Z`);
+  noon.setUTCDate(noon.getUTCDate() - back);
+  return noon.toISOString().slice(0, 10);
+}
+
 export async function readStats(span: number): Promise<StatsResponse> {
   await flush();
   const wanted = Math.max(1, Math.min(365, Math.round(span)));
@@ -448,8 +457,7 @@ export async function readStats(span: number): Promise<StatsResponse> {
   let load = { sum: 0, n: 0 };
 
   for (let back = wanted - 1; back >= 0; back--) {
-    const at = Date.now() - back * 86_400_000;
-    const day = dayOf(at);
+    const day = dayBefore(back);
     const data = await readDay(day, files);
     series.push({ day, views: data?.views ?? 0, visitors: data?.visitors.length ?? 0 });
     if (!data) continue;
@@ -466,14 +474,11 @@ export async function readStats(span: number): Promise<StatsResponse> {
     weekdays[(new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7] += data.visitors.length;
   }
   // The period before, to compare.
-  for (let back = 2 * wanted - 1; back >= wanted; back--) totalsOf(await readDay(dayOf(Date.now() - back * 86_400_000), files), before);
+  for (let back = 2 * wanted - 1; back >= wanted; back--) totalsOf(await readDay(dayBefore(back), files), before);
 
-  const cutoff = Date.now() - ACTIVE_MS;
+  // The visitors gone quiet were taken out by the flush above.
   const online: Record<string, number> = {};
-  for (const [visitor, entry] of active) {
-    if (entry.at < cutoff) active.delete(visitor);
-    else bump(online, entry.page);
-  }
+  for (const entry of active.values()) bump(online, entry.page);
 
   const rates = (totals: Totals) => ({
     views: totals.views,

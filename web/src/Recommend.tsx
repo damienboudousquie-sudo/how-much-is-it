@@ -10,6 +10,7 @@ import { currentLang, fill, useI18n } from "./i18n";
 import { ModFilters, type ModChoices } from "./ModFilters";
 import { ModeSwitch, usePlayerMode } from "./ModeSwitch";
 import { OsuLoader } from "./OsuLoader";
+import { FOR_YOU_PATH, loginPath } from "./route";
 import { readJson, writeJson } from "./storage";
 import { WorthBar } from "./Worth";
 
@@ -93,10 +94,10 @@ function modQuery(choices: ModChoices | null): string {
   return `${on ? `&with=${on}` : ""}${any ? `&either=${any}` : ""}`;
 }
 
-/** Tillerino-style suggestions built from the signed-in player's top plays. */
 /** The last list, kept so coming back from a map shows the same suggestions. */
 let lastList: { player: number; mode: Mode; combo: string; data: RecommendResponse; shown: number[] } | null = null;
 
+/** Tillerino-style suggestions built from the signed-in player's top plays. */
 export function ForYou(props: { onOpen(hit: DiscoverHit): void }) {
   const { t } = useI18n();
   const account = useAccount();
@@ -150,6 +151,8 @@ export function ForYou(props: { onOpen(hit: DiscoverHit): void }) {
   }, [signedIn, round, account.top.length, mode, combo]);
 
   const choose = (next: ModChoices | null) => {
+    // Already the choice: nothing would be asked for, and the page would stay empty.
+    if (modQuery(next) === combo) return;
     trackEvent("foryou_mods");
     chosen.current = true;
     shown.current = [];
@@ -237,7 +240,7 @@ export function ForYou(props: { onOpen(hit: DiscoverHit): void }) {
         )}
         {!signedIn && (
           <div className="login-block">
-            <a className="login-osu" href="/api/auth/login?back=%2Fforyou" title={t.loginSafe} onClick={() => trackEvent("login_click")}>
+            <a className="login-osu" href={loginPath(FOR_YOU_PATH)} title={t.loginSafe} onClick={() => trackEvent("login_click")}>
               {t.login}
             </a>
           </div>

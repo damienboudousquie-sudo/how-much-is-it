@@ -7,8 +7,8 @@ import { formatPp, plainClick } from "./format";
 import { hidePassed, playKey, refreshFriends, scoped, setScope, useFriends, useFriendsPage } from "./friendsStore";
 import { fill, useI18n } from "./i18n";
 import { OsuLoader } from "./OsuLoader";
-import { Avatar, loginPath, Phrase, PlayScore, Relation } from "./People";
-import { beatmapPath, FRIENDS_PATH, playerPath } from "./route";
+import { Avatar, Phrase, PlayScore, Relation } from "./People";
+import { beatmapPath, FRIENDS_PATH, loginPath, playerPath } from "./route";
 import { playNews, setSounds, soundsOn } from "./sounds";
 import { trackEvent } from "./track";
 import { shortAccuracy, WorthBar, WorthLine } from "./Worth";
@@ -29,10 +29,13 @@ export function coverOf(setId: number | null): string | null {
   return setId ? `https://assets.ppy.sh/beatmaps/${setId}/covers/card.jpg` : null;
 }
 
+const agoFormats = new Map<string, Intl.RelativeTimeFormat>();
+
 /** "3 hours ago", in the language of the site. */
 export function agoText(at: string, lang: string, now = Date.now()): string {
   const minutes = Math.min(0, (Date.parse(at) - now) / 60_000);
-  const format = new Intl.RelativeTimeFormat(lang, { numeric: "auto" });
+  let format = agoFormats.get(lang);
+  if (!format) agoFormats.set(lang, (format = new Intl.RelativeTimeFormat(lang, { numeric: "auto" })));
   if (minutes > -60) return format.format(Math.round(minutes), "minute");
   if (minutes > -60 * 24) return format.format(Math.round(minutes / 60), "hour");
   return format.format(Math.round(minutes / 60 / 24), "day");

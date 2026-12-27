@@ -1,4 +1,5 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { follow } from "./drag";
 
 /** A clean volume control: speaker icon (click to mute) and a thin bar you drag or click. */
 export function VolumeSlider(props: { value: number; onChange: (value: number) => void }) {
@@ -15,9 +16,7 @@ export function VolumeSlider(props: { value: number; onChange: (value: number) =
   const down = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     setFrom(event.clientX);
-    const move = (e: PointerEvent) => setFrom(e.clientX);
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", () => window.removeEventListener("pointermove", move), { once: true });
+    follow((e) => setFrom(e.clientX));
   };
 
   const toggleMute = () => {
@@ -48,8 +47,12 @@ export function VolumeSlider(props: { value: number; onChange: (value: number) =
         aria-valuenow={Math.round(value * 100)}
         onPointerDown={down}
         onKeyDown={(event) => {
-          if (event.key === "ArrowRight" || event.key === "ArrowUp") props.onChange(Math.min(1, value + 0.05));
-          if (event.key === "ArrowLeft" || event.key === "ArrowDown") props.onChange(Math.max(0, value - 0.05));
+          const step = event.key === "ArrowRight" || event.key === "ArrowUp" ? 0.05 : event.key === "ArrowLeft" || event.key === "ArrowDown" ? -0.05 : 0;
+          if (!step) return;
+          // The page must not scroll, nor the replay jump, at the same time.
+          event.preventDefault();
+          event.stopPropagation();
+          props.onChange(Math.round(Math.max(0, Math.min(1, value + step)) * 100) / 100);
         }}
       >
         <div className="volume-fill" style={{ width: `${value * 100}%` }} />

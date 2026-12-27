@@ -3,6 +3,8 @@ import type { DiscoverHit, PopularResponse } from "@osu-pp/shared";
 import { useAccount } from "./account";
 import { fetchPopular } from "./api";
 import { MapCard } from "./Finder";
+import { Kept } from "./kept";
+import { More, PAGE } from "./More";
 import { formatPp } from "./format";
 import { OsuLoader } from "./OsuLoader";
 import { fill, useI18n } from "./i18n";
@@ -10,32 +12,22 @@ import { ModeSwitch, usePlayerMode } from "./ModeSwitch";
 import { readJson, writeJson } from "./storage";
 import { WorthBar } from "./Worth";
 
-/** Shown at once; the rest on request, so that a long list stays light. */
-const PAGE = 40;
-
-function More(props: { shown: number; total: number; onMore: () => void }) {
-  const { t } = useI18n();
-  if (props.shown >= props.total) return null;
-  return (
-    <div className="more">
-      <button type="button" className="ghost" onClick={props.onMore}>
-        {t.showMore}
-      </button>
-    </div>
-  );
-}
-
 /* ---------- most played at a level ---------- */
 
 const LEVELS = [1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 10000, 12000, 15000];
 const LEVEL_KEY = "osu-pp-lookup:level";
-const popularKept = new Map<string, PopularResponse>();
+const popularKept = new Kept<PopularResponse>();
+
+function savedLevel(): number | null {
+  const saved = readJson<unknown>(LEVEL_KEY, null);
+  return LEVELS.find((level) => level === saved) ?? null;
+}
 
 export function PopularPage(props: { onOpen(hit: DiscoverHit): void }) {
   const { t, lang } = useI18n();
   const account = useAccount();
   const [mode, setMode] = usePlayerMode();
-  const [picked, setPicked] = useState<number | null>(() => readJson<number | null>(LEVEL_KEY, null));
+  const [picked, setPicked] = useState<number | null>(savedLevel);
   const [hideMine, setHideMine] = useState(true);
   const [data, setData] = useState<PopularResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -53,7 +45,7 @@ export function PopularPage(props: { onOpen(hit: DiscoverHit): void }) {
     const control = new AbortController();
     const known = popularKept.get(key);
     setError(null);
-    setData(known ?? null);
+    setData(known);
     if (!known) {
       fetchPopular(mode, pp, control.signal)
         .then((answer) => {
@@ -88,7 +80,7 @@ export function PopularPage(props: { onOpen(hit: DiscoverHit): void }) {
             <span className="pcard-label">{t.popularLevel}</span>
             <div className="mode-switch small wrap" role="group" aria-label={t.popularLevel}>
               {mine != null && (
-                <button type="button" aria-pressed={picked == null} className={picked == null ? "is-on" : undefined} onClick={() => setPicked(null)}>
+                <button type="button" aria-pressed={picked == null} className={picked == null ? "is-on" : undefined} onClick={() => { setShown(PAGE); setPicked(null); }}>
                   {t.popularMine} ({number(mine)})
                 </button>
               )}
@@ -110,9 +102,11 @@ export function PopularPage(props: { onOpen(hit: DiscoverHit): void }) {
       {error && <p className="notice error">{error}</p>}
       {data ? (
         <>
-          <p className="count list-count">
-            <strong>{fill(t.popularPlayers, { n: number(data.players), min: number(data.ppMin), max: number(data.ppMax) })}</strong>
-          </p>
+          {data.players > 1 && (
+            <p className="count list-count">
+              <strong>{fill(t.popularPlayers, { n: number(data.players), min: number(data.ppMin), max: number(data.ppMax) })}</strong>
+            </p>
+          )}
           {list.length > 0 && <WorthBar />}
           {list.length === 0 && <p className="empty">{t.popularEmpty}</p>}
           <div className="map-list">

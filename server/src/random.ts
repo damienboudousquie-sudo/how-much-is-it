@@ -5,7 +5,7 @@ import { getProfileStyle } from "./mapStyle";
 import { analyzeNow } from "./patternStore";
 import { coverFor, loadRangeMaps, type PpDbMap } from "./ppDb";
 import { comboOf, listFor, ssInfo } from "./recommend";
-import { withOfficialStars } from "./stars";
+import { completed } from "./sets";
 
 /**
  * "Random": a map drawn at random among the ones the player can play. Each draw starts from one
@@ -173,6 +173,6 @@ export async function randomMaps(sessionId: string | undefined, skip: ReadonlySe
   over = true;
   const list = picks.slice(0, PICKS);
   if (picks.length > PICKS) keep(picks.slice(PICKS));
-  const starred = await withOfficialStars(list.map((pick) => pick.hit));
+  const starred = await completed(list.map((pick) => pick.hit));
   return { picks: list.map((pick, index) => ({ ...pick, hit: starred[index]! })) };
 }

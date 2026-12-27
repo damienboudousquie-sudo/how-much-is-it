@@ -36,6 +36,14 @@ export function SearchBox(props: {
   useEffect(() => writeJson("osu-pp-lookup:ranked-only", rankedOnly), [rankedOnly]);
 
   const flat = useMemo(() => results.flatMap((hit) => hit.beatmaps.map((beatmap) => ({ hit, beatmap }))), [results]);
+  const places = useMemo(() => new Map(flat.map((item, index) => [item.beatmap.id, index])), [flat]);
+  /** The arrows moved the choice: it is brought into view. */
+  const byKey = useRef(false);
+  useEffect(() => {
+    if (!byKey.current) return;
+    byKey.current = false;
+    document.getElementById(`search-hit-${highlight}`)?.scrollIntoView({ block: "nearest" });
+  }, [highlight]);
   const parsed = useMemo(() => parseInput(query), [query]);
 
   useEffect(() => {
@@ -164,6 +172,7 @@ export function SearchBox(props: {
           aria-expanded={showList}
           aria-controls="search-results"
           aria-autocomplete="list"
+          aria-activedescendant={showList && flat.length > 0 ? `search-hit-${highlight}` : undefined}
           onFocus={() => setOpen(true)}
           onChange={(event) => {
             wanted.current = false;
@@ -173,9 +182,11 @@ export function SearchBox(props: {
             if (event.key === "ArrowDown" && flat.length > 0) {
               event.preventDefault();
               setOpen(true);
+              byKey.current = true;
               setHighlight((index) => (index + 1) % flat.length);
             } else if (event.key === "ArrowUp" && flat.length > 0) {
               event.preventDefault();
+              byKey.current = true;
               setHighlight((index) => (index - 1 + flat.length) % flat.length);
             } else if (event.key === "Escape") {
               setOpen(false);
@@ -219,19 +230,19 @@ export function SearchBox(props: {
                 </div>
                 <div className="hit-diffs">
                   {hit.beatmaps.map((beatmap) => {
-                    const index = flat.findIndex((item) => item.beatmap.id === beatmap.id);
+                    const index = places.get(beatmap.id) ?? -1;
                     return (
                       <button
                         type="button"
                         key={beatmap.id}
+                        id={`search-hit-${index}`}
                         role="option"
                         aria-selected={index === highlight}
                         className={index === highlight ? "chip on" : "chip"}
                         onMouseDown={(event) => event.preventDefault()}
-                        onMouseEnter={() => {
-                          setHighlight(index);
-                          prefetchMap(beatmap.id, hit.beatmapsetId);
-                        }}
+                        onMouseEnter={() => prefetchMap(beatmap.id, hit.beatmapsetId)}
+                        // Only a mouse that really moves: the list also slides under a still one.
+                        onMouseMove={(event) => (event.movementX || event.movementY) && setHighlight(index)}
                         onClick={() => choose({ id: beatmap.id, mode: beatmap.mode, setId: hit.beatmapsetId })}
                       >
                         {beatmap.stars != null && <StarPill stars={beatmap.stars} />}

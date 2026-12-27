@@ -1,5 +1,6 @@
 import type { Frame } from "../osr";
 import { AutoPlayer, easeOut, HIT_FADE, type Played, type PlayerMods, type PlayerStatus, type SoundEvent } from "./engine";
+import { gradeOf } from "./grade";
 import { drawCombo, drawHealth, drawKeys, drawMods, drawProgress, drawResults, put, write, type Hud, type Key } from "./gameHud";
 import { lifeOf } from "./health";
 import { cursorIn, indexAt, judge, keysOf, type Judged, type Moment, type NoteResult } from "./judge";
@@ -106,6 +107,7 @@ export class ReplayPlayer extends AutoPlayer {
   }
 
   setSettings(settings: ReplaySettings): void {
+    this.wake();
     this.settings = settings;
     this.musicVolume = settings.music;
     this.soundVolume = settings.effects;
@@ -129,6 +131,7 @@ export class ReplayPlayer extends AutoPlayer {
 
   setLive(curve: { step: number; pp: number[] }, final: number): void {
     this.live = { ...curve, final };
+    this.wake();
   }
 
   override seek(fraction: number): void {
@@ -171,6 +174,8 @@ export class ReplayPlayer extends AutoPlayer {
       this.endedAt = performance.now();
       this.time = this.map.duration;
       if (this.playing) this.togglePlay();
+      // The results come in little by little.
+      this.wake(4000);
       this.onEnd();
     }
     return true;
@@ -201,7 +206,17 @@ export class ReplayPlayer extends AutoPlayer {
     if (this.map.mode !== 0) return this.sounds;
     const out: typeof this.sounds = [];
     const all = this.sounds;
-    const near = (time: number, tick: boolean) => all.find((sound) => Math.abs(sound.time - time) < 2 && sound.tick === tick);
+    const near = (time: number, tick: boolean) => {
+      let lo = 0;
+      let hi = all.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (all[mid]!.time <= time - 2) lo = mid + 1;
+        else hi = mid;
+      }
+      for (; lo < all.length && all[lo]!.time < time + 2; lo++) if (all[lo]!.tick === tick) return all[lo];
+      return undefined;
+    };
     this.map.objects.forEach((o) => {
       const note = this.noteOf.get(o)!;
       if (o.kind === "spinner") {
@@ -559,14 +574,8 @@ export class ReplayPlayer extends AutoPlayer {
     const { totals } = source;
     const age = this.endAge ?? performance.now() - this.endedAt;
     const silver = source.modNames.some((mod) => mod === "HD" || mod === "FL");
-    const total = totals.n300 + totals.n100 + totals.n50 + totals.misses || 1;
-    const great = totals.n300 / total;
-    const plain =
-      great === 1 ? "X"
-      : great > 0.9 && totals.n50 / total <= 0.01 && totals.misses === 0 ? "S"
-      : (great > 0.8 && totals.misses === 0) || great > 0.9 ? "A"
-      : (great > 0.7 && totals.misses === 0) || great > 0.8 ? "B"
-      : great > 0.6 ? "C" : "D";
+    const grade = gradeOf({ mode: "osu", lazer: source.lazer, accuracy: source.accuracy, ...totals });
+    const plain = grade === "SS" ? "X" : grade;
     drawResults(this.hud(), {
       title: `${map.artist} - ${map.title} [${map.version}]`,
       creator: map.creator,

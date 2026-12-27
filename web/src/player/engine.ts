@@ -1,5 +1,5 @@
 import { drawCatch, drawMania, drawTaiko } from "./modes";
-import { pointAt, stackNotes, type HitObject, type OsuMap, type Point } from "./osuFile";
+import { pointAt, stackNotes, timingAt, type HitObject, type OsuMap, type Point } from "./osuFile";
 import { tinted, type Skin, type Sprite } from "./skin";
 
 export interface PlayerMods {
@@ -110,6 +110,8 @@ export class AutoPlayer {
   protected clock: number | null = null;
   /** When the last picture was drawn, to glide between two readings of the music clock. */
   private lastTick = 0;
+  /** Until when pictures are drawn although nothing plays: a change was just made. */
+  private awake = 0;
   /** The last new reading of the music clock, and when it came. */
   private heard = { at: -Infinity, time: 0 };
   /** How long a picture lasts on this screen, in ms: what is drawn now is seen that much later. */
@@ -158,6 +160,11 @@ export class AutoPlayer {
     this.frame = requestAnimationFrame(this.tick);
   }
 
+  /** Something changed: it must show, even while the map is stopped. */
+  protected wake(ms = 1000): void {
+    this.awake = Math.max(this.awake, performance.now() + ms);
+  }
+
   /** For a video: nothing moves by itself any more, and the picture has this size in pixels. */
   protected freeze(width: number, height: number): void {
     cancelAnimationFrame(this.frame);
@@ -175,6 +182,7 @@ export class AutoPlayer {
   }
 
   setMods(mods: PlayerMods): void {
+    this.wake();
     if (mods.rate !== this.mods.rate) this.hush();
     this.mods = mods;
     if (this.music) {
@@ -227,6 +235,7 @@ export class AutoPlayer {
   }
 
   protected jump(time: number): void {
+    this.wake();
     this.time = time;
     this.hush();
     this.handedTo = null;
@@ -270,6 +279,7 @@ export class AutoPlayer {
    * the clip ended) this does nothing and returns false, so the caller starts the music.
    */
   togglePlay(): boolean {
+    this.wake();
     if (this.clock != null) {
       this.playing = !this.playing;
       if (!this.playing) this.hush();
@@ -356,6 +366,7 @@ export class AutoPlayer {
   }
 
   stopMusic(): void {
+    this.wake();
     if (!this.music) return;
     this.music.pause();
     this.music = null;
@@ -378,6 +389,8 @@ export class AutoPlayer {
     const since = now - this.lastTick;
     if (since > 1 && since < 40) this.pictureTime += (since - this.pictureTime) * 0.1;
     this.lastTick = now;
+    // Back on this tab: what changed meanwhile was never drawn.
+    if (since > 300) this.wake();
     if (this.playing) {
       const { pace } = this;
       // This picture is seen a little after it is drawn, and the sound can be heard later than it is played.
@@ -414,8 +427,11 @@ export class AutoPlayer {
   };
 
   protected next(): void {
-    this.draw();
-    this.report();
+    // A stopped map does not change: drawing it again 60 times a second only heats the computer.
+    if (this.playing || performance.now() < this.awake) {
+      this.draw();
+      this.report();
+    }
     this.frame = requestAnimationFrame(this.tick);
   }
 
@@ -456,11 +472,7 @@ export class AutoPlayer {
     let index = 0;
     const objects = [...map.objects];
     const at = (time: number) => {
-      let point = null;
-      for (const p of map.timing) {
-        if (p.time > time + 2) break;
-        point = p;
-      }
+      const point = map.timing[timingAt(map.timing, time + 2)];
       return { set: (point && SETS[point.sampleSet]) || general, volume: point ? point.volume : 100 };
     };
     const push = (time: number, bits: number, tick = false) => out.push({ time, bits, tick, ...at(time) });
@@ -652,6 +664,7 @@ export class AutoPlayer {
   }
 
   private fit(width: number, height: number, dpr: number): void {
+    this.wake();
     this.dpr = dpr;
     this.canvas.width = Math.max(1, Math.round(width * dpr));
     this.canvas.height = Math.max(1, Math.round(height * dpr));
@@ -769,7 +782,8 @@ export class AutoPlayer {
       body = { canvas, x: left, y: top, w, h, key };
       if (whole) {
         this.bodies.set(o, body);
-        // Only the sliders around the current moment are kept.
+        // Only the sliders around the current moment are kept: each one is a big picture.
+        for (const old of this.bodies.keys()) if (old.endTime + HIT_FADE < this.time || old.time - this.preempt > this.time) this.bodies.delete(old);
         if (this.bodies.size > 40) this.bodies.delete(this.bodies.keys().next().value!);
       }
     }

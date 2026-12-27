@@ -20,6 +20,8 @@ function wideSlowMap(): string {
 
 const files = new Map<number, string | Error>();
 const asked: number[] = [];
+/** When the sources of the files are ready again. */
+let backAt = 0;
 
 /** A fresh server on its own folder. */
 async function start(seed: object, own?: object) {
@@ -33,11 +35,13 @@ async function start(seed: object, own?: object) {
   vi.doMock("../src/beatmapCache", () => ({
     fetchBeatmapText: async (id: number) => {
       asked.push(id);
+      if (Date.now() < backAt) throw new (await import("../src/errors")).AppError("rate_limited", "wait", 429);
       const file = files.get(id);
       if (typeof file === "string") return file;
       // Imported here: the store under test has its own copy of the class.
       throw file ?? new (await import("../src/errors")).AppError("not_found", "gone", 404);
     },
+    sourcesBackAt: () => backAt,
   }));
   return import("../src/patternStore");
 }
@@ -45,6 +49,28 @@ async function start(seed: object, own?: object) {
 beforeEach(() => {
   files.clear();
   asked.length = 0;
+  backAt = 0;
+});
+
+describe("when the sources of the files ask for a rest", () => {
+  it("leaves them alone, then reads every map that was waiting", async () => {
+    const store = await start({ v: 3, fields: FIELDS, rows: [] });
+    const ids = Array.from({ length: 60 }, (_, index) => 100 + index);
+    for (const id of ids) files.set(id, wideSlowMap());
+    backAt = Date.now() + 2500;
+    store.analyzeEventually(ids);
+    await vi.waitFor(() => expect(asked.length).toBeGreaterThan(0));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    // Those already on their way, and no other.
+    expect(asked.length).toBeLessThanOrEqual(16);
+    // A search does not wait for what cannot come in time.
+    const before = Date.now();
+    expect(await store.analyzeNow([500, 501], 1000)).toBe(2);
+    expect(Date.now() - before).toBeLessThan(500);
+    files.set(500, wideSlowMap());
+    await vi.waitFor(() => expect(ids.every((id) => store.getProfile(id))).toBe(true), { timeout: 4000 });
+    expect(store.getProfile(500)?.bpm).toBe(178);
+  });
 });
 
 describe("maps read before the last change", () => {

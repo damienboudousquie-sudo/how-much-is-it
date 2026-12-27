@@ -5,8 +5,8 @@ import { ModBadges } from "./Badges";
 import { formatPp } from "./format";
 import { useFriendsOnMap } from "./friendsStore";
 import { fill, useI18n } from "./i18n";
-import { Avatar, loginPath, PlayScore, Relation } from "./People";
-import { FRIENDS_PATH } from "./route";
+import { Avatar, PlayScore, Relation } from "./People";
+import { beatmapPath, FRIENDS_PATH, loginPath } from "./route";
 import { trackEvent } from "./track";
 import { gainText, missText, shortAccuracy } from "./Worth";
 import { gainColor, useOwnMode, useScore, useWorth, verdictOf } from "./worthStore";
@@ -37,7 +37,7 @@ export function MapNeed(props: { meta: MapMeta; mods: string[]; rate: number | n
           <h2>{t.needTitle}</h2>
           <p>{t.needSignIn}</p>
         </div>
-        <a className="login-osu" href="/api/auth/login" title={t.loginSafe} onClick={() => trackEvent("login_click")}>
+        <a className="login-osu" href={loginPath(beatmapPath(meta.beatmapId))} title={t.loginSafe} onClick={() => trackEvent("login_click")}>
           {t.login}
         </a>
       </section>

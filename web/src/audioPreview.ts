@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { trackEvent } from "./track";
 
 /** The 10 s preview clip osu! serves for every beatmapset. */
@@ -90,21 +90,18 @@ export function setPreviewVolume(volume: number): void {
   set({ volume: value });
 }
 
-export function usePreview(): PreviewState {
-  const [value, setValue] = useState(state);
-  useEffect(() => {
-    const update = () => setValue(state);
-    listeners.add(update);
-    update();
-    return () => {
-      listeners.delete(update);
-    };
-  }, []);
-  return value;
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 }
 
-/** True while this set's preview is the current one and playing. */
+export function usePreview(): PreviewState {
+  return useSyncExternalStore(subscribe, () => state);
+}
+
+/** True while this set's preview is the current one and playing. Says nothing of the time going by: every card listens. */
 export function usePreviewPlaying(setId: number | null): boolean {
-  const preview = usePreview();
-  return setId != null && preview.setId === setId && preview.playing;
+  return useSyncExternalStore(subscribe, () => setId != null && state.setId === setId && state.playing);
 }

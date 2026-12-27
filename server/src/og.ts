@@ -31,7 +31,11 @@ const MUTED = "#c3b3bb";
 const STYLE_COLOR: Record<string, string> = { jump: "#ff66b3", stream: "#66ccff", hybrid: "#ff8c7a" };
 const MOD_COLOR: Record<string, string> = { NM: "#c0b3ba", HD: "#ffd966", HR: "#ff6666", DT: "#b28cff", HDDT: "#b28cff" };
 
-export const esc = (text: string) => text.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
+/** Control characters and half emojis are not allowed in an SVG, not even escaped: one in a title would lose the whole picture. */
+// eslint-disable-next-line no-control-regex
+const BROKEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
+
+export const esc = (text: string) => text.replace(BROKEN, "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
 
 const widths = new Map<string, number>();
 

@@ -5,6 +5,7 @@ import type { MapMark, Mode } from "@osu-pp/shared";
 import { useAccount, type PinSource } from "./account";
 import { formatPp } from "./format";
 import { fill, useI18n } from "./i18n";
+import { loginPath } from "./route";
 
 /** Buttons that live inside a link card: they must not open the map. */
 function hold(event: MouseEvent) {
@@ -37,7 +38,7 @@ export function PinButton(props: { beatmapId: number; map: PinSource; large?: bo
   const account = useAccount();
   const mark = account.markOf(props.beatmapId);
   const button = useRef<HTMLButtonElement>(null);
-  const [menu, setMenu] = useState<{ top: number; left: number } | null>(null);
+  const [menu, setMenu] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
 
   useEffect(() => {
     if (!menu) return;
@@ -61,7 +62,11 @@ export function PinButton(props: { beatmapId: number; map: PinSource; large?: bo
     const rect = button.current?.getBoundingClientRect();
     if (!rect) return;
     const width = 170;
-    setMenu({ top: rect.bottom + 6, left: Math.max(8, Math.min(window.innerWidth - width - 8, rect.right - width)) });
+    const left = Math.max(8, Math.min(window.innerWidth - width - 8, rect.right - width));
+    // Above the button when the screen ends just below it.
+    const height = 12 + 36 * (2 + (props.canDrop ? 1 : 0) + (mark ? 1 : 0));
+    const above = rect.bottom + 6 + height > window.innerHeight && rect.top > height + 6;
+    setMenu(above ? { left, bottom: window.innerHeight - rect.top + 6 } : { left, top: rect.bottom + 6 });
   };
   const choose = (value: MapMark | null) => (event: MouseEvent) => {
     hold(event);
@@ -81,6 +86,8 @@ export function PinButton(props: { beatmapId: number; map: PinSource; large?: bo
         aria-haspopup="menu"
         aria-expanded={menu != null}
         title={name}
+        // A second press closes the menu: the press itself must not do it first, or the click opens it again.
+        onPointerDown={menu ? stop : undefined}
         onClick={open}
       >
         <PinIcon filled={mark != null} />
@@ -88,7 +95,7 @@ export function PinButton(props: { beatmapId: number; map: PinSource; large?: bo
       </button>
       {menu &&
         createPortal(
-          <div className="pin-menu" role="menu" style={{ top: menu.top, left: menu.left }} onPointerDown={stop}>
+          <div className="pin-menu" role="menu" style={menu} onPointerDown={stop}>
             <button type="button" role="menuitemradio" aria-checked={mark === "farm"} className="is-farm" onClick={choose("farm")}>
               <span className="pin-swatch" aria-hidden="true" />
               {t.markFarm}
@@ -355,7 +362,7 @@ export function AccountButton(props: { onPinned(): void; onFeedback(): void; onF
         </button>
       )}
       {account.loginAvailable && (
-        <a className="login-osu" href="/api/auth/login" title={t.loginSafe} onClick={() => trackEvent("login_click")}>
+        <a className="login-osu" href={loginPath(window.location.pathname)} title={t.loginSafe} onClick={() => trackEvent("login_click")}>
           <span className="login-full">{t.login}</span>
           <span className="login-short">{t.loginShort}</span>
         </a>

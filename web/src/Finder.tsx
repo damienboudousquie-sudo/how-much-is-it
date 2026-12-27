@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { trackEvent } from "./track";
 import {
   DISCOVER_SORTS,
@@ -36,6 +36,7 @@ import { formatBpm, formatCount, formatLength, formatPp, formatStat, plainClick 
 import { fill, useI18n } from "./i18n";
 import { CopyLink } from "./CopyLink";
 import { ModFilters } from "./ModFilters";
+import { addPage, hitKey, updateShown } from "./results";
 import { beatmapPath } from "./route";
 import { fromQuery, toQuery } from "./share";
 import { readJson, writeJson } from "./storage";
@@ -183,7 +184,8 @@ type Status = { kind: "idle" } | { kind: "loading" } | { kind: "error"; message:
 const FIRST = 10;
 const MORE = 20;
 
-export function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen: (hit: DiscoverHit) => void }) {
+/** Kept on the other pages too, hidden: there, nothing of it is drawn again. */
+export const Finder = memo(function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen: (hit: DiscoverHit) => void }) {
   const { t } = useI18n();
   const account = useAccount();
   const [settings, setSettings] = useState<Settings>(readSettings);
@@ -194,6 +196,9 @@ export function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen
   const controller = useRef<AbortController | null>(null);
   const generation = useRef(0);
   const pollTimer = useRef<number | null>(null);
+  /** Quiet refreshes since the last search, and how far down the list has been loaded. */
+  const polls = useRef(0);
+  const loaded = useRef(0);
   /** How many maps are on the page: a few, so that its end is never far. */
   const [shown, setShown] = useState(FIRST);
   const firstRun = useRef(true);
@@ -224,9 +229,16 @@ export function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen
     setSettings((current) => ({ ...current, ranges: { ...current.ranges, [key]: { ...current.ranges[key], [side]: value } } }));
   }
 
-  async function run(options: { append?: boolean; silent?: boolean; polls?: number } = {}) {
+  async function run(options: { append?: boolean; silent?: boolean; poll?: boolean } = {}) {
     // Whatever comes next, a refresh planned with the previous settings must not run.
     if (pollTimer.current != null) window.clearTimeout(pollTimer.current);
+    if (!options.append && !options.poll) polls.current = 0;
+    const later = (ms: number) => {
+      pollTimer.current = window.setTimeout(() => {
+        polls.current += 1;
+        void run({ silent: true, poll: true });
+      }, ms);
+    };
     const range = parseRange(ppMin, ppMax);
     if (!range) {
       controller.current?.abort();
@@ -239,14 +251,13 @@ export function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen
     const current = new AbortController();
     controller.current = current;
     const gen = options.append ? generation.current : ++generation.current;
-    const offset = options.append ? (meta?.nextOffset ?? 0) : 0;
     if (options.append) setAppending(true);
     else if (!options.silent) {
       setStatus({ kind: "loading" });
       setShown(FIRST);
     }
-    try {
-      const data = await fetchDiscover(
+    const page = (offset: number) =>
+      fetchDiscover(
         {
           query: query.trim(),
           mode,
@@ -260,37 +271,35 @@ export function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen
         },
         current.signal,
       );
+    try {
+      const data = await page(options.append ? loaded.current : 0);
+      // The catalogue is still arriving, or types near the top are still being read.
+      const working = data.catalog != null || (data.analyzing > 0 && polls.current < MAX_POLLS);
+      let { results, nextOffset, hasMore } = data;
+      // The work is over, the final order comes at last: for every page on screen, not only the first.
+      while (options.poll && !working && hasMore && nextOffset < loaded.current) {
+        const next = await page(nextOffset);
+        results = addPage(results, next.results);
+        if (next.nextOffset <= nextOffset) break;
+        ({ nextOffset, hasMore } = next);
+      }
       if (current.signal.aborted || gen !== generation.current) return;
-      const { results, ...rest } = data;
-      setMeta(rest);
-      const refreshing = (options.polls ?? 0) > 0 && (data.analyzing > 0 || data.catalog != null);
+      const steady = Boolean(options.poll) && working;
+      // A refresh of the first page says nothing of the pages loaded below it.
+      if (steady) nextOffset = Math.max(nextOffset, loaded.current);
+      loaded.current = nextOffset;
+      setMeta({ ...data, nextOffset, hasMore: nextOffset < data.total, analyzing: working ? data.analyzing : 0 });
       setHits((previous) => {
-        // While the server is still loading or reading maps, keep the order on screen steady:
-        // only the type tags and farm scores of the maps already shown are updated. The new
-        // order is applied once, when the work is finished.
-        if (refreshing && previous.length > 0) {
-          const fresh = new Map(results.map((hit) => [`${hit.beatmapId}:${hit.mods.join("")}`, hit]));
-          return previous.map((hit) => {
-            const update = fresh.get(`${hit.beatmapId}:${hit.mods.join("")}`);
-            return update ? { ...hit, style: update.style, tags: update.tags, estimated: update.estimated, farm: update.farm } : hit;
-          });
-        }
-        if (!options.append) return results;
-        const seen = new Set(previous.map((hit) => `${hit.beatmapId}:${hit.mods.join("")}`));
-        return [...previous, ...results.filter((hit) => !seen.has(`${hit.beatmapId}:${hit.mods.join("")}`))];
+        if (steady && previous.length > 0) return updateShown(previous, results);
+        return options.append ? addPage(previous, results) : results;
       });
       setStatus({ kind: "done" });
-      // The catalogue is still arriving, or types near the top are still being read: refresh quietly.
-      const polls = options.polls ?? 0;
-      if (!options.append && (data.analyzing > 0 || data.catalog) && polls < MAX_POLLS) {
-        pollTimer.current = window.setTimeout(() => void run({ silent: true, polls: polls + 1 }), polls < 8 ? 1200 : 2500);
-      }
+      if (working) later(polls.current < 8 ? 1200 : polls.current < MAX_POLLS ? 2500 : 10_000);
     } catch (caught) {
       if (current.signal.aborted || gen !== generation.current) return;
-      const polls = options.polls ?? 0;
-      if (options.silent && polls > 0 && polls < MAX_POLLS) {
+      if (options.poll && polls.current < MAX_POLLS) {
         // One failed refresh: try again, or the "loading" line would stay there forever.
-        pollTimer.current = window.setTimeout(() => void run({ silent: true, polls: polls + 1 }), 4000);
+        later(4000);
         return;
       }
       setStatus({ kind: "error", message: caught instanceof Error ? caught.message : t.searchFailed });
@@ -337,7 +346,8 @@ export function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen
 
   // A map put away with the cross leaves the list, except when it is looked for by name.
   const listed = query.trim() ? hits : hits.filter((hit) => account.markOf(hit.beatmapId) !== "no");
-  const canShowMore = shown < listed.length || (status.kind === "done" && Boolean(meta?.hasMore));
+  // After an error too: pressing again is the way to try again.
+  const canShowMore = shown < listed.length || ((status.kind === "done" || status.kind === "error") && Boolean(meta?.hasMore));
 
   function showMore() {
     const next = shown + MORE;
@@ -601,7 +611,7 @@ export function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen
           // While a new search runs, the previous results stay in place, slightly dimmed.
           <div className={status.kind === "loading" ? "map-list stale" : "map-list"} aria-busy={status.kind === "loading"} data-testid="finder-results">
             {listed.slice(0, shown).map((hit, index) => (
-              <MapCard key={`${hit.beatmapId}-${hit.mods.join("")}`} hit={hit} rank={index + 1} showRank={sort[0]?.key === "farm"} onOpen={props.onOpen} />
+              <MapCard key={hitKey(hit)} hit={hit} rank={index + 1} showRank={sort[0]?.key === "farm"} onOpen={props.onOpen} />
             ))}
           </div>
         )
@@ -616,7 +626,7 @@ export function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen
       )}
     </section>
   );
-}
+});
 
 function farmTier(score: number): string {
   if (score >= 75) return "hot";
@@ -656,7 +666,8 @@ export function PreviewButton(props: { hit: DiscoverHit }) {
   );
 }
 
-export function MapCard(props: {
+/** A list redraws at every key typed in its filters: the cards that did not change are left alone. */
+export const MapCard = memo(function MapCard(props: {
   hit: DiscoverHit;
   rank: number;
   showRank: boolean;
@@ -785,4 +796,4 @@ export function MapCard(props: {
       <WorthLine beatmapId={hit.beatmapId} mode={hit.mode} mods={hit.mods} />
     </a>
   );
-}
+});

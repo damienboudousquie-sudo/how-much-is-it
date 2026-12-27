@@ -1,5 +1,6 @@
 import { useRef, type PointerEvent as ReactPointerEvent } from "react";
 import { seekPreview, setPreviewVolume, stopPreview, togglePreview, usePreview } from "./audioPreview";
+import { follow } from "./drag";
 import { useI18n } from "./i18n";
 import { VolumeSlider } from "./VolumeSlider";
 
@@ -22,9 +23,7 @@ export function PreviewDock() {
     if (!box) return;
     const at = (x: number) => seekPreview((x - box.left) / box.width);
     at(event.clientX);
-    const move = (e: PointerEvent) => at(e.clientX);
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", () => window.removeEventListener("pointermove", move), { once: true });
+    follow((e) => at(e.clientX));
   };
 
   return (

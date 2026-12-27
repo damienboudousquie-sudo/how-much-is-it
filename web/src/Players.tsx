@@ -8,6 +8,7 @@ import { Flag, countryName } from "./Flag";
 import { formatAccuracy, formatPp } from "./format";
 import { OsuLoader } from "./OsuLoader";
 import { HistoryCharts } from "./History";
+import { Kept } from "./kept";
 import { fill, useI18n } from "./i18n";
 import { ModeSwitch } from "./ModeSwitch";
 import { IfFc, PlayerCard } from "./Profile";
@@ -32,6 +33,11 @@ function toName(text: string): string | null {
   return parsed.kind === "user" ? parsed.user : readUser(text.trim());
 }
 
+/** Kept so that coming back from a map shows the same page, where it was left. */
+const keptPlayers = new Kept<ProfileInsights>();
+const keptDuels = new Kept<CompareResponse>();
+
+/** The mode of the address, read again at each render: "back" may lead to another one. */
 const modeQuery = (): Mode | null => {
   const mode = new URLSearchParams(window.location.search).get("mode");
   return mode === "osu" || mode === "taiko" || mode === "catch" || mode === "mania" ? mode : null;
@@ -120,31 +126,35 @@ function Loading() {
 export function PlayerPage(props: { name: string; onOpen: (choke: ProfileChoke, mode: Mode) => void; onTitle: (title: string) => void }) {
   const { t } = useI18n();
   const account = useAccount();
-  const [mode, setMode] = useState<Mode | null>(modeQuery);
-  const [data, setData] = useState<ProfileInsights | null>(null);
+  const mode = modeQuery();
+  const key = `${props.name.toLowerCase()}|${mode ?? ""}`;
+  const [data, setData] = useState<ProfileInsights | null>(() => keptPlayers.get(key));
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setData(null);
+    const show = (answer: ProfileInsights) => {
+      setData(answer);
+      props.onTitle(`${answer.username} · ${formatPp(answer.pp)}pp`);
+    };
     setError(null);
+    const known = keptPlayers.get(key);
+    if (known) return show(known);
+    setData(null);
     const controller = new AbortController();
     fetchUser(props.name, mode, controller.signal)
       .then((answer) => {
-        setData(answer);
+        keptPlayers.set(key, answer);
         remember(answer.username);
-        props.onTitle(`${answer.username} · ${formatPp(answer.pp)}pp`);
+        show(answer);
       })
       .catch((caught) => {
         if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : t.searchFailed);
       });
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.name, mode]);
+  }, [key]);
 
-  const pick = (next: Mode) => {
-    setMode(next);
-    navigate(`${playerPath(props.name)}?mode=${next}`, { replace: true });
-  };
+  const pick = (next: Mode) => navigate(`${playerPath(props.name)}?mode=${next}`, { replace: true });
   const me = account.profile?.username;
 
   return (
@@ -230,34 +240,38 @@ function OnlyList(props: { title: string; maps: OnlyMap[] }) {
 
 export function ComparePage(props: { a: string; b: string; onTitle: (title: string) => void }) {
   const { t, lang } = useI18n();
-  const [mode, setMode] = useState<Mode | null>(modeQuery);
-  const [data, setData] = useState<CompareResponse | null>(null);
+  const mode = modeQuery();
+  const key = `${props.a}|${props.b}|${mode ?? ""}`.toLowerCase();
+  const [data, setData] = useState<CompareResponse | null>(() => keptDuels.get(key));
   const [error, setError] = useState<string | null>(null);
   const [all, setAll] = useState(false);
 
   useEffect(() => {
-    setData(null);
+    const show = (answer: CompareResponse) => {
+      setData(answer);
+      props.onTitle(`${answer.a.insights.username} vs ${answer.b.insights.username}`);
+    };
     setError(null);
     setAll(false);
+    const known = keptDuels.get(key);
+    if (known) return show(known);
+    setData(null);
     const controller = new AbortController();
     fetchCompare(props.a, props.b, mode, controller.signal)
       .then((answer) => {
-        setData(answer);
+        keptDuels.set(key, answer);
         remember(answer.a.insights.username);
         remember(answer.b.insights.username);
-        props.onTitle(`${answer.a.insights.username} vs ${answer.b.insights.username}`);
+        show(answer);
       })
       .catch((caught) => {
         if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : t.searchFailed);
       });
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.a, props.b, mode]);
+  }, [key]);
 
-  const pick = (next: Mode) => {
-    setMode(next);
-    navigate(`${comparePath(props.a, props.b)}?mode=${next}`, { replace: true });
-  };
+  const pick = (next: Mode) => navigate(`${comparePath(props.a, props.b)}?mode=${next}`, { replace: true });
   const number = (value: number) => Math.round(value).toLocaleString(lang);
   const tools = (
     <div className="page-tools">

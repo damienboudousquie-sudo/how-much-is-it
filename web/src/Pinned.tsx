@@ -5,19 +5,47 @@ import { MapCard } from "./Finder";
 import { WorthBar } from "./Worth";
 import { CollectionDialog } from "./Collection";
 import { useI18n } from "./i18n";
+import { More, PAGE } from "./More";
 
 type Filter = "all" | MapMark;
+
+/** What the card of a pinned map shows. Marks from before the pins kept no name. */
+function hitOf(id: number, pin: PinInfo | undefined): DiscoverHit {
+  if (pin) return { ...pin, status: "ranked", farm: 0, estimated: false };
+  return {
+    beatmapId: id,
+    beatmapsetId: null,
+    mode: "osu",
+    title: `#${id}`,
+    artist: "",
+    version: "",
+    creator: "",
+    status: "ranked",
+    cover: null,
+    stars: 0,
+    pp: 0,
+    lengthSeconds: null,
+    bpm: null,
+    ar: null,
+    mods: [],
+    style: null,
+    tags: [],
+    farm: 0,
+    estimated: false,
+  };
+}
 
 /** Every pinned map, newest first, filtered by mark. */
 export function PinnedMaps(props: { onOpen(hit: DiscoverHit): void }) {
   const { t } = useI18n();
   const account = useAccount();
   const [filter, setFilter] = useState<Filter>("all");
+  const [count, setCount] = useState(PAGE);
 
   const list = useMemo(() => {
     const entries = Object.entries(account.marks).map(([id, mark]) => {
       const pin: PinInfo | undefined = account.pins[id];
-      return { id: Number(id), mark, pin, at: pin?.at ?? 0 };
+      return { id: Number(id), mark, hit: hitOf(Number(id), pin), at: pin?.at ?? 0 };
     });
     return entries.sort((a, b) => b.at - a.at);
   }, [account.marks, account.pins]);
@@ -40,7 +68,10 @@ export function PinnedMaps(props: { onOpen(hit: DiscoverHit): void }) {
               role="tab"
               aria-selected={filter === key}
               className={`tab pin-tab is-${key}${filter === key ? " on" : ""}`}
-              onClick={() => setFilter(key)}
+              onClick={() => {
+                setCount(PAGE);
+                setFilter(key);
+              }}
             >
               {key === "all" ? t.pinnedAll : key === "farm" ? t.markFarm : key === "done" ? t.markDone : t.markNo}
               <span className="count">{counts[key]}</span>
@@ -58,34 +89,14 @@ export function PinnedMaps(props: { onOpen(hit: DiscoverHit): void }) {
       {shown.length === 0 ? (
         <p className="empty">{t.pinnedEmpty}</p>
       ) : (
-        <div className="map-list">
-          {shown.map((item, index) => {
-            const hit: DiscoverHit = item.pin
-              ? { ...item.pin, status: "ranked", farm: 0, estimated: false }
-              : {
-                  beatmapId: item.id,
-                  beatmapsetId: null,
-                  mode: "osu",
-                  title: `#${item.id}`,
-                  artist: "",
-                  version: "",
-                  creator: "",
-                  status: "ranked",
-                  cover: null,
-                  stars: 0,
-                  pp: 0,
-                  lengthSeconds: null,
-                  bpm: null,
-                  ar: null,
-                  mods: [],
-                  style: null,
-                  tags: [],
-                  farm: 0,
-                  estimated: false,
-                };
-            return <MapCard key={item.id} hit={hit} rank={index + 1} showRank={false} hideFarm onOpen={props.onOpen} />;
-          })}
-        </div>
+        <>
+          <div className="map-list">
+            {shown.slice(0, count).map((item, index) => (
+              <MapCard key={item.id} hit={item.hit} rank={index + 1} showRank={false} hideFarm onOpen={props.onOpen} />
+            ))}
+          </div>
+          <More shown={count} total={shown.length} onMore={() => setCount(count + PAGE)} />
+        </>
       )}
     </section>
   );

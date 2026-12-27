@@ -282,22 +282,43 @@ export async function flagBytes(code: string): Promise<Buffer | null> {
 }
 
 /** The player's avatar from our own origin, so the card can be drawn into a PNG. */
-export async function avatarBytes(userId: number): Promise<{ type: string; body: Buffer } | null> {
-  const response = await remoteFetch(`https://a.ppy.sh/${userId}`, { signal: AbortSignal.timeout(6000) });
-  if (!response.ok) return null;
-  const type = response.headers.get("content-type") ?? "image/jpeg";
-  if (!SAFE_IMAGE.test(type)) return null;
-  const body = await readBytes(response, 2_000_000);
-  return body ? { type, body } : null;
+interface Picture {
+  type: string;
+  body: Buffer;
+}
+
+const pictures = new Lru<{ at: number; picture: Picture }>(80);
+const pictureJobs = new Map<string, Promise<Picture | null>>();
+const PICTURE_MS = 10 * 60 * 1000;
+
+/** A picture of osu!, kept a few minutes: the page, the card and the link preview ask for the same ones. */
+function picture(url: string, max: number, timeout: number): Promise<Picture | null> {
+  const kept = pictures.get(url);
+  if (kept && Date.now() - kept.at < PICTURE_MS) return Promise.resolve(kept.picture);
+  let job = pictureJobs.get(url);
+  if (!job) {
+    job = (async () => {
+      const response = await remoteFetch(url, { signal: AbortSignal.timeout(timeout) });
+      if (!response.ok) return null;
+      const type = response.headers.get("content-type") ?? "image/jpeg";
+      if (!SAFE_IMAGE.test(type)) return null;
+      const body = await readBytes(response, max);
+      if (!body) return null;
+      // Big banners would fill the memory: those are read again.
+      if (body.length <= 1_000_000) pictures.set(url, { at: Date.now(), picture: { type, body } });
+      return { type, body };
+    })().finally(() => pictureJobs.delete(url));
+    pictureJobs.set(url, job);
+  }
+  return job;
+}
+
+export async function avatarBytes(userId: number): Promise<Picture | null> {
+  return picture(`https://a.ppy.sh/${userId}`, 2_000_000, 6000);
 }
 
 /** The player's banner from our own origin (osu! asset hosts only), for the PNG card. */
-export async function coverBytes(url: string | null | undefined): Promise<{ type: string; body: Buffer } | null> {
+export async function coverBytes(url: string | null | undefined): Promise<Picture | null> {
   if (!url || !/^https:\/\/(assets\.ppy\.sh|osu\.ppy\.sh)\//.test(url)) return null;
-  const response = await remoteFetch(url, { signal: AbortSignal.timeout(8000) });
-  if (!response.ok) return null;
-  const type = response.headers.get("content-type") ?? "image/jpeg";
-  if (!SAFE_IMAGE.test(type)) return null;
-  const body = await readBytes(response, 8_000_000);
-  return body ? { type, body } : null;
+  return picture(url, 8_000_000, 8000);
 }

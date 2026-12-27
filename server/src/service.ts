@@ -32,10 +32,11 @@ import { AppError } from "./errors";
 import { parseOsuText } from "./osuFile";
 import { apiKeyConfigured, chipsFrom, getBeatmapset, pickBeatmap, searchBeatmaps, type RemoteSet } from "./osuApi";
 import { tr } from "./locale";
+import { Lru } from "./lru";
 import { analyzeLater, analyzeNow, forgetProfile, getProfile, rememberProfile } from "./patternStore";
 import { coverFor, loadRangeMaps, loadTextMaps, type PpDbMap } from "./ppDb";
 import { calculatePlay } from "./pp";
-import { withOfficialStars } from "./stars";
+import { completed } from "./sets";
 
 export async function search(query: string, signal?: AbortSignal, ranked = false): Promise<SearchResponse> {
   const trimmed = query.trim();
@@ -164,24 +165,32 @@ const REFINE_BUDGET_MS = 600;
 /** Maps read in the background after answering: the whole result list, so every map gets its real place. */
 const BACKGROUND_WINDOW = 1500;
 
+/** A map with its type and what it is sorted by. Tens of thousands of them are sorted at once: kept flat. */
 interface Candidate {
   map: PpDbMap;
   scores: StyleScores;
   known: boolean;
+  /** See streamPurity; null when the map is not read yet. */
+  purity: number | null;
+  pp: number;
+  stars: number;
+  lengthSeconds: number | null;
+  bpm: number | null;
+  ar: number | null;
+  hint: number;
   farm: number;
 }
 
-function purityOf(beatmapId: number): number | null {
-  const profile = getProfile(beatmapId);
-  return profile ? streamPurity(profile) : null;
+function read(map: PpDbMap, osu: boolean, rate: number): Pick<Candidate, "scores" | "known" | "purity"> {
+  if (!osu) return { scores: guessedScores(null), known: false, purity: null };
+  const profile = getProfile(map.beatmapId);
+  if (profile) return { scores: styleScores(profile, { version: map.version }, rate), known: true, purity: streamPurity(profile) };
+  return { scores: guessedScores(map.guess), known: profile === null, purity: null };
 }
 
-function scoresFor(map: PpDbMap, osu: boolean): { scores: StyleScores; known: boolean } {
-  if (!osu) return { scores: guessedScores(null), known: false };
-  const profile = getProfile(map.beatmapId);
-  if (profile) return { scores: styleScores(profile, { version: map.version }, modRate(modsInCombo(map.mods))), known: true };
-  if (profile === null) return { scores: guessedScores(map.guess), known: true };
-  return { scores: guessedScores(map.guess), known: false };
+function candidate(map: PpDbMap, osu: boolean, rate = modRate(modsInCombo(map.mods)), farm = 0): Candidate {
+  const { scores, known, purity } = read(map, osu, rate);
+  return { map, scores, known, purity, pp: map.pp, stars: map.stars, lengthSeconds: map.lengthSeconds, bpm: map.bpm, ar: map.ar, hint: map.hint, farm };
 }
 
 /**
@@ -197,24 +206,11 @@ function keep(candidate: Candidate, input: DiscoverRequest, strict: boolean): bo
 }
 
 function rank(list: Candidate[], input: DiscoverRequest): Candidate[] {
-  const farms = farmScores(
-    list.map((item) => ({
-      pp: item.map.pp,
-      stars: item.map.stars,
-      lengthSeconds: item.map.lengthSeconds,
-      hint: item.map.hint,
-      scores: item.scores,
-      known: item.known,
-      purity: purityOf(item.map.beatmapId),
-    })),
-    input.styles,
-  );
+  const farms = farmScores(list, input.styles);
   list.forEach((item, index) => {
     item.farm = farms[index]!;
   });
-  return list.sort((a, b) =>
-    compareDiscover(input.sort, { ...a.map, farm: a.farm }, { ...b.map, farm: b.farm }),
-  );
+  return list.sort((a, b) => compareDiscover(input.sort, a, b));
 }
 
 function toHit(item: Candidate, input: DiscoverRequest): DiscoverHit {
@@ -255,7 +251,7 @@ async function loadCombos(input: DiscoverRequest, combos: string[]) {
     combos.map(async (mods) => {
       if (query) {
         const maps = await loadTextMaps({ query, mode: input.mode, mods });
-        return { maps, limitedFrom: null as number | null, loaded: maps.length, expected: maps.length, complete: true };
+        return { maps, limitedFrom: null as number | null, loaded: maps.length, expected: maps.length, complete: true, partial: false };
       }
       return loadRangeMaps({ mode: input.mode, mods, ppMin: input.ppMin, ppMax: input.ppMax });
     }),
@@ -266,15 +262,42 @@ async function loadCombos(input: DiscoverRequest, combos: string[]) {
   let loaded = 0;
   let expected = 0;
   let complete = true;
+  let partial = false;
   for (const result of settled) {
-    if (result.status !== "fulfilled") continue;
-    maps.push(...result.value.maps);
+    if (result.status !== "fulfilled") {
+      partial = true;
+      continue;
+    }
+    partial ||= result.value.partial;
+    // One by one: a wide range holds more maps than a call can take arguments.
+    for (const map of result.value.maps) maps.push(map);
     loaded += result.value.loaded;
     expected += result.value.expected;
     complete = complete && result.value.complete;
     if (result.value.limitedFrom != null) limitedFrom = Math.max(limitedFrom ?? 0, result.value.limitedFrom);
   }
-  return { maps, limitedFrom, catalog: complete ? null : { loaded, expected: Math.max(expected, loaded) } };
+  return { maps, limitedFrom, partial, catalog: complete ? null : { loaded, expected: Math.max(expected, loaded) } };
+}
+
+/**
+ * Lists already sorted, for the next pages and for whoever asks the same thing: only their
+ * first maps, and only when every map of the list has been read (its place is final).
+ */
+interface Sorted {
+  until: number;
+  top: { map: PpDbMap; farm: number }[];
+  total: number;
+  scanned: number;
+  limitedFrom: number | null;
+}
+
+const sortedLists = new Lru<Sorted>(40);
+const SORTED_TOP = 1500;
+const SORTED_MS = 5 * 60 * 1000;
+
+function sortedKey(input: DiscoverRequest, combos: readonly string[]): string {
+  const { query, mode, styles, ppMin, ppMax, sort, ranges } = input;
+  return JSON.stringify([query.trim().toLowerCase(), mode, [...styles].sort(), combos, ppMin, ppMax, sort, ranges]);
 }
 
 /**
@@ -289,29 +312,50 @@ export async function discover(input: DiscoverRequest, signal?: AbortSignal, onl
   const empty = { results: [], scanned: 0, total: 0, hasMore: false, nextOffset: 0, styleIgnored, analyzing: 0, limitedFrom: null, catalog: null };
   if (combos.length > 8) return { ...empty, notice: "too_many" };
 
-  const { maps, limitedFrom, catalog } = await loadCombos(effective, combos);
+  const key = only ? null : sortedKey(effective, combos);
+  const ready = key ? sortedLists.get(key) : undefined;
+  if (ready && Date.now() < ready.until && (effective.offset + PAGE <= ready.top.length || ready.top.length === ready.total)) {
+    const slice = ready.top.slice(effective.offset, effective.offset + PAGE);
+    const nextOffset = effective.offset + slice.length;
+    return {
+      ...empty,
+      results: await completed(slice.map(({ map, farm }) => toHit(candidate(map, osu, undefined, farm), effective))),
+      scanned: ready.scanned,
+      total: ready.total,
+      hasMore: nextOffset < ready.total,
+      nextOffset,
+      notice: ready.total === 0 ? "none" : "preview",
+      limitedFrom: ready.limitedFrom,
+    };
+  }
+
+  const { maps, limitedFrom, catalog, partial } = await loadCombos(effective, combos);
   if (signal?.aborted) throw new DOMException("The operation was aborted.", "AbortError");
 
   const query = effective.query.trim();
-  const seen = new Set<string>();
-  let pool: Candidate[] = [];
+  // Each combination lists a map once; two pages read while the list moved may repeat one.
+  const seen = new Map<string, Set<number>>();
+  const rates = new Map(combos.map((combo) => [combo, modRate(modsInCombo(combo))]));
+  const pool: Candidate[] = [];
   for (const map of maps) {
     if (map.pp < effective.ppMin || map.pp > effective.ppMax) continue;
     if (only && !only.has(map.beatmapId)) continue;
     if (query && !textMatches(query, [map.title, map.artist, map.creator, map.version])) continue;
     const ranges = effective.ranges;
     if (!inRange(map.stars, ranges.stars) || !inRange(map.bpm, ranges.bpm) || !inRange(map.ar, ranges.ar) || !inRange(map.lengthSeconds, ranges.length)) continue;
-    const key = `${map.beatmapId}:${map.mods}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    pool.push({ map, ...scoresFor(map, osu), farm: 0 });
+    let listed = seen.get(map.mods);
+    if (!listed) seen.set(map.mods, (listed = new Set()));
+    if (listed.has(map.beatmapId)) continue;
+    listed.add(map.beatmapId);
+    pool.push(candidate(map, osu, rates.get(map.mods)));
   }
 
   // Exact types and farm ranking need the hit objects. Read the maps that would be shown first.
   const refine = osu && (effective.styles.length > 0 || effective.sort.some((rule) => rule.key === "farm"));
   let analyzing = 0;
+  let ranked: Candidate[] | null = null;
   if (refine) {
-    let ranked = rank(pool.filter((item) => keep(item, effective, false)), effective);
+    ranked = rank(pool.filter((item) => keep(item, effective, false)), effective);
     const unknownIds = (list: Candidate[]) => [...new Set(list.filter((item) => !item.known).map((item) => item.map.beatmapId))];
     // Reading maps reorders the list and pulls new unknown maps into view: repeat while time remains.
     const deadline = Date.now() + REFINE_BUDGET_MS;
@@ -321,7 +365,7 @@ export async function discover(input: DiscoverRequest, signal?: AbortSignal, onl
       if (front.length === 0 || left < 150) break;
       await analyzeNow(front, left, signal);
       if (signal?.aborted) throw new DOMException("The operation was aborted.", "AbortError");
-      pool = pool.map((item) => (item.known ? item : { ...item, ...scoresFor(item.map, osu) }));
+      for (const item of pool) if (!item.known) Object.assign(item, read(item.map, osu, rates.get(item.map.mods) ?? 1));
       ranked = rank(pool.filter((item) => keep(item, effective, false)), effective);
     }
     const window = ranked.slice(0, effective.offset + REFINE_WINDOW);
@@ -329,10 +373,21 @@ export async function discover(input: DiscoverRequest, signal?: AbortSignal, onl
     analyzeLater(unknownIds(ranked.slice(0, effective.offset + BACKGROUND_WINDOW)));
   }
 
-  const matched = rank(pool.filter((item) => keep(item, effective, true)), effective);
+  const allKnown = !osu || pool.every((item) => item.known);
+  // Every map read: the list above is already the right one.
+  const matched = ranked && allKnown ? ranked : rank(pool.filter((item) => keep(item, effective, true)), effective);
+  if (key && allKnown && !catalog && !partial && maps.length > 0) {
+    sortedLists.set(key, {
+      until: Date.now() + SORTED_MS,
+      top: matched.slice(0, SORTED_TOP).map(({ map, farm }) => ({ map, farm })),
+      total: matched.length,
+      scanned: maps.length,
+      limitedFrom,
+    });
+  }
   const slice = matched.slice(effective.offset, effective.offset + PAGE);
   const nextOffset = effective.offset + slice.length;
-  const results = await withOfficialStars(slice.map((item) => toHit(item, effective)));
+  const results = await completed(slice.map((item) => toHit(item, effective)));
   return {
     results,
     scanned: maps.length,
