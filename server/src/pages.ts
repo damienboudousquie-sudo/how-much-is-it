@@ -44,7 +44,7 @@ export function fillTemplate(template: string, page: PageInfo): string {
   const title = esc(page.title);
   const description = esc(page.description);
   const url = `${SITE}${page.path}`;
-  const image = page.image ? `${SITE}${page.image}` : `${SITE}/og.jpg`;
+  const image = page.image ? `${SITE}${page.image}` : `${SITE}/og.png`;
   const meta = (html: string, name: string, value: string) => html.replace(new RegExp(`(<meta\\s+(?:name|property)="${name}"\\s+content=")[^"]*(")`), (_, before: string, after: string) => `${before}${value}${after}`);
   let html = template.replace(/<title>[^<]*<\/title>/, () => `<title>${title}</title>`);
   html = html.replace(/(<link rel="canonical" href=")[^"]*(")/, (_, before: string, after: string) => `${before}${esc(url)}${after}`);
@@ -243,7 +243,9 @@ export function registerPages(app: FastifyInstance): void {
   /* ---------- pictures ---------- */
 
   const png = (reply: FastifyReply, body: Buffer) => reply.header("content-type", "image/png").header("cache-control", "public, max-age=86400").send(body);
-  const fallback = (reply: FastifyReply) => reply.header("cache-control", "no-store").redirect("/og.jpg");
+  const fallback = (reply: FastifyReply) => reply.header("cache-control", "no-store").redirect("/og.png");
+  // Its former name: links shared before keep a picture.
+  app.get("/og.jpg", async (_request, reply) => reply.redirect("/og.png", 301));
 
   app.get("/og/b/:file", async (request, reply) => {
     const id = Number(/^(\d{1,10})\.png$/.exec((request.params as { file: string }).file)?.[1]);
