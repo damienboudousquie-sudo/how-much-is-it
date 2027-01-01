@@ -126,6 +126,14 @@ onShutdown(() => {
   return writeJson(SESSIONS_FILE, savedSessions());
 });
 
+/** How many players have a file here and how many are signed in, for the owner's page. */
+export async function accountCounts(): Promise<{ players: number; sessions: number; friends: number }> {
+  const files = await readdir(DIR).catch(() => [] as string[]);
+  const all = [...loadSessions().values()];
+  const signedIn = new Set(all.map((session) => session.userId));
+  return { players: files.filter((name) => /^player-\d+\.json$/.test(name)).length, sessions: signedIn.size, friends: new Set(all.filter((session) => session.friends).map((session) => session.userId)).size };
+}
+
 const players = new Map<number, PlayerFile>();
 /** When each player's file was last asked for: the ones nobody uses any more leave the memory. */
 const usedAt = new Map<number, number>();

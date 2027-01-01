@@ -86,6 +86,7 @@ const ROUTES: Record<string, Weight> = {
   "/api/hit": "light",
   "/api/leave": "light",
   "/api/event": "light",
+  "/api/problem": "light",
   "/api/me": "light",
   "/api/auth/logout": "light",
   "/api/avatar/:id": "light",

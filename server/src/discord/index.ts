@@ -19,6 +19,7 @@ import { commandNames, help, higherLower, lang, link, matchCost, roll, unlink } 
 import { avatar, bws, card, compare, graph, mostPlayed, profile, ranking, reach, server, whatIf } from "./playerAnswers";
 import { firsts, leaderboard, nochoke, pinned, recent, score, top } from "./scoreAnswers";
 import { say } from "./texts";
+import { countHere } from "../stats";
 
 /**
  * The Discord bot. Discord calls this address for each command, button and suggestion (no
@@ -264,6 +265,7 @@ export function registerDiscord(app: FastifyInstance): void {
       if (interaction.type === 2) {
         if (tooFast(id)) return whisper(say("slow"));
         used(id);
+        void countHere("bot", interaction.data?.name ?? "?").catch(() => undefined);
         void finish(interaction, undefined, warn);
         return { type: 5, ...(PRIVATE.has(interaction.data?.name ?? "") ? { data: { flags: HIDDEN } } : {}) };
       }

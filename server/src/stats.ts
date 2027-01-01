@@ -1,8 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { StatsCount, StatsResponse } from "@osu-pp/shared";
+import { STATS_DEPTHS, STATS_LENGTHS, STATS_LISTS, type StatsCount, type StatsDay, type StatsList, type StatsResponse, type StatsRow } from "@osu-pp/shared";
 import { repoRoot } from "./env";
+import { mark } from "./monitor";
 import { onShutdown } from "./shutdown";
 
 /**
@@ -75,10 +76,14 @@ interface Day {
   systems: Record<string, number>;
   devices: Record<string, number>;
   screens: Record<string, number>;
+  /** Visitors by hour of arrival, then pages by hour: null on the days before they were counted. */
   hours: number[];
+  viewHours: number[] | null;
   signedIn: number;
   maps: Record<string, { title: string; n: number }>;
   events: Record<string, number>;
+  /** Commands of the Discord bot, by name. */
+  bot: Record<string, number>;
   loadMs: { sum: number; n: number };
 }
 
@@ -109,9 +114,11 @@ function emptyDay(): Day {
     devices: {},
     screens: {},
     hours: Array(24).fill(0),
+    viewHours: Array(24).fill(0),
     signedIn: 0,
     maps: {},
     events: {},
+    bot: {},
     loadMs: { sum: 0, n: 0 },
   };
 }
@@ -135,6 +142,8 @@ async function readSaved(day: string): Promise<Day> {
   try {
     const saved = JSON.parse(await readFile(join(DIR, `${day}.json`), "utf8")) as Partial<Day>;
     data = { ...emptyDay(), ...saved };
+    // A day begun before pages were counted by hour: some are missing, so none are shown.
+    if (!Array.isArray(saved.viewHours) || saved.viewHours.length !== 24) data.viewHours = null;
     if (!Array.isArray(data.hours) || data.hours.length !== 24) data.hours = Array(24).fill(0);
   } catch {
     data = emptyDay();
@@ -292,6 +301,8 @@ export async function recordHit(input: HitInput): Promise<void> {
   const width = Math.max(0, Math.min(10000, Number(raw.w) || 0));
 
   data.views += 1;
+  if (data.viewHours) data.viewHours[hourOf()]! += 1;
+  mark("views");
   bump(data.pages, page);
   data.perVisitor[visitor] = (data.perVisitor[visitor] ?? 0) + 1;
   const map = beatmapOf(path);
@@ -354,7 +365,23 @@ export async function recordEvent(input: HitInput): Promise<void> {
   const day = dayOf();
   const data = await load(day);
   bump(data.events, name);
+  mark("events");
   dirty.add(day);
+}
+
+/** Something the server itself saw happen: a sign-in that went through, a command of the Discord bot. */
+export async function countHere(list: "events" | "bot", name: string): Promise<void> {
+  const day = dayOf();
+  bump((await load(day))[list], text(name, 30));
+  mark("events");
+  dirty.add(day);
+}
+
+/** Visitors seen in the last 5 minutes. */
+export function onlineNow(now = Date.now()): number {
+  let count = 0;
+  for (const entry of active.values()) if (entry.at >= now - ACTIVE_MS) count += 1;
+  return count;
 }
 
 let flushing: Promise<void> = Promise.resolve();
@@ -389,37 +416,67 @@ async function writeDirty(): Promise<void> {
 setInterval(() => void flush().catch(() => undefined), 30_000).unref();
 onShutdown(flush);
 
-const merge = (into: Record<string, number>, from: Record<string, number> | undefined) => {
-  for (const [key, value] of Object.entries(from ?? {})) if (key !== "__proto__") into[key] = (Object.hasOwn(into, key) ? into[key]! : 0) + value;
-};
+/* ---------- the owner's page ---------- */
 
-const top = (record: Record<string, number>, count = 20): StatsCount[] =>
-  Object.entries(record)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, count)
-    .map(([key, value]) => ({ key, value }));
-
-interface Totals {
-  views: number;
-  visits: number;
-  bounces: number;
-  seconds: number;
-  timed: number;
+/** What the page needs of a day, without its visitors: small enough to keep a year in memory. */
+interface Digest {
+  day: StatsDay;
+  lists: Record<StatsList, Record<string, number>>;
+  maps: Record<string, { title: string; n: number }>;
+  lengths: number[];
+  depths: number[];
 }
 
-async function readDay(day: string, files: Set<string>): Promise<Day | null> {
-  return days.get(day) ?? (files.has(`${day}.json`) ? await load(day) : null);
-}
+/** More maps than the page shows by far, so that the order over months stays right. */
+const DIGEST_MAPS = 1000;
+const MAX_ROWS = 60;
+const ROWS: Partial<Record<StatsList, number>> = { countries: 250, events: 250 };
 
-function totalsOf(data: Day | null, into: Totals): void {
-  if (!data) return;
-  into.views += data.views;
-  into.visits += data.visitors.length;
-  for (const visitor of data.visitors) if ((data.perVisitor[visitor] ?? 0) <= 1) into.bounces += 1;
-  for (const value of Object.values(data.seconds)) {
-    into.seconds += value;
-    into.timed += 1;
+const groupOf = (bounds: readonly number[], value: number) => bounds.reduce((found, bound, index) => (value >= bound ? index : found), 0);
+
+const emptyStatsDay = (day: string): StatsDay => ({ day, visits: 0, views: 0, bounces: 0, seconds: 0, timed: 0, signedIn: 0, events: 0, loadMs: 0, loads: 0, hours: Array(24).fill(0), viewHours: null });
+
+function digestOf(day: string, data: Day): Digest {
+  const sums: StatsDay = { ...emptyStatsDay(day), visits: data.visitors.length, views: data.views, signedIn: data.signedIn, loadMs: data.loadMs.sum, loads: data.loadMs.n, hours: [...data.hours], viewHours: data.viewHours && [...data.viewHours] };
+  const lengths: number[] = STATS_LENGTHS.map(() => 0);
+  const depths: number[] = STATS_DEPTHS.map(() => 0);
+  for (const visitor of data.visitors) {
+    const pages = data.perVisitor[visitor] ?? 1;
+    if (pages <= 1) sums.bounces += 1;
+    depths[groupOf(STATS_DEPTHS, pages)]! += 1;
   }
+  for (const seconds of Object.values(data.seconds)) {
+    sums.seconds += seconds;
+    sums.timed += 1;
+    lengths[groupOf(STATS_LENGTHS, seconds)]! += 1;
+  }
+  for (const count of Object.values(data.events)) sums.events += count;
+  const maps = Object.entries(data.maps);
+  return {
+    day: sums,
+    lists: Object.fromEntries(STATS_LISTS.map((list) => [list, { ...data[list] }])) as Digest["lists"],
+    maps: Object.fromEntries(maps.length > DIGEST_MAPS ? maps.sort((a, b) => b[1].n - a[1].n).slice(0, DIGEST_MAPS) : maps.map(([id, entry]) => [id, { ...entry }])),
+    lengths,
+    depths,
+  };
+}
+
+const digests = new Map<string, Digest>();
+
+async function digest(day: string, files: Set<string>): Promise<Digest | null> {
+  const kept = digests.get(day);
+  if (kept) return kept;
+  const live = days.get(day);
+  if (live) return digestOf(day, live);
+  if (!files.has(`${day}.json`)) return null;
+  const made = digestOf(day, await load(day));
+  // A day gone by no longer changes: nobody waits for its file again.
+  if (day < dayOf() && !dirty.has(day)) {
+    digests.set(day, made);
+    days.delete(day);
+    seen.delete(day);
+  }
+  return made;
 }
 
 /** The day `back` days before today, on the calendar: a day has 23 or 25 hours when the clocks change. */
@@ -429,91 +486,92 @@ export function dayBefore(back: number, now = Date.now()): string {
   return noon.toISOString().slice(0, 10);
 }
 
+/** Share of a day's visits that had arrived by this time of day. */
+export function shareByNow(hours: readonly number[], now = Date.now()): number {
+  const total = hours.reduce((sum, value) => sum + value, 0);
+  const hour = hourOf(now);
+  const inHour = (now % 3_600_000) / 3_600_000;
+  if (!total) return (hour + inHour) / 24;
+  return (hours.slice(0, hour).reduce((sum, value) => sum + value, 0) + hours[hour]! * inHour) / total;
+}
+
+const SUMS = ["visits", "views", "bounces", "seconds", "timed", "signedIn", "events", "loadMs", "loads"] as const;
+
 export async function readStats(span: number): Promise<StatsResponse> {
   await flush();
-  const wanted = Math.max(1, Math.min(365, Math.round(span)));
+  const wanted = Math.max(1, Math.min(365, Math.round(Number.isFinite(span) ? span : 30)));
   const files = new Set((await readdir(DIR).catch(() => [] as string[])).filter((name) => /^\d{4}-\d{2}-\d{2}\.json$/.test(name)));
-  const series: StatsResponse["days"] = [];
-  const sum = {
-    countries: {} as Record<string, number>,
-    sources: {} as Record<string, number>,
-    referrers: {} as Record<string, number>,
-    campaigns: {} as Record<string, number>,
-    pages: {} as Record<string, number>,
-    langs: {} as Record<string, number>,
-    browserLangs: {} as Record<string, number>,
-    browsers: {} as Record<string, number>,
-    systems: {} as Record<string, number>,
-    devices: {} as Record<string, number>,
-    screens: {} as Record<string, number>,
-    events: {} as Record<string, number>,
-  };
-  const maps: Record<string, { title: string; n: number }> = {};
-  const hours: number[] = Array(24).fill(0);
-  const weekdays: number[] = Array(7).fill(0);
-  const now: Totals = { views: 0, visits: 0, bounces: 0, seconds: 0, timed: 0 };
-  const before: Totals = { views: 0, visits: 0, bounces: 0, seconds: 0, timed: 0 };
-  let signedIn = 0;
-  let load = { sum: 0, n: 0 };
+  const trendDays = wanted > 92 ? 7 : 1;
+  const columns = wanted > 1 ? Math.ceil(wanted / trendDays) : 0;
 
-  for (let back = wanted - 1; back >= 0; back--) {
+  const series: StatsDay[] = [];
+  const before: StatsDay[] = [];
+  type Sum = { now: number; before: number; trend: number[] };
+  const lists = Object.fromEntries(STATS_LISTS.map((list) => [list, new Map<string, Sum>()])) as Record<StatsList, Map<string, Sum>>;
+  const maps = new Map<string, Sum & { title: string }>();
+  const lengths: number[] = STATS_LENGTHS.map(() => 0);
+  const depths: number[] = STATS_DEPTHS.map(() => 0);
+  const sumIn = <T extends Sum>(into: Map<string, T>, key: string, fresh: () => T): T => {
+    let sum = into.get(key);
+    if (!sum) into.set(key, (sum = fresh()));
+    return sum;
+  };
+  const fresh = (): Sum => ({ now: 0, before: 0, trend: Array(columns).fill(0) });
+
+  // The period before first, to compare: its last day stops at this time of day, like today.
+  for (let back = 2 * wanted - 1; back >= 0; back--) {
     const day = dayBefore(back);
-    const data = await readDay(day, files);
-    series.push({ day, views: data?.views ?? 0, visitors: data?.visitors.length ?? 0 });
+    const data = await digest(day, files);
+    const earlier = back >= wanted;
+    (earlier ? before : series).push(data ? { ...data.day } : emptyStatsDay(day));
     if (!data) continue;
-    totalsOf(data, now);
-    signedIn += data.signedIn;
-    load = { sum: load.sum + data.loadMs.sum, n: load.n + data.loadMs.n };
-    for (const key of Object.keys(sum) as (keyof typeof sum)[]) merge(sum[key], data[key]);
-    for (const [id, entry] of Object.entries(data.maps)) {
-      const into = (maps[id] ??= { title: "", n: 0 });
-      into.n += entry.n;
-      if (entry.title) into.title = entry.title;
+    if (earlier) {
+      const share = back === wanted ? shareByNow(data.day.hours) : 1;
+      const own = before[before.length - 1]!;
+      if (share < 1) for (const key of SUMS) own[key] = Math.round(own[key] * share);
+      for (const list of STATS_LISTS) for (const [key, value] of Object.entries(data.lists[list])) sumIn(lists[list], key, fresh).before += value * share;
+      for (const [id, entry] of Object.entries(data.maps)) sumIn(maps, id, () => ({ ...fresh(), title: entry.title })).before += entry.n * share;
+      continue;
     }
-    data.hours.forEach((value, hour) => (hours[hour] += value));
-    weekdays[(new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7] += data.visitors.length;
+    // The last column is the one of today.
+    const column = columns - 1 - Math.floor(back / trendDays);
+    const put = (sum: Sum, value: number) => {
+      sum.now += value;
+      if (columns) sum.trend[column]! += value;
+    };
+    for (const list of STATS_LISTS) for (const [key, value] of Object.entries(data.lists[list])) put(sumIn(lists[list], key, fresh), value);
+    for (const [id, entry] of Object.entries(data.maps)) {
+      const sum = sumIn(maps, id, () => ({ ...fresh(), title: "" }));
+      put(sum, entry.n);
+      if (entry.title) sum.title = entry.title;
+    }
+    data.lengths.forEach((value, index) => (lengths[index]! += value));
+    data.depths.forEach((value, index) => (depths[index]! += value));
   }
-  // The period before, to compare.
-  for (let back = 2 * wanted - 1; back >= wanted; back--) totalsOf(await readDay(dayBefore(back), files), before);
+
+  const rows = <T extends Sum>(sums: Map<string, T>, max: number): (StatsRow & { sum: T })[] =>
+    [...sums]
+      .filter(([, sum]) => sum.now > 0)
+      .sort((a, b) => b[1].now - a[1].now)
+      .slice(0, max)
+      .map(([key, sum]) => ({ key, value: sum.now, before: Math.round(sum.before), trend: sum.trend, sum }));
 
   // The visitors gone quiet were taken out by the flush above.
   const online: Record<string, number> = {};
   for (const entry of active.values()) bump(online, entry.page);
 
-  const rates = (totals: Totals) => ({
-    views: totals.views,
-    visits: totals.visits,
-    bounceRate: totals.visits ? totals.bounces / totals.visits : 0,
-    pagesPerVisit: totals.visits ? totals.views / totals.visits : 0,
-    avgSeconds: totals.timed ? totals.seconds / totals.timed : 0,
-  });
-
   return {
     span: wanted,
-    ...rates(now),
-    previous: rates(before),
-    signedIn,
-    online: active.size,
-    onlinePages: top(online, 10),
-    avgLoadMs: load.n ? load.sum / load.n : 0,
     days: series,
-    hours,
-    weekdays,
-    countries: top(sum.countries, 60),
-    sources: top(sum.sources),
-    referrers: top(sum.referrers),
-    campaigns: top(sum.campaigns),
-    pages: top(sum.pages),
-    langs: top(sum.langs),
-    browserLangs: top(sum.browserLangs),
-    browsers: top(sum.browsers),
-    systems: top(sum.systems),
-    devices: top(sum.devices),
-    screens: top(sum.screens),
-    events: top(sum.events, 30),
-    maps: Object.entries(maps)
-      .sort((a, b) => b[1].n - a[1].n)
-      .slice(0, 20)
-      .map(([id, entry]) => ({ id: Number(id), title: entry.title, value: entry.n })),
+    before,
+    online: active.size,
+    onlinePages: Object.entries(online)
+      .sort((a, b) => b[1] - a[1])
+      .map(([key, value]): StatsCount => ({ key, value })),
+    trendDays,
+    lists: Object.fromEntries(STATS_LISTS.map((list) => [list, rows(lists[list], ROWS[list] ?? MAX_ROWS).map(({ sum: _sum, ...row }) => row)])) as StatsResponse["lists"],
+    maps: rows(maps, MAX_ROWS).map(({ sum, ...row }) => ({ ...row, id: Number(row.key), title: sum.title })),
+    lengths,
+    depths,
   };
 }

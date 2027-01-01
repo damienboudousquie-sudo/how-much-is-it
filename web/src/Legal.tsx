@@ -104,11 +104,15 @@ function French() {
         </li>
         <li>
           Ce qui est compté : pages vues, durée de visite, pays (donné par Cloudflare), langue, type d'appareil, navigateur, système, largeur d'écran, site d'où tu viens,
-          maps ouvertes et fonctions utilisées. Seulement des totaux par jour. Les pages de joueurs sont comptées ensemble : le site ne note pas quel joueur a été regardé.
+          maps ouvertes et fonctions utilisées. Seulement des totaux, par heure ou par jour. Les pages de joueurs sont comptées ensemble : le site ne note pas quel joueur a été regardé.
         </li>
         <li>
           Le serveur ne garde pas de journal d'accès. Ton adresse IP reste une ou deux minutes en mémoire, dix pour les avis, pour bloquer les robots qui envoient trop de
           requêtes, puis disparaît.
+        </li>
+        <li>
+          Pour surveiller les pannes, le serveur compte aussi les requêtes, leur durée et les erreurs, celles de la page comprises : le message et le type de page, jamais
+          qui les a rencontrées. Gardé trois mois.
         </li>
       </ul>
 
@@ -258,10 +262,14 @@ function English() {
         </li>
         <li>
           Counted: page views, visit length, country (from Cloudflare), language, device type, browser, system, screen width, the site you came from, maps opened and features
-          used. Daily totals only. Player pages are counted together: the site does not note which player was looked at.
+          used. Totals only, by hour or by day. Player pages are counted together: the site does not note which player was looked at.
         </li>
         <li>
           The server keeps no access log. Your IP address stays in memory for a minute or two, ten for feedback, to stop robots that send too many requests, then disappears.
+        </li>
+        <li>
+          To catch breakdowns, the server also counts requests, how long they take and errors, including those of the page: the message and the kind of page, never who met
+          them. Kept for three months.
         </li>
       </ul>
 

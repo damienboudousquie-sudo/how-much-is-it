@@ -1,5 +1,6 @@
 import { Component, type ReactNode } from "react";
 import { useI18n } from "./i18n";
+import { trackProblem } from "./track";
 
 const KEY = "osu-pp-lookup:reloaded";
 
@@ -42,6 +43,10 @@ export class PageBoundary extends Component<{ children: ReactNode; at: string; q
 
   static getDerivedStateFromError(): { failed: boolean } {
     return { failed: true };
+  }
+
+  override componentDidCatch(error: unknown): void {
+    trackProblem(error);
   }
 
   override componentDidUpdate(before: { at: string }): void {

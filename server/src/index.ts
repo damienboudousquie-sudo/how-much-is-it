@@ -6,7 +6,7 @@ import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyReply } from "fastify";
 import { apiKeyConfigured, mirrorHealth, rankForPp } from "./osuApi";
-import { apiMode, InputError, type Mode, type SkinsResponse } from "@osu-pp/shared";
+import { apiMode, InputError, MONITOR_RANGES, type Mode, type MonitorResponse, type SkinsResponse } from "@osu-pp/shared";
 import { parseCalculate, parseDiscover, parseLookup } from "./body";
 import { host, port, repoRoot } from "./env";
 import { AppError } from "./errors";
@@ -29,13 +29,15 @@ import { deleteAccount, startHistoryJob } from "./account";
 import { completeLogin, loginErrorCookie, loginRedirect, logout, me, publicUrl, returnPath, SESSION_MAX_AGE, sessionCookie, sessionFromCookie, setMarks, returnCookie, returnFromCookie, stateCookie, stateFromCookie } from "./account";
 import { handleShutdown } from "./shutdown";
 import { bindLang, tr } from "./locale";
-import { exportPacked } from "./patternStore";
+import { exportPacked, staleCount } from "./patternStore";
 import { fetchBeatmapText } from "./beatmapCache";
 import { mapAudio } from "./audio";
 import { askedCombos, recommend } from "./recommend";
 import { neighbourStats, startNeighbourCrawler } from "./neighbors";
 import { avatarBytes, coverBytes, flagBytes, profileInsights, publicInsights } from "./profile";
-import { readStats, recordEvent, recordHit, recordLeave } from "./stats";
+import { readMonitor, recordBrowserProblem, recordProblem, recordRequest, startMonitor } from "./monitor";
+import { siteState } from "./siteState";
+import { countHere, onlineNow, pageOf, readStats, recordEvent, recordHit, recordLeave } from "./stats";
 import { catalogHealth, startCatalogueWarmer, warmerStatus } from "./ppDb";
 import { scanStatus, startFullScan } from "./scan";
 import { calculate, discover, lookup, prefetch, search, warmFinderIndex, type Timing } from "./service";
@@ -132,6 +134,12 @@ app.addHook("onRequest", async (request, reply) => {
   if (foreignPage(request.headers)) return sendError(reply, new AppError("invalid", "Bad request.", 403));
 });
 
+/** How long each answer took, for the owner's page: by route, never by address or visitor. */
+app.addHook("onResponse", (request, reply, done) => {
+  recordRequest(request.routeOptions.url, reply.statusCode, reply.elapsedTime, String(reply.getHeader("content-type") ?? "").startsWith("text/html"));
+  done();
+});
+
 /** JSON answers (a page of maps is ~30 KB) are compressed; files are served pre-compressed. */
 app.addHook("onSend", async (request, reply, payload) => {
   if (typeof payload !== "string" || payload.length < 1024) return payload;
@@ -153,6 +161,7 @@ app.addHook("onSend", async (request, reply, payload) => {
 function sendError(reply: FastifyReply, error: unknown): FastifyReply {
   if (reply.sent) return reply;
   if (error instanceof AppError) {
+    if (error.status >= 500) recordProblem(reply.request.routeOptions.url, error);
     reply.status(error.status).send({ error: { code: error.code, message: error.message } });
     return reply;
   }
@@ -162,6 +171,7 @@ function sendError(reply: FastifyReply, error: unknown): FastifyReply {
   }
   if (error instanceof Error && error.name === "AbortError") return reply;
   reply.log.error(error);
+  recordProblem(reply.request.routeOptions.url, error);
   reply.status(500).send({ error: { code: "unavailable", message: tr("internal") } });
   return reply;
 }
@@ -340,6 +350,7 @@ app.get("/api/auth/callback", async (request, reply) => {
   }
   try {
     const session = await completeLogin(params.code, params.state, stateFromCookie(request.headers.cookie));
+    void countHere("events", "login_done").catch(() => undefined);
     const back = returnFromCookie(request.headers.cookie);
     reply.header("set-cookie", [sessionCookie(session, SESSION_MAX_AGE), stateCookie(""), returnCookie("/")]);
     // 303: the browser lands on a page of the site with a clean address (no code in it).
@@ -594,6 +605,25 @@ for (const [path, record] of [
   });
 }
 
+/** An error of the page in a visitor's browser: the message and the kind of page only. */
+app.post("/api/problem", async (request, reply) => {
+  const body = (request.body ?? {}) as { path?: unknown; message?: unknown };
+  recordBrowserProblem(pageOf(typeof body.path === "string" ? body.path : ""), body.message);
+  return reply.code(204).send();
+});
+
+app.get("/api/monitor", async (request, reply): Promise<MonitorResponse | FastifyReply> => {
+  try {
+    requireAdmin(request.headers.cookie);
+    reply.header("cache-control", "no-store");
+    const range = MONITOR_RANGES.find((value) => value === (request.query as { range?: string }).range) ?? "1h";
+    const [figures, state] = await Promise.all([readMonitor(range), siteState()]);
+    return { ...figures, state };
+  } catch (error) {
+    return sendError(reply, error);
+  }
+});
+
 app.get("/api/stats", async (request, reply) => {
   try {
     requireAdmin(request.headers.cookie);
@@ -710,6 +740,7 @@ app.setErrorHandler((error, request, reply) => {
     return;
   }
   request.log.error(error);
+  recordProblem(request.routeOptions.url, error);
   reply.status(500).send({ error: { code: "unavailable", message: tr("internal") } });
 });
 
@@ -732,6 +763,7 @@ if (existsSync(webRoot)) {
   });
 }
 
+startMonitor({ online: onlineNow, toRead: staleCount });
 await app.listen({ port, host });
 handleShutdown();
 

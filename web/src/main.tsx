@@ -4,11 +4,13 @@ import { App } from "./App";
 import { AccountProvider } from "./account";
 import { LanguageProvider, loadLang, readLang } from "./i18n";
 import { watchUpdates } from "./Safety";
+import { watchProblems } from "./track";
 import "./styles.css";
 import "./pages.css";
 import "./friends.css";
 
 watchUpdates();
+watchProblems();
 
 function show(): void {
   createRoot(document.getElementById("root")!).render(

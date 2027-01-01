@@ -1,0 +1,1009 @@
+/* The owner's page (visits, use, server). Loaded with that page only. */
+
+/* Room for two charts side by side. */
+.app:has(> .mon) {
+  max-width: 1440px;
+}
+
+@media (min-width: 1161px) {
+  .app:has(> .mon) .topbar {
+    padding: 0 max(24px, calc(50vw - 696px));
+  }
+}
+
+.mon {
+  --mon-gap: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--mon-gap);
+  margin-top: 14px;
+}
+
+.mon h2,
+.mon h3 {
+  margin: 0;
+}
+
+.mon .panel {
+  box-shadow: none;
+}
+
+.mon-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mon-gap);
+  min-height: 60vh;
+  transition: opacity 0.15s;
+}
+
+.mon-body.waiting {
+  opacity: 0.55;
+}
+
+/* ---------- the bar at the top ---------- */
+
+.mon-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 28px;
+  padding: 14px 18px;
+}
+
+.mon-top h2 {
+  font-size: 1.15rem;
+}
+
+.mon-top .tabs {
+  gap: 4px 18px;
+}
+
+.mon-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.mon-age {
+  min-width: 84px;
+  color: var(--muted);
+  font-size: 0.78rem;
+  text-align: right;
+}
+
+.mon-age::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: #0aac23;
+  vertical-align: 1px;
+}
+
+.mon-age.paused::before {
+  background: var(--faint);
+}
+
+.mon-choices {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--field);
+}
+
+.mon-choices button,
+.mon-mini {
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: color 0.15s, background 0.15s;
+}
+
+.mon-choices.small button {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 0.75rem;
+}
+
+.mon-mini {
+  background: var(--bg-3);
+}
+
+.mon-head .mon-mini {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 0.75rem;
+}
+
+.mon-choices button:hover,
+.mon-mini:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.mon-choices button[aria-pressed="true"],
+.mon-mini.on {
+  background: var(--bg-4);
+  color: var(--text);
+}
+
+/* ---------- state ---------- */
+
+.mon-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+  padding: 11px 18px;
+  font-size: 0.86rem;
+}
+
+.mon-banner-end {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.mon-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+}
+
+.mon-state svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 2px;
+  border-radius: 50%;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  background: #0aac23;
+}
+
+.mon-state.warn svg {
+  stroke: #1c1719;
+  background: #fbb315;
+}
+
+.mon-state.bad svg {
+  background: #dc3c3d;
+}
+
+/* ---------- tiles ---------- */
+
+.mon-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--mon-gap);
+}
+
+.mon-tiles.six {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.mon-tile {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto auto minmax(18px, auto) 1fr;
+  align-content: start;
+  gap: 2px;
+  min-width: 0;
+  min-height: 118px;
+  padding: 12px 14px;
+  border: 0;
+  color: inherit;
+  text-align: left;
+}
+
+button.mon-tile {
+  transition: background 0.15s;
+}
+
+button.mon-tile:hover {
+  background: var(--bg-3);
+}
+
+button.mon-tile.on {
+  background: var(--bg-3);
+  box-shadow: inset 0 0 0 1.5px var(--pink);
+}
+
+.mon .mon-tile.warn {
+  box-shadow: inset 0 0 0 1.5px #fbb315;
+}
+
+.mon .mon-tile.bad {
+  box-shadow: inset 0 0 0 1.5px #dc3c3d;
+}
+
+.mon-tile-name {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mon-tile strong {
+  font-size: 1.55rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.mon-tile strong.live::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 9px;
+  border-radius: 50%;
+  background: #0aac23;
+  box-shadow: 0 0 0 4px rgba(10, 172, 35, 0.2);
+  vertical-align: 4px;
+}
+
+.mon-tile-sub {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.mon-tile > .mon-spark {
+  grid-row: 4;
+  align-self: end;
+  width: 100%;
+  height: 28px;
+  margin-top: 6px;
+}
+
+.mon-tile > .mon-gauge {
+  grid-row: 4;
+  align-self: end;
+  margin-bottom: 4px;
+}
+
+.mon-spark {
+  display: block;
+  overflow: visible;
+}
+
+.mon-delta {
+  flex: none;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.mon-delta > span:first-child {
+  font-size: 0.6rem;
+  vertical-align: 1px;
+}
+
+.mon-delta.good {
+  color: #5fdc96;
+}
+
+.mon-delta.bad {
+  color: #ff8a8a;
+}
+
+.mon-gauge {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bg-4);
+  overflow: hidden;
+}
+
+.mon-gauge i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: #3f95f0;
+}
+
+.mon-gauge.warn i {
+  background: #fbb315;
+}
+
+.mon-gauge.bad i {
+  background: #dc3c3d;
+}
+
+/* ---------- cards ---------- */
+
+.mon-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--mon-gap);
+}
+
+.mon-lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr));
+  gap: var(--mon-gap);
+}
+
+.mon-grid > .wide {
+  grid-column: 1 / -1;
+}
+
+.mon .mon-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 14px 16px;
+  /* The reading beside the pointer may reach past the card. */
+  overflow: visible;
+}
+
+.mon-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  min-height: 30px;
+}
+
+.mon-head h3 {
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.mon-head h3 small {
+  margin-left: 8px;
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 500;
+}
+
+.mon-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.mon-empty {
+  margin: 8px 0 4px;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+/* ---------- charts ---------- */
+
+.mon-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  min-height: 24px;
+  margin: 2px 0 6px;
+  color: var(--muted);
+  font-size: 0.79rem;
+}
+
+.mon-legend button,
+.mon-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+}
+
+.mon-legend b {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.mon-legend button:hover {
+  color: var(--text);
+}
+
+.mon-legend button.off {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
+.mon-legend i,
+.mon-tip i {
+  flex: none;
+  width: 12px;
+  height: 0;
+  border-top: 3px solid currentcolor;
+  border-radius: 2px;
+}
+
+.mon-legend i.dash,
+.mon-tip i.dash {
+  border-top: 2px dashed currentcolor;
+  border-radius: 0;
+}
+
+.mon-legend i.box {
+  width: 10px;
+  height: 10px;
+  border: 0;
+  border-radius: 3px;
+  background: currentcolor;
+}
+
+.mon-plot {
+  position: relative;
+}
+
+.mon-plot svg {
+  display: block;
+  border-radius: 4px;
+  touch-action: pan-y;
+}
+
+.mon-plot svg:focus {
+  outline: none;
+}
+
+.mon-plot svg:focus-visible {
+  outline: 2px solid var(--pink);
+}
+
+.mon-plot svg.zoomable {
+  cursor: crosshair;
+}
+
+.mon-rule {
+  stroke: rgba(255, 220, 235, 0.07);
+}
+
+.mon-ground {
+  stroke: rgba(255, 220, 235, 0.2);
+}
+
+.mon-tick {
+  fill: var(--muted);
+  font-size: 11px;
+}
+
+.mon-gap {
+  fill: rgba(255, 220, 235, 0.06);
+}
+
+.mon-limit {
+  stroke: #e3bccd;
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+
+.mon-limit-name {
+  fill: #e3bccd;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.mon-cross {
+  stroke: rgba(255, 255, 255, 0.4);
+}
+
+.mon-dot {
+  stroke: var(--bg-2);
+  stroke-width: 2;
+}
+
+.mon-select {
+  fill: rgba(255, 102, 179, 0.16);
+  stroke: var(--pink);
+  pointer-events: none;
+}
+
+.mon-none {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+  pointer-events: none;
+}
+
+.mon-tip {
+  position: absolute;
+  top: 6px;
+  z-index: 6;
+  display: grid;
+  gap: 3px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: #141012;
+  box-shadow: 0 0 0 1px var(--line-2), var(--shadow);
+  color: var(--light);
+  font-size: 0.78rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.mon-tip > span {
+  color: var(--muted);
+}
+
+.mon-tip > em {
+  font-style: normal;
+}
+
+.mon-tip > div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.mon-tip b {
+  color: var(--text);
+  font-size: 0.86rem;
+}
+
+.mon-foot {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px 20px;
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+/* ---------- lists ---------- */
+
+.mon-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mon-rows.all {
+  max-height: 480px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--bg-4) transparent;
+}
+
+.mon-rows li > * {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font-size: 0.84rem;
+  text-align: left;
+}
+
+.mon-rows li.with-trend > * {
+  grid-template-columns: minmax(0, 1fr) 58px auto;
+}
+
+.mon-rows li > button:hover {
+  background: var(--bg-3);
+}
+
+.mon-rows li > button[aria-pressed="true"] .mon-name {
+  font-weight: 700;
+}
+
+.mon-bar {
+  position: absolute;
+  inset: 2px auto 2px 0;
+  border-radius: 0 4px 4px 0;
+  background: #f0509f;
+  opacity: 0.2;
+  pointer-events: none;
+}
+
+.mon-rows li > button[aria-pressed="true"] .mon-bar {
+  opacity: 0.38;
+}
+
+.mon-name {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mon-name a {
+  text-decoration: none;
+}
+
+.mon-name a:hover {
+  color: var(--pink);
+}
+
+.mon-rows .mon-spark {
+  position: relative;
+  width: 58px;
+  height: 18px;
+}
+
+.mon-figures {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(52px, auto) 40px 48px;
+  align-items: baseline;
+  gap: 8px;
+  justify-items: end;
+}
+
+.mon-figures small {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
+.mon-figures .mon-delta {
+  grid-column: 3;
+  font-size: 0.72rem;
+}
+
+.mon-figures.plain {
+  grid-template-columns: minmax(52px, auto) 40px;
+}
+
+.mon-figures.size {
+  grid-template-columns: auto 84px;
+}
+
+.mon-flag {
+  display: inline-block;
+  flex: none;
+  width: 20px;
+  height: 15px;
+  margin-right: 9px;
+  border-radius: 2px;
+  background: var(--bg-4);
+  object-fit: cover;
+  vertical-align: -2px;
+}
+
+.mon-more {
+  align-self: flex-start;
+  margin-top: 8px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--light);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.mon-more:hover {
+  background: var(--bg-3);
+}
+
+.mon-find {
+  width: 130px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 7px;
+  background: var(--field);
+  font-size: 0.8rem;
+}
+
+/* ---------- tables ---------- */
+
+.mon-scroll {
+  max-width: 100%;
+  margin-top: 6px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--bg-4) transparent;
+}
+
+.mon-scroll.tall {
+  max-height: 480px;
+  overflow-y: auto;
+}
+
+.mon-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.mon-table th,
+.mon-table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.mon-table tr > :first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.mon-table tbody th {
+  font-weight: 500;
+}
+
+.mon-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-2);
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.mon-table thead button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+.mon-table thead button:hover {
+  color: var(--text);
+}
+
+.mon-table tbody tr:hover > * {
+  background: var(--bg-3);
+}
+
+.mon-table .alert {
+  color: #ff8a8a;
+  font-weight: 700;
+}
+
+.mon-table code {
+  font-family: inherit;
+}
+
+.mon-message {
+  display: block;
+  min-width: 200px;
+  max-width: 340px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- week by the hour ---------- */
+
+.mon-heat {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 2px;
+  table-layout: fixed;
+}
+
+.mon-heat th {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 500;
+  text-align: center;
+}
+
+.mon-heat tr > :first-child {
+  width: 40px;
+  text-align: left;
+}
+
+.mon-heat tbody td {
+  position: relative;
+  height: 24px;
+  padding: 0;
+  border-radius: 4px;
+  background: #1c1719;
+}
+
+.mon-heat tbody td i {
+  position: absolute;
+  inset: 0;
+  border-radius: 4px;
+  background: #f0509f;
+}
+
+.mon-heat tbody td.on {
+  outline: 2px solid #fff;
+  outline-offset: -1px;
+}
+
+/* ---------- names and figures ---------- */
+
+.mon-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 14px 20px;
+  margin-top: 8px;
+}
+
+.mon-fact {
+  display: grid;
+  align-content: start;
+  gap: 1px;
+  min-width: 0;
+}
+
+.mon-fact > span:first-child,
+.mon-folders > span {
+  color: var(--muted);
+  font-size: 0.77rem;
+}
+
+.mon-fact b {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.mon-fact small {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.mon-fact .mon-gauge {
+  margin-top: 6px;
+}
+
+.mon-folders {
+  grid-column: 1 / -1;
+}
+
+.mon-folders > span b {
+  margin-left: 6px;
+  color: var(--text);
+}
+
+/* ---------- smaller screens ---------- */
+
+@media (max-width: 1100px) {
+  .mon-tiles.six {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .mon-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mon-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .mon-tools {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .mon-age {
+    margin-left: auto;
+  }
+}
+
+@media (max-width: 560px) {
+  .mon {
+    --mon-gap: 10px;
+  }
+
+  .mon-top {
+    padding: 12px 14px;
+  }
+
+  .mon-tools .mon-choices {
+    width: 100%;
+  }
+
+  .mon-tools .mon-choices button {
+    flex: 1;
+    padding: 0 4px;
+  }
+
+  .mon-tiles.six {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .mon-tile {
+    min-height: 112px;
+    padding: 11px 12px;
+  }
+
+  .mon-tile strong {
+    font-size: 1.35rem;
+  }
+
+  .mon-tile-sub {
+    flex-wrap: wrap;
+    gap: 0 6px;
+    white-space: normal;
+  }
+
+  .mon-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .mon-lists {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* The names first: the small curves come back on a wider screen. */
+  .mon-rows .mon-spark {
+    display: none;
+  }
+
+  .mon-rows li.with-trend > * {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .mon .mon-card {
+    padding: 12px;
+  }
+
+  .mon-foot {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .mon-heat {
+    border-spacing: 1px;
+  }
+
+  .mon-heat tr > :first-child {
+    width: 30px;
+  }
+
+  .mon-heat tbody td {
+    height: 20px;
+    border-radius: 2px;
+  }
+
+  .mon-heat tbody td i {
+    border-radius: 2px;
+  }
+
+  .mon-banner-end {
+    margin-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mon-body,
+  button.mon-tile,
+  .mon-choices button,
+  .mon-mini {
+    transition: none;
+  }
+}

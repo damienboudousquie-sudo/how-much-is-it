@@ -357,44 +357,164 @@ export interface StatsCount {
   value: number;
 }
 
-export interface StatsRates {
-  views: number;
-  /** Visitors counted once per day, added up over the period. */
-  visits: number;
-  /** Share of visits with a single page seen (0–1). */
-  bounceRate: number;
-  pagesPerVisit: number;
-  /** Average time on the site per visit, in seconds. */
-  avgSeconds: number;
+/** One line of a list: its count, the one of the period before, and how it went day by day. */
+export interface StatsRow extends StatsCount {
+  before: number;
+  /** By day, or by week past three months (see `trendDays`). Empty for a single day. */
+  trend: number[];
 }
 
-/** Visit counts for the owner's stats page (no personal data). */
-export interface StatsResponse extends StatsRates {
-  span: number;
-  /** The same figures for the period just before, to compare. */
-  previous: StatsRates;
+/** What a day adds up to: sums only, so that weeks and months are exact too. */
+export interface StatsDay {
+  day: string;
+  /** Visitors, counted once per day. */
+  visits: number;
+  views: number;
+  /** Visits with a single page seen. */
+  bounces: number;
+  /** Time spent, and the visits it is known for. */
+  seconds: number;
+  timed: number;
   signedIn: number;
+  events: number;
+  loadMs: number;
+  loads: number;
+  /** Visits by hour of arrival, and pages by hour (null before they were counted). Paris time. */
+  hours: number[];
+  viewHours: number[] | null;
+}
+
+export const STATS_LISTS = ["countries", "sources", "referrers", "campaigns", "pages", "langs", "browserLangs", "browsers", "systems", "devices", "screens", "events", "bot"] as const;
+export type StatsList = (typeof STATS_LISTS)[number];
+
+/** Visit counts for the owner's stats page (no personal data). */
+export interface StatsResponse {
+  span: number;
+  days: StatsDay[];
+  /**
+   * The period just before, day for day. Its last day stops at the same time of day as
+   * today, save for its hours, so that the two can be compared.
+   */
+  before: StatsDay[];
   /** Visitors seen in the last 5 minutes, and on which pages. */
   online: number;
   onlinePages: StatsCount[];
-  avgLoadMs: number;
-  days: { day: string; views: number; visitors: number }[];
-  /** Visits by hour of day (Paris time) and by weekday (Monday first). */
-  hours: number[];
-  weekdays: number[];
-  countries: StatsCount[];
-  sources: StatsCount[];
-  referrers: StatsCount[];
-  campaigns: StatsCount[];
-  pages: StatsCount[];
-  langs: StatsCount[];
-  browserLangs: StatsCount[];
-  browsers: StatsCount[];
-  systems: StatsCount[];
-  devices: StatsCount[];
-  screens: StatsCount[];
-  events: StatsCount[];
-  maps: { id: number; title: string; value: number }[];
+  trendDays: 1 | 7;
+  lists: Record<StatsList, StatsRow[]>;
+  maps: (StatsRow & { id: number; title: string })[];
+  /** Visits by time spent (STATS_LENGTHS) and by pages seen (STATS_DEPTHS). */
+  lengths: number[];
+  depths: number[];
+}
+
+/** Lower bounds of the groups, in seconds and in pages. */
+export const STATS_LENGTHS = [0, 10, 30, 60, 180, 600, 1800] as const;
+export const STATS_DEPTHS = [1, 2, 3, 6, 11, 21] as const;
+
+/* ---------- the server's own figures (owner only) ---------- */
+
+export const MONITOR_RANGES = ["1h", "24h", "7d", "30d", "90d"] as const;
+export type MonitorRange = (typeof MONITOR_RANGES)[number];
+
+/** A moment of the server's life. Null: the server was off, or nothing was asked. */
+export interface MonitorPoint {
+  at: number;
+  /** Minutes measured in it. */
+  minutes: number;
+  requests: number | null;
+  /** Answers 5xx, 4xx (429 left out) and 429. */
+  errors: number | null;
+  refused: number | null;
+  limited: number | null;
+  /** Answer times of the API in ms: half are faster than p50, 95 % than p95. */
+  p50: number | null;
+  p95: number | null;
+  views: number | null;
+  events: number | null;
+  /** The most visitors online at once. */
+  online: number | null;
+  /** Share of the whole machine, 0 to 1: the site, and everything that runs on it. */
+  cpu: number | null;
+  machine: number | null;
+  /** In MB. */
+  memory: number | null;
+  memoryUsed: number | null;
+  /** The longest the server was too busy to answer, in ms. */
+  lag: number | null;
+  /** Calls per minute to the osu! API. */
+  osu: number | null;
+  /** Calls to other sites, and those that failed. */
+  calls: number | null;
+  callsFailed: number | null;
+  /** Maps still to be read again. */
+  toRead: number | null;
+}
+
+export interface MonitorTally {
+  key: string;
+  count: number;
+  failed: number;
+  avg: number;
+  p95: number;
+  max: number;
+}
+
+export interface MonitorProblem {
+  /** Where: a route of the server, or a page of the site. */
+  where: string;
+  message: string;
+  count: number;
+  last: number;
+}
+
+export interface MonitorAlert {
+  key: "errors" | "slow" | "memory" | "disk" | "osu" | "host" | "lag";
+  level: "warn" | "bad";
+  /** The figure that set it off: a share, ms or calls per minute. */
+  value: number;
+  /** The site concerned, for "host". */
+  name?: string;
+}
+
+export interface MonitorResponse {
+  at: number;
+  range: MonitorRange;
+  /** Length of a point, in ms. */
+  step: number;
+  points: MonitorPoint[];
+  routes: MonitorTally[];
+  hosts: MonitorTally[];
+  /** Errors of the server, and those met by visitors' browsers. */
+  problems: MonitorProblem[];
+  browserProblems: MonitorProblem[];
+  alerts: MonitorAlert[];
+  /** Share of the time the server was up since it is measured, 0 to 1. */
+  uptime: number | null;
+  /** Over the whole period. */
+  p50: number | null;
+  p95: number | null;
+  system: {
+    startedAt: number;
+    node: string;
+    cpus: number;
+    load: number[];
+    memory: { site: number; heap: number; used: number; total: number };
+    disk: { free: number; total: number } | null;
+    /** What the site keeps on disk, biggest first. Null until it has been measured. */
+    folders: { name: string; bytes: number; files: number }[] | null;
+  };
+  state: MonitorState;
+}
+
+/** What the site holds, and how its background work is going. */
+export interface MonitorState {
+  maps: { catalogue: number; known: number; toRead: number; perSecond: number | null; finishedAt: string | null };
+  sources: { name: string; ok: number; limited: number; failed: number; averageMs: number | null; resting: boolean }[];
+  mirrors: { name: string; ok: number; failed: number; ms: number | null; down: boolean }[];
+  /** Players whose top is collected for "Maps for you", by mode. */
+  players: Record<string, number>;
+  accounts: { players: number; sessions: number; friends: number };
+  feedback: { open: number; total: number };
 }
 
 /* ---------- "My profile": player card and "if I had FC'd" ---------- */

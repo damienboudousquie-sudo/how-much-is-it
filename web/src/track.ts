@@ -54,6 +54,29 @@ export function trackEvent(name: string): void {
   post("/api/event", { name });
 }
 
+/** What went wrong in the page, so that it can be fixed: the message and the kind of page, nothing else. */
+const told = new Set<string>();
+export function trackProblem(error: unknown): void {
+  const message = error instanceof Error ? `${error.name}: ${error.message}` : typeof error === "string" ? error : "";
+  // A few per visit are enough, and the same one only once.
+  // Nor is something given up on purpose (a sound cut short, a page left) a breakdown.
+  if (!message || message.startsWith("AbortError") || told.has(message) || told.size >= 5) return;
+  told.add(message);
+  const path = window.location.pathname;
+  post("/api/problem", { path: path.startsWith("/u/") ? "/u/" : path.startsWith("/compare/") ? "/compare/" : path.startsWith("/b/") ? "/b/" : path, message: message.slice(0, 300) });
+}
+
+/** Errors of the site's own files only: browser extensions break too, in every page. */
+export function watchProblems(): void {
+  const ours = (text: string | undefined) => text != null && text.includes(`${window.location.origin}/assets/`);
+  window.addEventListener("error", (event) => {
+    if (ours(event.filename)) trackProblem(event.error ?? event.message);
+  });
+  window.addEventListener("unhandledrejection", (event) => {
+    if (event.reason instanceof Error && ours(event.reason.stack)) trackProblem(event.reason);
+  });
+}
+
 // Time on the site: visible time, sent when the page is hidden or left.
 let visibleSince = typeof document !== "undefined" && document.visibilityState === "visible" ? Date.now() : 0;
 if (typeof document !== "undefined") {
