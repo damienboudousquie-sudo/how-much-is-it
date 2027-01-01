@@ -125,6 +125,54 @@ describe("pattern analysis", () => {
     expect(lists({ jumpShare: 0.3, streamShare: 0.45, burstShare: 0.12 })).toEqual(["stream"]);
   });
 
+  it("tells streams that stop and turn from streams that run", () => {
+    // Foolish Hero [Jean-Mi's Hi-Tech Ninja], then a plain stream map with the same share of streams.
+    const foolish = {
+      v: 3, objects: 1465, bpm: 175, streamShare: 0.24, burstShare: 0.393, doubleShare: 0.074, longestStream: 17, streamSpacing: 1.31,
+      jumpShare: 0.118, jumpSpacing: 5.69, speedShare: 0, sliderShare: 0.341, irregularShare: 0, rhythmEntropy: 1.44, svChanges: 45, drain: 208,
+      chainSpacing: 1.13, cutShare: 0.06, kickShare: 0.23, speedChange: 0.42, flowShare: 0.38,
+    };
+    const plain = { ...foolish, doubleShare: 0.01, svChanges: 6, cutShare: 0, kickShare: 0.03, flowShare: 0.56 };
+    const [tech, run] = [styleScores(foolish), styleScores(plain)];
+    expect(primaryStyle(tech)).toBe("stream");
+    expect(secondaryStyles(tech)).toEqual(["tech"]);
+    expect(secondaryStyles(run)).toEqual([]);
+    expect(matchesStyleScores(tech, "stream")).toBe(true);
+    expect(matchesStyleScores(tech, "tech")).toBe(true);
+    expect(matchesStyleScores(run, "tech")).toBe(false);
+    // After the plain ones among streams, not when tech is what is looked for.
+    expect(typeFit(tech, ["stream"], 1)).toBeLessThan(typeFit(run, ["stream"], 1) * 0.6);
+    expect(typeFit(tech, ["tech"], 1)).toBeGreaterThan(0.8);
+    // Not read again yet: no guess.
+    const { cutShare: _cut, kickShare: _kick, flowShare: _flow, ...old } = foolish;
+    expect(secondaryStyles(styleScores(old))).toEqual([]);
+  });
+
+  it("measures cuts, kick sliders and flow", () => {
+    const quarter = 60_000 / 180 / 4;
+    const straight = analyzePatterns(osuFile(180, streams(180, 320)))!;
+    expect(straight.cutShare).toBeLessThan(0.07);
+    expect(straight.kickShare).toBe(0);
+    // Every fourth note of the stream is somewhere else.
+    const cut = analyzePatterns(osuFile(180, Array.from({ length: 320 }, (_, index) => [120 + (index % 4) * 10 + (index % 8 < 4 ? 0 : 200), 200, 1000 + index * quarter])))!;
+    expect(cut.streamShare).toBeGreaterThan(0.9);
+    expect(cut.cutShare).toBeGreaterThan(0.2);
+    // 1/4 sliders, each followed by the next one a 1/4 later.
+    const kicks = Array.from({ length: 200 }, (_, index) => `${100 + (index % 5) * 60},200,${Math.round(1000 + index * 2 * quarter)},2,0,L|${135 + (index % 5) * 60}:200,1,35`);
+    const kick = analyzePatterns(osuFile(180, [], kicks.join("\n")))!;
+    expect(kick.kickShare).toBeGreaterThan(0.9);
+    expect(kick.streamShare).toBe(0);
+  });
+
+  it("tags alternating maps by their spacing, not by their BPM", () => {
+    const base = {
+      v: 3, objects: 1000, bpm: 155, streamShare: 0.12, burstShare: 0.3, doubleShare: 0.1, longestStream: 12, streamSpacing: 1.3, jumpShare: 0.15, jumpSpacing: 5,
+      speedShare: 0, sliderShare: 0.43, irregularShare: 0.01, rhythmEntropy: 1.8, svChanges: 9, drain: 200, chainSpacing: 1.4, cutShare: 0.01, kickShare: 0.19, speedChange: 0.42, flowShare: 0.25,
+    };
+    expect(secondaryStyles(styleScores(base))).toContain("alt");
+    expect(secondaryStyles(styleScores({ ...base, chainSpacing: 0.7, kickShare: 0.05, bpm: 190 }))).not.toContain("alt");
+  });
+
   it("skips non-standard maps", () => {
     expect(analyzePatterns(osuFile(180, streams(180, 100)).replace("Mode: 0", "Mode: 3"))).toBeNull();
   });
@@ -162,6 +210,16 @@ describe("farm", () => {
     const stream = { pp: 400, stars: 6.8, lengthSeconds: 280, hint: 0, scores: { ...guessedScores(null), jump: 0.1, stream: 1 } };
     const [jumpScore, streamScore] = farmScores([jump, stream], []);
     expect(jumpScore).toBeGreaterThan(streamScore!);
+  });
+
+  it("raises the maps players have in their top, and leaves the others as they were", () => {
+    const map = (topShare?: number | null) => ({ pp: 450, stars: 6.5, lengthSeconds: 300, hint: 0, scores: { ...guessedScores(null), hybrid: 1, jump: 0, stream: 0 }, topShare });
+    const [unknown, nobody, some, many, most] = farmScores([map(), map(0), map(0.05), map(0.15), map(0.4)], []);
+    expect(nobody).toBe(unknown);
+    expect(some).toBeGreaterThan(nobody!);
+    expect(many! - nobody!).toBeGreaterThanOrEqual(33);
+    expect(most).toBe(many);
+    expect(Math.max(...farmScores([{ ...map(1), stars: 5, hint: 1, lengthSeconds: 90 }, map()], []))).toBeLessThanOrEqual(100);
   });
 
   it("lets stream maps in as the pp rise, behind jump maps", () => {

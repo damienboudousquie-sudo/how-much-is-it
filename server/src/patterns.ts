@@ -1,7 +1,8 @@
 /**
  * Reads the hit objects of an osu! standard map and measures how it plays:
  * 1/4 chains (bursts, streams), spaced 1/2 movement (jumps), tapping speed,
- * rhythm irregularity and slider use. This is what decides the map type.
+ * rhythm irregularity and slider use, and how uneven the movement is (streams cut by a
+ * jump, kick sliders, changes of cursor speed). This is what decides the map type.
  */
 
 import type { PatternProfile } from "@osu-pp/shared";
@@ -9,6 +10,8 @@ import type { PatternProfile } from "@osu-pp/shared";
 export const PATTERN_VERSION = 3;
 /** Below this BPM, wide 1/4 are 1/2 jumps of a song timed at half its speed (Despacito, 89 BPM). */
 export const SLOW_BPM = 132;
+/** The angle between two moves, in degrees: below, the cursor keeps going the same way. */
+const FLOW_ANGLE = 50;
 
 interface TimingPoint {
   time: number;
@@ -199,6 +202,16 @@ function rhythmClass(beats: number): number {
   return delta <= 0.04 ? best : CLASSES.length;
 }
 
+/**
+ * Moves of a chain far wider than its others: the stream stops and starts again somewhere
+ * else (cutstreams), or changes its spacing all at once.
+ */
+function cutsIn(moves: readonly number[]): number {
+  const middle = [...moves].sort((a, b) => a - b)[moves.length >> 1] ?? 0;
+  const limit = Math.max(1.6 * middle, middle + 0.9);
+  return moves.filter((move) => move > limit).length;
+}
+
 function round(value: number, digits = 3): number {
   const scale = 10 ** digits;
   return Math.round(value * scale) / scale;
@@ -272,18 +285,34 @@ export function analyzePatterns(text: string): PatternProfile | null {
   let taps = 0;
   const classCounts = new Array<number>(CLASSES.length + 1).fill(0);
 
+  let chainMoves = 0;
+  let allChainDistance = 0;
+  let cuts = 0;
+  let kicks = 0;
+  /** How much the cursor speeds up or slows down from one move to the next, added up. */
+  let speedGap = 0;
+  let speedPairs = 0;
+  let lastSpeed: number | null = null;
+  let flowing = 0;
+  let angles = 0;
+
   let chain = 1;
-  let chainDistance = 0;
+  let moves: number[] = [];
   const closeChain = () => {
-    if (chain >= 9) {
-      streamNotes += chain;
-      streamDistance += chainDistance;
-      streamMoves += chain - 1;
-    } else if (chain >= 3) burstNotes += chain;
-    else if (chain === 2) doubleNotes += 2;
+    if (chain >= 3) {
+      const distance = moves.reduce((sum, move) => sum + move, 0);
+      allChainDistance += distance;
+      chainMoves += moves.length;
+      cuts += cutsIn(moves);
+      if (chain >= 9) {
+        streamNotes += chain;
+        streamDistance += distance;
+        streamMoves += chain - 1;
+      } else burstNotes += chain;
+    } else if (chain === 2) doubleNotes += 2;
     if (chain > longest) longest = chain;
     chain = 1;
-    chainDistance = 0;
+    moves = [];
   };
 
   for (let index = 0; index < objects.length; index += 1) {
@@ -309,7 +338,7 @@ export function analyzePatterns(text: string): PatternProfile | null {
     const blur = previous.kind === "circle" && tap <= 90;
     if (quarter || triplet || blur) {
       chain += 1;
-      chainDistance += distance;
+      moves.push(distance);
     } else {
       closeChain();
     }
@@ -319,6 +348,29 @@ export function analyzePatterns(text: string): PatternProfile | null {
       jumpDistance += distance;
       if (tap <= 125 && tapBeats >= 0.4) speedJumps += 1;
     }
+
+    // A slider no longer than a 1/4, with the next note right after it.
+    if (previous.kind === "slider" && moveBeats < 0.3 && (previous.end - previous.start) / beat < 0.3) kicks += 1;
+
+    if (tapBeats > 1.05) {
+      lastSpeed = null;
+      continue;
+    }
+    const speed = distance / Math.max(25, move);
+    const fastest = Math.max(speed, lastSpeed ?? 0);
+    if (lastSpeed != null && fastest > 0.004) {
+      speedPairs += 1;
+      speedGap += Math.abs(speed - lastSpeed) / fastest;
+    }
+    lastSpeed = speed;
+    const before = objects[index - 2];
+    if (!before) continue;
+    const [ax, ay] = [previous.x - before.endX, previous.y - before.endY];
+    const [bx, by] = [current.x - previous.endX, current.y - previous.endY];
+    const lengths = [Math.hypot(ax, ay), Math.hypot(bx, by)] as const;
+    if (Math.min(...lengths) <= radius) continue;
+    angles += 1;
+    if ((ax * bx + ay * by) / (lengths[0] * lengths[1]) > Math.cos((FLOW_ANGLE * Math.PI) / 180)) flowing += 1;
   }
   closeChain();
 
@@ -349,5 +401,10 @@ export function analyzePatterns(text: string): PatternProfile | null {
     rhythmEntropy: round(entropy, 2),
     svChanges: round(timing.svChanges(first, lastEnd) / (drainMs / 60_000), 1),
     drain: Math.round(drainMs / 1000),
+    chainSpacing: round(chainMoves > 0 ? allChainDistance / chainMoves : 0, 2),
+    cutShare: round(chainMoves > 0 ? cuts / chainMoves : 0),
+    kickShare: round(kicks / n),
+    speedChange: round(speedPairs > 0 ? speedGap / speedPairs : 0),
+    flowShare: round(angles > 0 ? flowing / angles : 0),
   };
 }

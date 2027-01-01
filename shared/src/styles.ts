@@ -23,6 +23,11 @@ export function isMainStyle(style: ConcreteStyle): style is MainStyle {
   return style === "jump" || style === "stream" || style === "hybrid";
 }
 
+/** Tech is a tag of stream maps too: streams cut by jumps, kick sliders, changes of speed. */
+function belongs(tag: SecondaryStyle, main: MainStyle): boolean {
+  return PARENT_STYLE[tag] === main || (tag === "tech" && main === "stream");
+}
+
 export function parentOf(style: ConcreteStyle): MainStyle {
   return isMainStyle(style) ? style : PARENT_STYLE[style];
 }
@@ -45,6 +50,12 @@ export interface PatternProfile {
   rhythmEntropy: number;
   svChanges: number;
   drain: number;
+  /** How uneven the movement is. Missing on maps read before revision 3, until they are read again. */
+  chainSpacing?: number;
+  cutShare?: number;
+  kickShare?: number;
+  speedChange?: number;
+  flowShare?: number;
 }
 
 export type StyleScores = Record<ConcreteStyle, number>;
@@ -60,6 +71,38 @@ function ramp(value: number, from: number, to: number): number {
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+/** How far the measures are, on average, from what plain maps have (0) to what the tagged ones have (1). */
+function leaning(signs: readonly (readonly [value: number, plain: number, tagged: number])[]): number {
+  return signs.reduce((sum, [value, plain, tagged]) => sum + ramp(value, plain, tagged), 0) / signs.length;
+}
+
+/** Turns a leaning into a score: `limit` is where the tag starts (0.55). */
+function tagScore(value: number, limit: number): number {
+  return value < limit ? (0.55 * value) / limit - 0.01 : 0.55 + (0.45 * (value - limit)) / (1 - limit);
+}
+
+/** Streams that stop, turn and change speed, as opposed to streams that just run. */
+function streamTech(p: PatternProfile): number {
+  if (p.cutShare == null || p.flowShare == null || p.kickShare == null) return 0;
+  return tagScore(
+    leaning([[p.cutShare, 0, 0.03], [p.flowShare, 0.54, 0.36], [p.kickShare, 0.05, 0.13], [p.doubleShare, 0.015, 0.06], [p.svChanges, 9, 24]]),
+    0.65,
+  );
+}
+
+/** Mixed maps: few plain jumps, kick sliders, doubles, slider speed changing all the time. */
+function mixedTech(p: PatternProfile): number {
+  const signs: [number, number, number][] = [[p.svChanges, 9, 24], [p.jumpShare, 0.38, 0.21], [p.doubleShare, 0.03, 0.08]];
+  if (p.kickShare != null) signs.push([p.kickShare, 0.04, 0.16]);
+  return tagScore(leaning(signs), 0.6);
+}
+
+/** Spaced 1/4 and kick sliders in place of jumps, on a slower song: one finger after the other. */
+function alternating(p: PatternProfile): number {
+  if (p.chainSpacing == null || p.kickShare == null) return 0;
+  return tagScore(leaning([[p.jumpShare, 0.32, 0.16], [p.chainSpacing, 0.75, 1.35], [p.kickShare, 0.05, 0.18], [p.bpm, 188, 156]]), 0.75);
 }
 
 const NAME_HINTS: { style: ConcreteStyle; pattern: RegExp }[] = [
@@ -83,16 +126,18 @@ const NAME_HINTS: { style: ConcreteStyle; pattern: RegExp }[] = [
  * - jump: at least 60 % spaced 1/2 and 1/1 movement (50 to 60 % ranks lower, by ratio),
  *   few streams and bursts, at any speed; with DT this is
  *   "speed aim". Fast maps mixing jumps with complex rhythm and sliders are tech.
- * - alt: short 1/4 bursts and doubles mixed into patterns, too fast to single-tap.
+ * - alt: spaced 1/4 and kick sliders in place of jumps.
  * - fingercontrol: uneven rhythm (1/3, 1/6, 3/4 gaps) and short chains at moderate BPM.
- * - tech: slider-heavy, frequent SV changes, varied rhythm.
+ * - tech: frequent SV changes, kick sliders, doubles; on stream maps, streams that are cut
+ *   and turn instead of running (Foolish Hero [Jean-Mi's Hi-Tech Ninja]).
  * - hybrid: jumps mixed with streams, bursts or sliders, neither clearly jump nor stream.
  *
- * jump, stream and hybrid are the main types; speed narrows stream, and tech, alt and
- * fingercontrol narrow hybrid.
+ * jump, stream and hybrid are the main types; speed narrows stream, alt and fingercontrol
+ * narrow hybrid, and tech both.
  *
  * The limits were set against the tags players vote for on osu! (December 2026): what they
- * call jumps or streams lands there, and mixed maps stay out of both.
+ * call jumps or streams lands there, and mixed maps stay out of both. Tech and alt were set
+ * the same way on 768 maps (January 2027).
  */
 export function styleScores(profile: PatternProfile, names?: { version?: string; tags?: string }, rate = 1): StyleScores {
   const p = profile;
@@ -140,18 +185,11 @@ export function styleScores(profile: PatternProfile, names?: { version?: string;
     (0.85 + 0.15 * ramp(p.jumpSpacing, 4.5, 6.5)) *
     clamp(1 - mixed);
 
-  const shortChains = p.burstShare + 0.5 * p.doubleShare;
-  const alt = ramp(shortChains, 0.2, 0.4) * ramp(bpm, 160, 190) * (1 - ramp(p.streamShare, 0.35, 0.6));
+  const alt = alternating(p);
 
   const unevenRhythm = 0.5 * ramp(p.irregularShare, 0.06, 0.2) + 0.5 * ramp(p.rhythmEntropy, 1.9, 2.3);
   const fingercontrol =
     unevenRhythm * ramp(p.burstShare + p.doubleShare, 0.15, 0.35) * (1 - ramp(bpm, 200, 230)) * (1 - 0.5 * ramp(p.streamShare, 0.4, 0.7));
-
-  const tech = clamp(
-    (0.4 * ramp(p.sliderShare, 0.3, 0.5) + 0.3 * ramp(p.svChanges, 15, 60) + 0.3 * ramp(p.rhythmEntropy, 1.8, 2.2)) *
-      (1 - 0.7 * ramp(p.streamShare, 0.3, 0.6)) +
-      0.3 * mixed * ramp(p.jumpShare, 0.3, 0.5),
-  );
 
   // Hybrid: real jumps mixed with streams, bursts or sliders, without being clearly
   // a jump map or a stream map. Easy maps with little of either stay without a type.
@@ -159,6 +197,8 @@ export function styleScores(profile: PatternProfile, names?: { version?: string;
     (1 - Math.max(jump, streamCore)) *
     ramp(p.jumpShare + streamMass, 0.3, 0.5) *
     ramp(p.jumpShare, 0.12, 0.25);
+
+  const tech = clamp(stream >= MAIN_MIN && stream >= hybrid ? streamTech(p) : mixedTech(p));
 
   // Hybrid leanings, shown as the Jump and Stream tags of a hybrid map (both can apply).
   const hjump = ramp(p.jumpShare, 0.25, 0.45);
@@ -205,12 +245,17 @@ function isMixed(scores: StyleScores): boolean {
 }
 
 /**
- * Secondary tags of the main type: speed for streams; for hybrids, every tag that fits
- * (jump, stream, tech, alt, fingercontrol), strongest first.
+ * Secondary tags of the main type: speed and tech for streams; for hybrids, every tag that
+ * fits (jump, stream, tech, alt, fingercontrol), strongest first.
  */
 export function secondaryStyles(scores: StyleScores, main: MainStyle | null = primaryStyle(scores)): SecondaryStyle[] {
   if (main == null || main === "jump") return [];
-  return SECONDARY_STYLES.filter((style) => PARENT_STYLE[style] === main && scores[style] >= 0.55).sort((x, y) => scores[y] - scores[x]);
+  return SECONDARY_STYLES.filter((style) => belongs(style, main) && scores[style] >= 0.55).sort((x, y) => scores[y] - scores[x]);
+}
+
+/** A stream map whose streams are tech: it comes after the plain ones in a list of streams. */
+export function isTechStream(scores: StyleScores): boolean {
+  return scores.tech >= 0.55 && primaryStyle(scores) === "stream";
 }
 
 /** Clock rate of a mod list: DT and NC 1.5, HT and DC 0.75. */
@@ -249,7 +294,7 @@ export function matchesStyleScores(scores: StyleScores, wanted: MapStyle): boole
     return value >= MAIN_MIN && value >= 0.75 * max;
   }
   // A tag needs its main type; a map can carry several tags.
-  return matchesStyleScores(scores, PARENT_STYLE[wanted]) && value >= 0.55;
+  return value >= 0.55 && MAIN_STYLES.some((main) => belongs(wanted, main) && matchesStyleScores(scores, main));
 }
 
 /** Scores guessed from metadata only, before the .osu file is read. */

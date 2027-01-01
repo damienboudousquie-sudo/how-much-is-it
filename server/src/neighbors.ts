@@ -292,6 +292,79 @@ export function mostPlayed(mode: Mode, pp: number, limit: number): { players: nu
   return { players: near.length, ppMin, ppMax, maps };
 }
 
+/* ---------- maps in the tops, for the farm value ---------- */
+
+/** Fewer collected players than this say nothing about the maps nobody has. */
+const ENOUGH_PLAYERS = 1000;
+/** Players of a close level are counted together: at least this many, and at least 10 % of pp apart. */
+const GROUP_PLAYERS = 150;
+const GROUP_WIDTH = 1.1;
+const shared = new Map<Mode, { at: number; shares: Map<string, number> }>();
+const counting = new Set<Mode>();
+
+/** HD changes nothing to what makes a map worth farming: plays with and without it count together. */
+export function farmKey(beatmapId: number, combo: string): string {
+  return `${beatmapId}:${combo.replace("HD", "") || "NM"}`;
+}
+
+/** Groups of players one after the other, lowest pp first. */
+function levelGroups(all: readonly { id: number; pp: number }[]): number[][] {
+  const groups: number[][] = [];
+  let group: number[] = [];
+  let from = 0;
+  for (const { id, pp } of all) {
+    if (group.length >= GROUP_PLAYERS && pp >= from * GROUP_WIDTH) {
+      groups.push(group);
+      group = [];
+    }
+    if (group.length === 0) from = pp;
+    group.push(id);
+  }
+  // The few highest players go with the group below.
+  if (group.length < GROUP_PLAYERS && groups.length > 0) groups[groups.length - 1]!.push(...group);
+  else if (group.length > 0) groups.push(group);
+  return groups;
+}
+
+async function countTops(mode: Mode): Promise<Map<string, number>> {
+  const shares = new Map<string, number>();
+  const { players } = store(mode);
+  let read = 0;
+  for (const group of levelGroups(totalsOf(mode))) {
+    const counts = new Map<string, number>();
+    for (const id of group) {
+      for (const [beatmapId, combo] of players.get(id)?.plays ?? []) {
+        const key = farmKey(beatmapId, combo);
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+      // More than a million plays: a few hundred players at a time, so that visitors do not wait.
+      read += 1;
+      if (read % 300 === 0) await new Promise((resolve) => setImmediate(resolve));
+    }
+    for (const [key, count] of counts) {
+      const share = count / group.length;
+      if (count >= 3 && share > (shares.get(key) ?? 0)) shares.set(key, share);
+    }
+  }
+  return shares;
+}
+
+/**
+ * For each map + mods (see farmKey), the share of players who have it in their top 100, at the
+ * level where it is the most common. Null while too few players are collected, or while the
+ * first count is running; later ones run behind the last.
+ */
+export function topShares(mode: Mode): ReadonlyMap<string, number> | null {
+  const kept = shared.get(mode);
+  if ((!kept || Date.now() - kept.at > TOTALS_TTL_MS) && !counting.has(mode) && store(mode).players.size >= ENOUGH_PLAYERS) {
+    counting.add(mode);
+    void countTops(mode)
+      .then((shares) => shared.set(mode, { at: Date.now(), shares }))
+      .finally(() => counting.delete(mode));
+  }
+  return kept?.shares ?? null;
+}
+
 const MOST_PRESENT = 20_000;
 let present: { at: number; list: { id: number; mode: Mode }[] } | null = null;
 
@@ -439,6 +512,7 @@ export function startNeighbourCrawler(): void {
   started = true;
   // Now rather than while the first visitor waits.
   for (const mode of MODES) indexOf(store(mode));
+  topShares("osu");
   const loop = async () => {
     try {
       await tick();

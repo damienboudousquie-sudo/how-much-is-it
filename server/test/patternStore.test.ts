@@ -8,8 +8,8 @@ const FIELDS = [
   "objects", "bpm", "streamShare", "burstShare", "doubleShare", "longestStream", "streamSpacing", "jumpShare",
   "jumpSpacing", "speedShare", "sliderShare", "irregularShare", "rhythmEntropy", "svChanges", "drain",
 ];
-/** A row with only what the tests look at: the BPM, and the objects for how dense it is. */
-const row = (id: number, bpm: number, objects = 400) => [id, objects, bpm, 0, 0, 0, 0, 0, 0.1, 5, 0, 0.3, 0, 1.5, 0, 100];
+/** A row with only what the tests look at: the BPM, the objects for how dense it is, and the share of jumps. */
+const row = (id: number, bpm: number, objects = 400, jumps = 0.8) => [id, objects, bpm, 0, 0, 0, 0, 0, jumps, 5, 0, 0.3, 0, 1.5, 0, 100];
 
 /** Every 1/4 is a full jump, on a song written at 89 BPM. */
 function wideSlowMap(): string {
@@ -115,6 +115,23 @@ describe("maps read before the last change", () => {
     expect(store.staleCount()).toBe(2);
     expect(store.getProfile(1)?.bpm).toBe(89);
     expect(store.analyzeStale()).toBe(2);
+  });
+
+  it("reads again the maps that may be Tech or Alt, not the jump maps nor the easy ones", async () => {
+    const store = await start({ v: 3, rev: 2, stale: [], fields: FIELDS, rows: [row(1, 180, 400, 0.2), row(2, 180, 400, 0.8), row(3, 180, 150, 0.2)] });
+    files.set(1, wideSlowMap());
+    // Not measured yet is not the same as none.
+    expect(store.getProfile(1)?.cutShare).toBeUndefined();
+    expect(store.staleCount()).toBe(1);
+    const saved = JSON.parse(gunzipSync(await store.exportPacked()).toString("utf8"));
+    const again = await start({ v: 3, rev: 2, fields: FIELDS, rows: [] }, saved);
+    expect(again.getProfile(1)?.cutShare).toBeUndefined();
+    expect(again.getProfile(1)?.drain).toBe(100);
+    expect(again.analyzeStale()).toBe(1);
+    await vi.waitFor(() => expect(again.staleCount()).toBe(0));
+    expect(asked).toEqual([1]);
+    expect(again.getProfile(1)?.cutShare).toBeTypeOf("number");
+    expect(again.getProfile(1)?.flowShare).toBeTypeOf("number");
   });
 
   it("leaves files written since alone", async () => {

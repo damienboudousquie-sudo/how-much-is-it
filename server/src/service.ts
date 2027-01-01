@@ -33,6 +33,7 @@ import { parseOsuText } from "./osuFile";
 import { apiKeyConfigured, chipsFrom, getBeatmapset, pickBeatmap, searchBeatmaps, type RemoteSet } from "./osuApi";
 import { tr } from "./locale";
 import { Lru } from "./lru";
+import { comboKey, farmKey, topShares } from "./neighbors";
 import { analyzeLater, analyzeNow, forgetProfile, getProfile, rememberProfile } from "./patternStore";
 import { coverFor, loadRangeMaps, loadTextMaps, type PpDbMap } from "./ppDb";
 import { calculatePlay } from "./pp";
@@ -178,6 +179,8 @@ interface Candidate {
   bpm: number | null;
   ar: number | null;
   hint: number;
+  /** See topShares; null when not known. */
+  topShare: number | null;
   farm: number;
 }
 
@@ -190,7 +193,7 @@ function read(map: PpDbMap, osu: boolean, rate: number): Pick<Candidate, "scores
 
 function candidate(map: PpDbMap, osu: boolean, rate = modRate(modsInCombo(map.mods)), farm = 0): Candidate {
   const { scores, known, purity } = read(map, osu, rate);
-  return { map, scores, known, purity, pp: map.pp, stars: map.stars, lengthSeconds: map.lengthSeconds, bpm: map.bpm, ar: map.ar, hint: map.hint, farm };
+  return { map, scores, known, purity, pp: map.pp, stars: map.stars, lengthSeconds: map.lengthSeconds, bpm: map.bpm, ar: map.ar, hint: map.hint, topShare: null, farm };
 }
 
 /**
@@ -206,6 +209,16 @@ function keep(candidate: Candidate, input: DiscoverRequest, strict: boolean): bo
 }
 
 function rank(list: Candidate[], input: DiscoverRequest): Candidate[] {
+  // Measured on osu! (standard) only.
+  const tops = input.mode === "osu" ? topShares("osu") : null;
+  if (tops) {
+    const combos = new Map<string, string>();
+    for (const item of list) {
+      let combo = combos.get(item.map.mods);
+      if (combo == null) combos.set(item.map.mods, (combo = comboKey(modsInCombo(item.map.mods))));
+      item.topShare = tops.get(farmKey(item.map.beatmapId, combo)) ?? 0;
+    }
+  }
   const farms = farmScores(list, input.styles);
   list.forEach((item, index) => {
     item.farm = farms[index]!;

@@ -123,6 +123,29 @@ describe("collected tops", () => {
     expect(saved.players["1"]!.plays).toHaveLength(50);
   });
 
+  it("counts who has a map in their top, at the level where it is the most common", async () => {
+    const { addPlayer, farmKey, topShares } = await import("../src/neighbors");
+    const play = (beatmapId: number, mods: string[], pp: number) => ({ beatmapId, mods, pp });
+    const filler = (id: number, pp: number) => Array.from({ length: 20 }, (_, index) => play(100_000 + id * 20 + index, [], pp - index));
+    for (let id = 1; id <= 999; id += 1) {
+      const strong = id > 500;
+      // Half of the strong players have map 1 with DT, some of them with HD on top; weak ones have map 2.
+      const own = strong ? (id % 2 ? [play(1, id % 4 === 1 ? ["HD", "DT"] : ["DT"], 600)] : []) : id % 10 === 0 ? [play(2, [], 200)] : [];
+      addPlayer("osu", id, [...own, ...filler(id, strong ? 590 : 190)] as never);
+    }
+    // Too few players to say that nobody has a map.
+    expect(topShares("osu")).toBeNull();
+    addPlayer("osu", 1000, filler(1000, 590) as never);
+    await vi.waitFor(() => expect(topShares("osu")).not.toBeNull());
+    const shares = topShares("osu")!;
+    expect(shares.get(farmKey(1, "HDDT"))).toBeGreaterThan(0.45);
+    expect(shares.get(farmKey(1, "DT"))).toBe(shares.get("1:DT"));
+    expect(shares.get(farmKey(2, "HD"))).toBeCloseTo(0.1, 1);
+    expect(shares.has("1:NM")).toBe(false);
+    // One player alone with a map is not a farm map.
+    expect(shares.has(`${100_000 + 20 * 7}:NM`)).toBe(false);
+  });
+
   it("reads Daycore as Half Time", async () => {
     const { comboKey } = await import("../src/neighbors");
     const { comboOf } = await import("../src/recommend");

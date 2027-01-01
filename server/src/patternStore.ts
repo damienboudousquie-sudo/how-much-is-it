@@ -3,7 +3,7 @@ import { rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { gunzipSync, gzip } from "node:zlib";
 import { promisify } from "node:util";
-import type { PatternProfile } from "@osu-pp/shared";
+import { primaryStyle, styleScores, type PatternProfile } from "@osu-pp/shared";
 import { fetchBeatmapText, sourcesBackAt } from "./beatmapCache";
 import { repoRoot } from "./env";
 import { AppError } from "./errors";
@@ -31,8 +31,10 @@ const OLD_FILE = join(DIR, `patterns-v${PATTERN_VERSION}.json`);
 export const SEED_FILE = join(repoRoot, "data", "patterns-seed.json.gz");
 /** Downloads in parallel. Three sources share the load (see beatmapCache). */
 const CONCURRENCY = Number(process.env.ANALYSIS_CONCURRENCY) || 16;
-/** 2: slow songs whose wide 1/4 are jumps. */
-const REVISION = 2;
+/** 2: slow songs whose wide 1/4 are jumps. 3: how uneven the movement is, for the Tech and Alt tags. */
+const REVISION = 3;
+/** Objects per second under which a map is too easy to carry those tags: half the catalogue, left as it is. */
+const MIN_DENSITY = 2.5;
 /** 0 marks a map that cannot be analysed (not osu! standard, too short, gone). */
 type Entry = PatternProfile | 0;
 
@@ -42,7 +44,19 @@ const gzipAsync = promisify(gzip);
 const FIELDS = [
   "objects", "bpm", "streamShare", "burstShare", "doubleShare", "longestStream", "streamSpacing", "jumpShare",
   "jumpSpacing", "speedShare", "sliderShare", "irregularShare", "rhythmEntropy", "svChanges", "drain",
+  "chainSpacing", "cutShare", "kickShare", "speedChange", "flowShare",
 ] as const satisfies readonly (keyof PatternProfile)[];
+/** Added in revision 3: left out, not 0, while they are not measured. */
+const OPTIONAL = new Set<keyof PatternProfile>(["chainSpacing", "cutShare", "kickShare", "speedChange", "flowShare"]);
+
+const densityOf = (entry: PatternProfile): number => entry.objects / Math.max(1, entry.drain);
+
+/** What changed since `revision` matters for this map: it has to be read again. */
+function outdated(profile: PatternProfile, revision: number): boolean {
+  if (revision < 2 && profile.bpm <= SLOW_BPM) return true;
+  // Jump maps have neither tag.
+  return revision < 3 && densityOf(profile) >= MIN_DENSITY && primaryStyle(styleScores(profile)) !== "jump";
+}
 
 interface Packed {
   v: number;
@@ -51,19 +65,19 @@ interface Packed {
   /** Maps of an older revision, still to be read again. */
   stale?: number[];
   fields: readonly string[];
-  rows: (number[] | [number, 0])[];
+  rows: ((number | null)[] | [number, 0])[];
 }
 
 function encode(entries: Iterable<[number, Entry]>): Packed {
   const rows: Packed["rows"] = [];
-  for (const [id, entry] of entries) rows.push(entry === 0 ? [id, 0] : [id, ...FIELDS.map((field) => entry[field])]);
+  for (const [id, entry] of entries) rows.push(entry === 0 ? [id, 0] : [id, ...FIELDS.map((field) => entry[field] ?? null)]);
   return { v: PATTERN_VERSION, rev: REVISION, stale: [...stale], fields: FIELDS, rows };
 }
 
 function decodeInto(target: Map<number, Entry>, packed: Packed): number {
   if (packed.v !== PATTERN_VERSION || !Array.isArray(packed.rows) || !Array.isArray(packed.fields)) return 0;
   const fields = packed.fields as (keyof PatternProfile)[];
-  const current = (packed.rev ?? 1) >= REVISION;
+  const revision = packed.rev ?? 1;
   const waiting = new Set(packed.stale ?? []);
   let count = 0;
   for (const row of packed.rows) {
@@ -75,10 +89,11 @@ function decodeInto(target: Map<number, Entry>, packed: Packed): number {
     } else {
       const profile = { v: PATTERN_VERSION } as PatternProfile;
       fields.forEach((field, index) => {
-        (profile as unknown as Record<string, number>)[field] = row[index + 1] ?? 0;
+        const value = row[index + 1];
+        if (value != null || !OPTIONAL.has(field)) (profile as unknown as Record<string, number>)[field] = value ?? 0;
       });
       target.set(id, profile);
-      if (current ? waiting.has(id) : profile.bpm <= SLOW_BPM) stale.add(id);
+      if (waiting.has(id) || outdated(profile, revision)) stale.add(id);
       else stale.delete(id);
     }
     count += 1;
@@ -330,7 +345,7 @@ export function analyzeEventually(ids: Iterable<number>): number {
 export function analyzeStale(): number {
   const density = (id: number) => {
     const entry = load().get(id);
-    return entry ? entry.objects / Math.max(1, entry.drain) : 0;
+    return entry ? densityOf(entry) : 0;
   };
   load();
   return enqueue([...stale].sort((a, b) => density(b) - density(a)), "scan").length;

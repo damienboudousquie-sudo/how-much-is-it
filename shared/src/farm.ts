@@ -1,4 +1,4 @@
-import { effectiveStyles, isMainStyle, parentOf, primaryStyle, type ConcreteStyle, type StyleScores } from "./styles";
+import { effectiveStyles, isMainStyle, isTechStream, parentOf, primaryStyle, type ConcreteStyle, type StyleScores } from "./styles";
 
 /**
  * Farm maps give more pp than they cost. In practice:
@@ -6,7 +6,8 @@ import { effectiveStyles, isMainStyle, parentOf, primaryStyle, type ConcreteStyl
  * - a drain cheap to retry: under about 2 min 40 for jump maps, up to 5 min for stream maps,
  * - a lower star rating than other maps worth the same pp,
  * - at high pp, stream maps too: past about 550 pp they fill a good part of the tops,
- * - often anime TV sizes and cuts, and mappers known for farm sets.
+ * - often anime TV sizes and cuts, and mappers known for farm sets,
+ * - above all, players do have them in their top 100.
  *
  * The weights were set against what players of 2,000 to 13,000 pp have in their tops
  * (December 2026).
@@ -69,21 +70,26 @@ function clamp(value: number): number {
   return value < 0 ? 0 : value > 1 ? 1 : value;
 }
 
+/** What is left of the fit of a stream map whose streams are tech: it comes after the plain ones. */
+const TECH_STREAM = 0.5;
+
 /**
  * How well the map fits what the player wants to farm: the chosen types, or jump maps by
  * default, and stream maps as the pp rise (from 550 pp, fully at 700), so that both show.
  */
 export function typeFit(scores: StyleScores, wantedTypes: readonly ConcreteStyle[], purity: number | null = null, pp = 0): number {
   const wanted = effectiveStyles(wantedTypes);
+  const streams = isTechStream(scores) ? TECH_STREAM : 1;
   if (wanted.length > 0) {
     // Among stream maps, the ones that are only streams and bursts come first.
-    const pure = 0.55 + 0.45 * (purity ?? 0.7);
+    const pure = (0.55 + 0.45 * (purity ?? 0.7)) * streams;
     // A tag counts with its main type: a hybrid tagged tech is judged as hybrid and tech.
-    const fit = (style: ConcreteStyle) => (isMainStyle(style) ? scores[style] : (scores[style] + scores[parentOf(style)]) / 2);
+    const main = (style: ConcreteStyle) => (style === "tech" ? Math.max(scores.hybrid, scores.stream) : scores[parentOf(style)]);
+    const fit = (style: ConcreteStyle) => (isMainStyle(style) ? scores[style] : (scores[style] + main(style)) / 2);
     return Math.max(...wanted.map((style) => fit(style) * (style === "stream" || style === "speed" ? pure : 1)));
   }
   const against = Math.max(scores.stream, scores.speed, scores.tech, scores.fingercontrol);
-  return Math.max(0.15 + 0.85 * clamp(scores.jump - 0.4 * against), 0.8 * clamp((pp - 550) / 150) * scores.stream);
+  return Math.max(0.15 + 0.85 * clamp(scores.jump - 0.4 * against), 0.8 * clamp((pp - 550) / 150) * scores.stream * streams);
 }
 
 export interface FarmCandidate {
@@ -96,7 +102,17 @@ export interface FarmCandidate {
   known?: boolean;
   /** 0 to 1, see streamPurity; null when the map is not read yet. */
   purity?: number | null;
+  /** Share of players who have it in their top 100, at the level where it is the most common; null when not known. */
+  topShare?: number | null;
 }
+
+/**
+ * What real tops add to the farm value: they weigh a quarter of the order, the rest three.
+ * Added on top, so that a map nobody has yet keeps the value it had.
+ */
+const TOPS_BONUS = 1 / 3;
+/** A map 15 % of the players of a level have in their top is farmed as much as a map can be. */
+const FULL_SHARE = 0.15;
 
 /**
  * Type fit given to a map whose file is not read yet: the best case. An unread map can
@@ -129,7 +145,7 @@ export function farmScores(maps: readonly FarmCandidate[], wanted: readonly Conc
       0.33 * (map.known === false ? UNREAD_TYPE_FIT : typeFit(map.scores, wanted, map.purity ?? null, map.pp)) +
       0.17 * lengthScore(map.lengthSeconds, styles) +
       0.1 * map.hint;
-    // Play counts are left out: they mostly measure how old a map is.
-    return Math.round(farm * 100);
+    // Play counts are left out: they mostly measure how old a map is. Tops do not.
+    return Math.round(clamp(farm + TOPS_BONUS * clamp((map.topShare ?? 0) / FULL_SHARE)) * 100);
   });
 }
