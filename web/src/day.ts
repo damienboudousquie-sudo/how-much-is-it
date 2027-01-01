@@ -1,4 +1,4 @@
-/** Date of the newest entry of Changelog.tsx, shown in the header (the page itself loads on demand). */
+/** Date of the newest entry of Changelog.tsx, shown in the "?" card (the page itself loads on demand). */
 export const LAST_UPDATE = "2027-01-01";
 
 export function formatDay(date: string, lang: string, year = true): string {

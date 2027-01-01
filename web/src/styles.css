@@ -2761,27 +2761,6 @@ button:disabled {
   margin-left: 0;
 }
 
-.top-updated {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 11px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  color: var(--muted);
-  font-size: 0.78rem;
-  font-weight: 700;
-  white-space: nowrap;
-  text-decoration: none;
-  transition: border-color 0.15s, color 0.15s;
-}
-
-.top-updated:hover {
-  border-color: var(--pink);
-  color: var(--text);
-}
-
 .changelog-page {
   max-width: 760px;
   margin: 22px auto 48px;
@@ -2858,8 +2837,7 @@ button:disabled {
 
 @media (max-width: 760px) {
   .top-contact-label,
-  .top-feedback span,
-  .top-updated-label {
+  .top-feedback span {
     display: none;
   }
 
@@ -3854,8 +3832,8 @@ a.stats-key:hover {
   overflow: visible;
 }
 
-/* Info card: the last line (unofficial + legal link) is quieter, and the gap
-   between the "?" and the card stays hoverable so the link can be reached. */
+/* Info card: the last lines (unofficial + legal link, last update) are quieter, and the gap
+   between the "?" and the card stays hoverable so the links can be reached. */
 .info-card::before {
   content: "";
   position: absolute;
@@ -4707,21 +4685,9 @@ a.stats-key:hover {
 
 /* ---------- phone header: everything fits on one line, down to 360 px ---------- */
 
-.day-short {
-  display: none;
-}
-
 @media (max-width: 560px) {
   .login-osu {
     min-height: 32px;
-  }
-
-  .day-full {
-    display: none;
-  }
-
-  .day-short {
-    display: inline;
   }
 
   .topbar {
@@ -4742,11 +4708,6 @@ a.stats-key:hover {
     gap: 2px;
   }
 
-  .top-updated {
-    padding: 0 8px;
-    font-size: 0.7rem;
-  }
-
   .top-feedback {
     padding: 0 7px;
   }
@@ -4755,8 +4716,7 @@ a.stats-key:hover {
 /* Tablets: the labels go first, then the site name, before anything is cut off. */
 @media (max-width: 940px) {
   .top-contact-label,
-  .top-feedback span,
-  .top-updated-label {
+  .top-feedback span {
     display: none;
   }
 

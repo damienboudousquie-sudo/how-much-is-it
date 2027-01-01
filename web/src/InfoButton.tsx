@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import { formatDay, LAST_UPDATE } from "./day";
 import { useI18n } from "./i18n";
-import { LEGAL_PATH } from "./route";
+import { CHANGELOG_PATH, LEGAL_PATH } from "./route";
+import { trackEvent } from "./track";
 
-/** A small "?" in the top-right corner: how the pp are computed, on hover or tap. */
+/** A small "?" in the top-right corner: how the pp are computed and the last update, on hover or tap. */
 export function InfoButton() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [pinned, setPinned] = useState(false);
   const box = useRef<HTMLDivElement>(null);
 
@@ -38,6 +40,19 @@ export function InfoButton() {
           {t.unofficial}{" "}
           <a href={LEGAL_PATH} onClick={() => setPinned(false)}>
             {t.legalLink}
+          </a>
+        </p>
+        <p className="info-legal">
+          {t.updatedOn}{" "}
+          <a
+            href={CHANGELOG_PATH}
+            title={t.changelogTitle}
+            onClick={() => {
+              setPinned(false);
+              trackEvent("changelog_open");
+            }}
+          >
+            {formatDay(LAST_UPDATE, lang)}
           </a>
         </p>
       </div>

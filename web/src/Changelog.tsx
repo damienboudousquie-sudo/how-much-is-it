@@ -4,7 +4,7 @@ import { useI18n } from "./i18n";
 
 /**
  * What changed on the site, newest first, in every language of the site (English when a
- * line is missing). The first entry's date is the "Updated" date in the header.
+ * line is missing). The first entry's date is the "Updated" date in the "?" card.
  */
 export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & { en: string[] } }[] = [
   {
