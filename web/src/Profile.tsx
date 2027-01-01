@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { MapStyle, Mode, ProfileChoke, ProfileInsights } from "@osu-pp/shared";
+import type { MapStyle, ProfileChoke, ProfileInsights } from "@osu-pp/shared";
 import { useAccount } from "./account";
 import { CopyLink } from "./CopyLink";
 import { Flag, countryName } from "./Flag";
@@ -11,6 +11,7 @@ import { formatAccuracy } from "./format";
 import { OsuLoader } from "./OsuLoader";
 import { ModBadges, StarPill } from "./Badges";
 import { fill, useI18n } from "./i18n";
+import { mapLink } from "./mapLink";
 import { ModeSwitch, usePlayerMode } from "./ModeSwitch";
 import { modeName, tierOf } from "./Recommend";
 import { trackEvent } from "./track";
@@ -355,13 +356,13 @@ export function PlayerCard(props: { data: ProfileInsights; own: boolean }) {
   );
 }
 
-function ChokeRow(props: { choke: ProfileChoke; place: number; onOpen: (choke: ProfileChoke) => void }) {
+function ChokeRow(props: { choke: ProfileChoke; place: number }) {
   const { t, lang } = useI18n();
   const { choke } = props;
   const number = (value: number) => Math.round(value).toLocaleString(lang);
   return (
     <li>
-      <button type="button" className="choke" onClick={() => props.onOpen(choke)}>
+      <a className="choke" {...mapLink({ id: choke.beatmapId, setId: choke.setId, mods: choke.mods })}>
         <span className="choke-place">{props.place}</span>
         <span className="choke-thumb" style={choke.setId ? { backgroundImage: `url(https://assets.ppy.sh/beatmaps/${choke.setId}/covers/list.jpg)` } : undefined} />
         <span className="choke-main">
@@ -388,12 +389,12 @@ function ChokeRow(props: { choke: ProfileChoke; place: number; onOpen: (choke: P
             +{choke.gain.toLocaleString(lang, { maximumFractionDigits: 1 })} pp
           </span>
         </span>
-      </button>
+      </a>
     </li>
   );
 }
 
-export function IfFc(props: { data: ProfileInsights; own: boolean; onOpen: (choke: ProfileChoke) => void }) {
+export function IfFc(props: { data: ProfileInsights; own: boolean }) {
   const { t, lang } = useI18n();
   const { data } = props;
   if (!data.ifFc) {
@@ -435,7 +436,7 @@ export function IfFc(props: { data: ProfileInsights; own: boolean; onOpen: (chok
           </div>
           <ol className="chokes">
             {chokes.map((choke, index) => (
-              <ChokeRow key={`${choke.beatmapId}-${choke.mods.join("")}`} choke={choke} place={index + 1} onOpen={props.onOpen} />
+              <ChokeRow key={`${choke.beatmapId}-${choke.mods.join("")}`} choke={choke} place={index + 1} />
             ))}
           </ol>
         </>
@@ -444,7 +445,7 @@ export function IfFc(props: { data: ProfileInsights; own: boolean; onOpen: (chok
   );
 }
 
-export function ProfilePage(props: { onOpen: (choke: ProfileChoke, mode: Mode) => void }) {
+export function ProfilePage() {
   const { t } = useI18n();
   const account = useAccount();
   const player = account.profile?.id ?? 0;
@@ -504,7 +505,7 @@ export function ProfilePage(props: { onOpen: (choke: ProfileChoke, mode: Mode) =
         <>
           <PlayerCard data={data} own />
           {data.history && <HistoryCharts history={data.history} own />}
-          <IfFc data={data} own onOpen={(choke) => props.onOpen(choke, data.mode ?? mode)} />
+          <IfFc data={data} own />
         </>
       ) : error ? (
         <p className="profile-error">{error}</p>

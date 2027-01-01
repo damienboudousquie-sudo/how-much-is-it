@@ -3,7 +3,7 @@ import type { StatsResponse } from "@osu-pp/shared";
 import { useAccount } from "./account";
 import { Flag as SiteFlag } from "./Flag";
 import { useI18n } from "./i18n";
-import { beatmapPath } from "./route";
+import { mapLink } from "./mapLink";
 
 /** A small flag picture: Windows draws no flag emoji, so emoji would show as two letters. */
 function Flag(props: { code: string }) {
@@ -347,7 +347,7 @@ export function StatsPage() {
                 {data.maps.map((map) => (
                   <li key={map.id}>
                     <span className="stats-bar" style={{ width: `${(map.value / Math.max(1, data.maps[0].value)) * 100}%` }} />
-                    <a className="stats-key" href={beatmapPath(map.id)}>
+                    <a className="stats-key" {...mapLink({ id: map.id })}>
                       {map.title || `#${map.id}`}
                     </a>
                     <span className="stats-value">{number(map.value)}</span>

@@ -33,10 +33,6 @@ import { PageBoundary } from "./Safety";
 const AutoPlayerPopup = lazy(() => import("./AutoPlayerPanel").then((module) => ({ default: module.AutoPlayerPopup })));
 const MapNeed = lazy(() => import("./Need").then((module) => ({ default: module.MapNeed })));
 
-export interface PlayPreset {
-  mods: string[];
-}
-
 /** What the list already knows about a map, shown at once while the full sheet loads. */
 export interface MapPreview {
   title: string;
@@ -115,7 +111,8 @@ function parseCount(text: string): number | null {
 export function BeatmapView(props: {
   id: number;
   setId?: number | null;
-  preset: PlayPreset | null;
+  /** The mods it opens with. */
+  mods: string[];
   preview: MapPreview | null;
   prefetched: LookupResponse | null;
   onOpen: (id: number, mode: Mode, setId?: number | null) => void;
@@ -123,11 +120,8 @@ export function BeatmapView(props: {
 }) {
   const { t, lang } = useI18n();
   const [data, setData] = useState<LookupResponse | null>(null);
-  const [mods, setMods] = useState<string[]>(() => props.preset?.mods ?? []);
-  const [clockRate, setClockRate] = useState<number | null>(() => {
-    const mods = props.preset?.mods ?? [];
-    return rateKind(mods) ? defaultClockRate(mods) : null;
-  });
+  const [mods, setMods] = useState<string[]>(props.mods);
+  const [clockRate, setClockRate] = useState<number | null>(() => defaultClockRate(props.mods));
   const [accuracyText, setAccuracyText] = useState("100");
   const [missesText, setMissesText] = useState("0");
   const [endsText, setEndsText] = useState("0");
@@ -339,7 +333,7 @@ export function BeatmapView(props: {
                 tags: types.slice(1),
               })}
             />
-            {score && <PlayerBadges beatmapId={meta.beatmapId} mode={meta.mode} pp={curve[0]?.pp ?? score.pp} />}
+            {score && <PlayerBadges hit={{ beatmapId: meta.beatmapId, mode: meta.mode, pp: score.pp }} ss={curve[0]?.pp} />}
           </p>
           {pattern && (
             <p className="pattern">

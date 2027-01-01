@@ -73,6 +73,8 @@ let player = 0;
 const seenKey = () => `osu-pp-lookup:friends-seen:${player}`;
 const sinceKey = () => `osu-pp-lookup:friends-since:${player}`;
 const hiddenKey = () => `osu-pp-lookup:friends-hidden:${player}`;
+/** The arrivals a sound has already announced, in any tab of the site. */
+const toldKey = () => `osu-pp-lookup:friends-told:${player}`;
 
 function readSet(key: string): Set<string> | null {
   const saved = readJson<unknown>(key, null);
@@ -127,14 +129,18 @@ function receive(data: FriendsResponse): void {
     if (arrived.length > 0) playArrivals(arrivedPassed, arrived.length - arrivedPassed);
     return;
   }
-  const unread = arrived.length;
   // While the tops are still being read, the count goes up without a sound: one at the end is enough.
-  if (data.pending === 0 && unread > heard) playArrivals(Math.min(arrivedPassed, unread - heard), Math.max(0, unread - heard - arrivedPassed));
-  if (data.pending === 0) heard = unread;
-  set({ data, unread });
+  if (data.pending === 0) {
+    const told = readSet(toldKey()) ?? new Set();
+    const untold = arrived.filter((key) => !heard.has(key) && !told.has(key));
+    const untoldPassed = untold.filter((key) => passed.has(key)).length;
+    if (untold.length > 0 && playArrivals(untoldPassed, untold.length - untoldPassed)) writeJson(toldKey(), arrived);
+    heard = new Set(arrived);
+  }
+  set({ data, unread: arrived.length });
 }
-/** What the menu's count was when a sound last played for it. */
-let heard = 0;
+/** What the menu counted when this tab last had a sound to play for it. */
+let heard: ReadonlySet<string> = new Set();
 
 async function load(how: "page" | "fresh" | "quiet"): Promise<void> {
   const mine = ++turn;
@@ -188,7 +194,7 @@ export function useFriendsWatch(): void {
   useEffect(() => {
     player = id;
     turn += 1;
-    heard = 0;
+    heard = new Set();
     quietFillings = 0;
     missed = false;
     window.clearTimeout(timer);
@@ -226,7 +232,7 @@ export function useFriendsPage(): void {
     }
     return () => {
       watching = false;
-      heard = 0;
+      heard = new Set();
       // Just after, not at once: React may close and open the page again in the same breath.
       closing = window.setTimeout(() => set({ fresh: new Set(), unread: 0, error: null }));
     };

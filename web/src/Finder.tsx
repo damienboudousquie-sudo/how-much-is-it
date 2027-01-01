@@ -32,15 +32,16 @@ import { useAccount } from "./account";
 import { PinButton, PlayerBadges, pinSource } from "./Marks";
 import { togglePreview, usePreviewPlaying } from "./audioPreview";
 import { ModBadges, StarPill } from "./Badges";
-import { formatBpm, formatCount, formatLength, formatPp, formatStat, plainClick } from "./format";
+import { formatBpm, formatCount, formatLength, formatPp, formatStat } from "./format";
 import { fill, useI18n } from "./i18n";
 import { CopyLink } from "./CopyLink";
 import { ModFilters } from "./ModFilters";
 import { addPage, hitKey, updateShown } from "./results";
-import { beatmapPath } from "./route";
+import { mapLink } from "./mapLink";
 import { fromQuery, toQuery } from "./share";
 import { readJson, writeJson } from "./storage";
-import { WorthAhead, WorthBar, WorthLine } from "./Worth";
+import { useCardWorth, WorthAhead, WorthBar, WorthLine } from "./Worth";
+import { ssPp } from "./worthStore";
 
 const SETTINGS_KEY = "osu-pp-lookup:finder";
 const PRESETS: [number, number][] = [
@@ -185,7 +186,7 @@ const FIRST = 10;
 const MORE = 20;
 
 /** Kept on the other pages too, hidden: there, nothing of it is drawn again. */
-export const Finder = memo(function Finder(props: { mode: Mode; onMode: (mode: Mode) => void; onOpen: (hit: DiscoverHit) => void }) {
+export const Finder = memo(function Finder(props: { mode: Mode; onMode: (mode: Mode) => void }) {
   const { t } = useI18n();
   const account = useAccount();
   const [settings, setSettings] = useState<Settings>(readSettings);
@@ -629,7 +630,7 @@ export const Finder = memo(function Finder(props: { mode: Mode; onMode: (mode: M
           // While a new search runs, the previous results stay in place, slightly dimmed.
           <div className={status.kind === "loading" ? "map-list stale" : "map-list"} aria-busy={status.kind === "loading"} data-testid="finder-results">
             {listed.slice(0, shown).map((hit, index) => (
-              <MapCard key={hitKey(hit)} hit={hit} rank={index + 1} showRank={sort[0]?.key === "farm"} onOpen={props.onOpen} />
+              <MapCard key={hitKey(hit)} hit={hit} rank={index + 1} showRank={sort[0]?.key === "farm"} />
             ))}
           </div>
         )
@@ -691,14 +692,18 @@ export const MapCard = memo(function MapCard(props: {
   rank: number;
   showRank: boolean;
   hideFarm?: boolean;
-  onOpen: (hit: DiscoverHit) => void;
   /** Shown in place of the farm score. */
   note?: ReactNode;
   /** Adds the "not for me" button and menu entry: Maps for you only. */
   onDrop?: (hit: DiscoverHit) => void;
 }) {
   const { t } = useI18n();
-  const { hit } = props;
+  const worth = useCardWorth(props.hit);
+  const ss = ssPp(worth.map);
+  // The list comes with the pp of a catalogue that lags behind osu!'s: ours, the ones of the map's page, take their place.
+  const hit = useMemo(() => (ss == null ? props.hit : { ...props.hit, pp: ss }), [props.hit, ss]);
+  const shownPp = formatPp(hit.pp);
+  const corrected = !worth.ready && shownPp !== formatPp(props.hit.pp);
   const account = useAccount();
   const [coverFailed, setCoverFailed] = useState(false);
   const tier = farmTier(hit.farm);
@@ -726,15 +731,10 @@ export const MapCard = memo(function MapCard(props: {
     <a
       ref={cardRef}
       className={`map${tier ? ` farm-${tier}` : ""}${mark ? ` marked-${mark}` : ""}`}
-      href={beatmapPath(hit.beatmapId)}
+      {...mapLink({ id: hit.beatmapId, setId: hit.beatmapsetId, mods: hit.mods }, hit)}
       onPointerEnter={() => prefetchMap(hit.beatmapId, hit.beatmapsetId)}
       onFocus={() => prefetchMap(hit.beatmapId, hit.beatmapsetId)}
       onTouchStart={() => prefetchMap(hit.beatmapId, hit.beatmapsetId)}
-      onClick={(event) => {
-        if (!plainClick(event)) return;
-        event.preventDefault();
-        props.onOpen(hit);
-      }}
     >
       {cover && <span className="map-bg" style={{ backgroundImage: `url(${cover})` }} aria-hidden="true" />}
       <span className="map-cover">
@@ -762,7 +762,7 @@ export const MapCard = memo(function MapCard(props: {
                 {t.styles[tag]}
               </span>
             ))}
-          <PlayerBadges beatmapId={hit.beatmapId} mode={hit.mode} pp={hit.expectedPp ?? hit.pp} gain={hit.gain} />
+          <PlayerBadges hit={hit} ss={ss} />
         </span>
         <span className="map-stats">
           <span title={t.length}>{formatLength(hit.lengthSeconds)}</span>
@@ -796,8 +796,8 @@ export const MapCard = memo(function MapCard(props: {
         )}
         <PinButton beatmapId={hit.beatmapId} map={pinSource(hit)} canDrop={props.onDrop != null} />
         </span>
-        <span className="map-pp">
-          {formatPp(hit.pp)}
+        <span key={shownPp} className={corrected ? "map-pp is-exact" : "map-pp"}>
+          {shownPp}
           <small>pp</small>
         </span>
         {props.note}
@@ -812,7 +812,7 @@ export const MapCard = memo(function MapCard(props: {
           </span>
         )}
       </span>
-      <WorthLine beatmapId={hit.beatmapId} mode={hit.mode} mods={hit.mods} />
+      <WorthLine worth={worth} mode={hit.mode} />
     </a>
   );
 });

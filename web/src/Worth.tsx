@@ -98,16 +98,11 @@ function readAccuracy(raw: string): number | null {
   return raw.trim() && Number.isFinite(value) && value >= WORTH_MIN_ACC && value <= 100 ? Math.round(value * 10) / 10 : null;
 }
 
-/**
- * The last line of a map card: the pp of the score in mind, and what it adds to the player's
- * total. Its height never changes, so that the list does not move while the figures arrive.
- */
-export function WorthLine(props: { beatmapId: number; mode: Mode; mods: readonly string[] }) {
-  const { t } = useI18n();
-  const score = useScore();
+/** The pp of a card's map, asked for when the visitor gets close to its WorthLine. */
+export function useCardWorth(target: WorthTarget) {
   const line = useRef<HTMLSpanElement>(null);
   /** Ready before the card, thanks to WorthAhead: drawn with it. */
-  const [ready] = useState(() => worthReady(props));
+  const [ready] = useState(() => worthReady(target));
   const [near, setNear] = useState(ready);
   // Maps far down the list are not calculated until the visitor gets close to them.
   useEffect(() => {
@@ -116,7 +111,17 @@ export function WorthLine(props: { beatmapId: number; mode: Mode; mods: readonly
     observer.observe(line.current);
     return () => observer.disconnect();
   }, [near]);
-  const map = useWorth(near ? props : null);
+  return { line, ready, map: useWorth(near ? target : null) };
+}
+
+/**
+ * The last line of a map card: the pp of the score in mind, and what it adds to the player's
+ * total. Its height never changes, so that the list does not move while the figures arrive.
+ */
+export function WorthLine(props: { worth: ReturnType<typeof useCardWorth>; mode: Mode }) {
+  const { t } = useI18n();
+  const score = useScore();
+  const { line, ready, map } = props.worth;
   const verdict = useVerdict(map, props.mode, score.accuracy, score.misses);
 
   return (

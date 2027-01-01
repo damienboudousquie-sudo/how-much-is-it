@@ -30,6 +30,18 @@ export const DiceIcon = () => (
   </Icon>
 );
 
+export const BackIcon = () => (
+  <Icon>
+    <path d="M14.5 5.5 8 12l6.5 6.5" />
+  </Icon>
+);
+
+export const ForwardIcon = () => (
+  <Icon>
+    <path d="M9.5 5.5 16 12l-6.5 6.5" />
+  </Icon>
+);
+
 export const FriendsIcon = () => (
   <Icon>
     <circle cx="8.5" cy="8" r="3.7" />

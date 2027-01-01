@@ -2,6 +2,7 @@ import {
   emptyFilters,
   emptyRanges,
   FINDER_MODS,
+  isTechStream,
   matchingCombos,
   modRate,
   modsInCombo,
@@ -260,6 +261,8 @@ export async function recommendFor(account: PlayerAccount, skip: ReadonlySet<num
   type Group = "jump" | "stream" | "hybrid";
   interface Read {
     group: Group;
+    /** A stream map whose streams are tech. */
+    tech: boolean;
     combo: string;
     tags: ConcreteStyle[];
     length: number | null;
@@ -275,6 +278,7 @@ export async function recommendFor(account: PlayerAccount, skip: ReadonlySet<num
       const info = await within(topDeadline, ssInfo(play.beatmapId, play.mods.filter((mod) => mod !== "CL"), mode));
       reads.push({
         group: main,
+        tech: scores != null && isTechStream(scores),
         combo: comboOf(play.mods).join("") || "NM",
         tags: scores && main === "hybrid" ? secondaryStyles(scores, main) : [],
         length: info?.length ?? null,
@@ -337,6 +341,8 @@ export async function recommendFor(account: PlayerAccount, skip: ReadonlySet<num
       group,
       combos,
       styles,
+      /** Share of the player's own stream maps whose streams are tech. */
+      tech: mine.length ? mine.filter((read) => read.tech).length / mine.length : 0,
       length: median(mine.map((read) => read.length)),
       bpm: group === "stream" && standard ? median(mine.map((read) => read.bpm)) : null,
     };
@@ -349,6 +355,12 @@ export async function recommendFor(account: PlayerAccount, skip: ReadonlySet<num
     if (target.length && hit.lengthSeconds) value *= Math.exp(-Math.abs(Math.log(hit.lengthSeconds / target.length)) / 0.35);
     if (target.bpm && hit.bpm) value *= Math.exp(-Math.abs(hit.bpm - target.bpm) / 18);
     return value;
+  }
+
+  /** Tech streams are for players who have some in their top: three in ten of their stream maps, and they count in full. */
+  function streamTaste(hit: DiscoverHit, target: (typeof plan)[number]): number {
+    if (hit.style !== "stream" || target.group !== "stream" || !hit.tags.includes("tech")) return 1;
+    return 0.35 + 0.65 * Math.min(1, target.tech / 0.3);
   }
 
   // The FC range in three slices, each searched on its own and given a third of each group:
@@ -432,12 +444,14 @@ export async function recommendFor(account: PlayerAccount, skip: ReadonlySet<num
   function consider(hit: DiscoverHit, comboShare: number, slice: number, target: (typeof plan)[number], estimated: boolean): void {
     const mark = marks[String(hit.beatmapId)];
     if (played.has(hit.beatmapId) || mark === "done" || mark === "no" || hit.pp < ssMin) return;
-    // What the player would really get, at their usual share of the SS pp.
+    // Maps are picked on what the player would really get, at their usual share of the SS pp.
     const gain = ppGain(plays, hit.beatmapId, hit.pp * ratio);
     if (gain <= 0) return;
     const sim = similarity(hit, target);
+    // A map hard for its pp must bring much more to be worth as much as a farm map.
+    const farm = 0.25 + 0.75 * (hit.farm / 100);
     // Maps that close players have in their top count up to three times as much.
-    const score = gain * (0.5 + hit.farm / 200) * (0.6 + 0.4 * comboShare) * (0.2 + 0.8 * sim) * (1 + 2 * neighbourOf(hit)) * dislikeFactor(hit, disliked);
+    const score = gain * farm * streamTaste(hit, target) * (0.6 + 0.4 * comboShare) * (0.2 + 0.8 * sim) * (1 + 2 * neighbourOf(hit)) * dislikeFactor(hit, disliked);
     const previous = picked.get(hit.beatmapId);
     if (previous && previous.score >= score) return;
     picked.set(hit.beatmapId, { ...hit, gain, score, slice, group: target.group, sim });
@@ -521,7 +535,8 @@ export async function recommendFor(account: PlayerAccount, skip: ReadonlySet<num
   const results = chosen
     .sort((a, b) => b.sim - a.sim || b.pp - a.pp)
     .slice(0, RESULTS)
-    .map(({ score: _score, slice: _slice, group: _group, sim: _sim, ...hit }) => hit);
+    // Shown next to these pp, the gain is the one of the SS too.
+    .map(({ score: _score, slice: _slice, group: _group, sim: _sim, ...hit }) => ({ ...hit, gain: ppGain(plays, hit.beatmapId, hit.pp) }));
   return {
     profile: player,
     ppMin: ssMin,

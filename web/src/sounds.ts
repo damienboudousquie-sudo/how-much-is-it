@@ -114,8 +114,10 @@ export const playClear = () => play("clear");
 /** A card put away. */
 export const playTap = () => play("tap");
 
-/** What has just arrived, friends who passed the player first. */
-export function playArrivals(passed: number, news: number): void {
+/** What has just arrived, friends who passed the player first. False when the browser lets nothing be heard yet. */
+export function playArrivals(passed: number, news: number): boolean {
+  if (!open()) return false;
   if (passed > 0) play("passed");
   if (news > 0) play("news", passed > 0 ? AFTER_PASSED_S : 0);
+  return true;
 }

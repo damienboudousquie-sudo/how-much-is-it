@@ -1,9 +1,9 @@
-import { readUser, type Mode } from "@osu-pp/shared";
+import { readUser, sanitizeMods, type Mode } from "@osu-pp/shared";
 
 /** The pages, and their addresses: how-much-is-it.com/b/129891, /u/TYROOOO, /popular… */
 export type AppRoute =
   | { page: "maps"; mode: Mode }
-  | { page: "beatmap"; id: number }
+  | { page: "beatmap"; id: number; mods: string[] }
   | { page: "player"; name: string }
   | { page: "compare"; a: string; b: string }
   | { page: "popular" | "random" | "friends" | "players" | "foryou" | "replay" | "profile" | "pinned" | "feedback" | "stats" | "legal" | "privacy" | "terms" | "changelog" };
@@ -21,6 +21,11 @@ function beatmapId(value: string | undefined): number | null {
   return Number.isInteger(id) && id > 0 && id <= 2_147_483_647 ? id : null;
 }
 
+/** The mods of an address: /b/129891?mods=HDDT. Anything unknown is ignored. */
+function modsOf(search: string): string[] {
+  return sanitizeMods((new URLSearchParams(search).get("mods") ?? "").slice(0, 40).match(/.{2}/g) ?? [], "osu");
+}
+
 /** Addresses before the site had real ones: #/osu/b/123, #/mania/maps, #/profile, ?b=123. */
 function parseOld(hash: string, search: string): AppRoute | null {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
@@ -28,7 +33,7 @@ function parseOld(hash: string, search: string): AppRoute | null {
   if (simple) return { page: simple };
   if (isMode(parts[0]) && parts[1] === "maps") return { page: "maps", mode: parts[0] };
   const id = beatmapId(isMode(parts[0]) && parts[1] === "b" ? parts[2] : parts[0] === "b" ? parts[1] : (new URLSearchParams(search).get("b") ?? undefined));
-  return id != null ? { page: "beatmap", id } : null;
+  return id != null ? { page: "beatmap", id, mods: [] } : null;
 }
 
 export function parseRoute(location: { pathname: string; hash: string; search: string }): AppRoute {
@@ -39,7 +44,7 @@ export function parseRoute(location: { pathname: string; hash: string; search: s
   if (parts[0] === "maps") return { page: "maps", mode: isMode(parts[1]) ? parts[1] : "osu" };
   if (parts[0] === "b") {
     const id = beatmapId(parts[1]);
-    if (id != null) return { page: "beatmap", id };
+    if (id != null) return { page: "beatmap", id, mods: modsOf(location.search) };
   }
   if (parts[0] === "u") {
     const name = readUser(parts[1]);
@@ -72,8 +77,9 @@ export function mapsPath(mode: Mode): string {
   return mode === "osu" ? "/" : `/maps/${mode}`;
 }
 
-export function beatmapPath(id: number): string {
-  return `/b/${id}`;
+export function beatmapPath(id: number, mods: readonly string[] = []): string {
+  const known = sanitizeMods(mods, "osu").join("");
+  return `/b/${id}${known && `?mods=${known}`}`;
 }
 
 export function playerPath(name: string | number): string {
@@ -84,6 +90,7 @@ export function comparePath(a: string, b: string): string {
   return `/compare/${encodeURIComponent(a)}/${encodeURIComponent(b)}`;
 }
 
+/** The address of a page, without what it is shown with (the mods of a map). */
 export function pathOf(route: AppRoute): string {
   switch (route.page) {
     case "maps":

@@ -260,6 +260,7 @@
 }
 
 /* Figures that come after their card fade in; the ones ready before it are simply there. */
+.map-pp.is-exact,
 .map-worth.is-late > * {
   animation: worth-in 0.22s ease-out;
 }
@@ -1070,6 +1071,23 @@ button.rank-row:hover {
   animation: deal 0.38s cubic-bezier(0.25, 1.3, 0.45, 1);
 }
 
+.random-card.from-left,
+.random-card.from-right {
+  --from: 34px;
+  animation: step 0.24s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+.random-card.from-left {
+  --from: -34px;
+}
+
+@keyframes step {
+  from {
+    opacity: 0;
+    transform: translateX(var(--from));
+  }
+}
+
 @keyframes deal {
   from {
     opacity: 0;
@@ -1160,6 +1178,26 @@ button.rank-row:hover {
 
 .random-like b {
   color: var(--light);
+}
+
+.random-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.random-step {
+  flex: none;
+  width: 50px;
+  min-height: 50px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.random-step:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 
 .random-draw {

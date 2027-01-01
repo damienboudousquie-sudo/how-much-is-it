@@ -45,6 +45,9 @@ const NO_PLAYS: TopPlay[] = [];
 
 const AccountContext = createContext<AccountState | null>(null);
 
+/** A mark the server has just kept, told to the other tabs of the site. */
+type Shared = { player: number | undefined; id: string; mark: MapMark | null; pin: PinInfo | undefined };
+
 type Saved = { marks: Record<string, MapMark>; pins: Record<string, PinInfo> };
 
 async function putMarks(marks: Record<string, MapMark | null>, pins: Record<string, PinInfo> = {}, keepalive = false): Promise<Saved | null> {
@@ -116,7 +119,33 @@ export function AccountProvider(props: { children: ReactNode }) {
     };
   }, []);
 
-  // Marks made in another tab.
+  /** Shows a map as the server has it. */
+  const settle = useCallback((id: string, mark: MapMark | null, pin: PinInfo | undefined) => {
+    setMe((current) => {
+      if (!current) return current;
+      const [nextMarks, nextPins] = [{ ...current.marks }, { ...current.pins }];
+      delete nextMarks[id];
+      delete nextPins[id];
+      if (mark) nextMarks[id] = mark;
+      if (pin) nextPins[id] = pin;
+      return { ...current, marks: nextMarks, pins: nextPins };
+    });
+  }, []);
+
+  // Marks made in another tab: signed in, then in this browser only.
+  const tabs = useRef<BroadcastChannel | null>(null);
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel("osu-pp-lookup:marks");
+    channel.onmessage = ({ data }: MessageEvent<Shared>) => {
+      if (data.player === latest.current?.profile?.id && !waiting.current.has(data.id)) settle(data.id, data.mark, data.pin);
+    };
+    tabs.current = channel;
+    return () => {
+      tabs.current = null;
+      channel.close();
+    };
+  }, [settle]);
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       if (event.key === LOCAL_MARKS) setLocalMarks(readJson(LOCAL_MARKS, {}));
@@ -164,17 +193,6 @@ export function AccountProvider(props: { children: ReactNode }) {
         const turn = known.turn + 1;
         waiting.current.set(id, { ...known, turn });
         const newest = () => waiting.current.get(id)?.turn === turn;
-        /** Shows this map as the server has it. */
-        const settle = (kept: MapMark | null, pin: PinInfo | undefined) =>
-          setMe((current) => {
-            if (!current) return current;
-            const [nextMarks, nextPins] = [{ ...current.marks }, { ...current.pins }];
-            delete nextMarks[id];
-            delete nextPins[id];
-            if (kept) nextMarks[id] = kept;
-            if (pin) nextPins[id] = pin;
-            return { ...current, marks: nextMarks, pins: nextPins };
-          });
         sending.current = sending.current.then(async () => {
           if (!newest()) return;
           let saved = await putMarks({ [id]: mark }, sent, true);
@@ -188,7 +206,8 @@ export function AccountProvider(props: { children: ReactNode }) {
           const { mark: kept, pin } = waiting.current.get(id)!;
           waiting.current.delete(id);
           // Not saved: the map goes back to what it was, rather than losing the mark at the next visit.
-          settle(kept, pin);
+          settle(id, kept, pin);
+          tabs.current?.postMessage({ player: latest.current?.profile?.id, id, mark: kept, pin } satisfies Shared);
         });
       } else {
         setLocalMarks((current) => {
@@ -204,7 +223,7 @@ export function AccountProvider(props: { children: ReactNode }) {
         });
       }
     },
-    [signedIn],
+    [signedIn, settle],
   );
 
   const logout = useCallback(() => {

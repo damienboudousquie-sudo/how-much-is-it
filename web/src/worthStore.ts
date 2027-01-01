@@ -255,6 +255,22 @@ export function useOwnMode(mode: Mode): boolean {
   return profile != null && top.length > 0 && (profile.mode ?? "osu") === mode;
 }
 
+/** pp of an SS, by our calculator. `undefined` while they load, `null` when they cannot be calculated. */
+export const ssPp = (map: WorthMap | null | undefined): number | null | undefined => map && worthPp(map, 100, 0);
+
+/**
+ * What an SS would add to the player's total. The pp of the lists come from a catalogue that lags
+ * behind osu!'s: `ss`, ours, are the ones that count, as on the last line of the card and on the
+ * map's page. `late`: only an estimate until they are here.
+ */
+export function ssGain(hit: { beatmapId: number; pp: number; gain?: number }, ss: number | null | undefined, own: boolean, gainFor: (beatmapId: number, pp: number) => number): { gain: number; late: boolean } {
+  if (own && ss != null) return { gain: gainFor(hit.beatmapId, ss), late: false };
+  // Maps for you brings its own gain, counted in the right mode.
+  if (hit.gain != null) return { gain: hit.gain, late: false };
+  // The top plays known here say nothing on a map of another mode.
+  return own ? { gain: gainFor(hit.beatmapId, hit.pp), late: ss === undefined } : { gain: 0, late: false };
+}
+
 /** pp and gain of one score on a map. */
 export function useVerdict(map: WorthMap | null | undefined, mode: Mode, accuracy: number, misses: number) {
   const { top, gainFor } = useAccount();

@@ -2067,6 +2067,12 @@ button:disabled {
 .tag.gain {
   color: var(--mark-done);
   background: rgba(95, 220, 150, 0.14);
+  transition: opacity 0.22s ease-out;
+}
+
+/* Keeps its place until the exact pp are here. */
+.tag.gain.is-late {
+  opacity: 0;
 }
 
 .hero-marks {
@@ -4498,6 +4504,7 @@ a.stats-key:hover {
   color: inherit;
   font: inherit;
   text-align: left;
+  text-decoration: none;
   cursor: pointer;
   transition: background 0.12s;
 }

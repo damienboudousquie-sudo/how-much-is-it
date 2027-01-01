@@ -6,6 +6,7 @@ import { useAccount, type PinSource } from "./account";
 import { formatPp } from "./format";
 import { fill, useI18n } from "./i18n";
 import { loginPath } from "./route";
+import { ssGain, useOwnMode } from "./worthStore";
 
 /** Buttons that live inside a link card: they must not open the map. */
 function hold(event: MouseEvent) {
@@ -161,17 +162,15 @@ export function pinSource(hit: {
   };
 }
 
-/** The player's own score on this map, and what a full combo SS would add to their total. */
-export function PlayerBadges(props: { beatmapId: number; mode: Mode; pp: number; gain?: number }) {
+/** The player's own score on this map, and what a full combo SS would add to their total. `ss`: its pp by our calculator, see ssGain. */
+export function PlayerBadges(props: { hit: { beatmapId: number; mode: Mode; pp: number; gain?: number }; ss: number | null | undefined }) {
   const { t } = useI18n();
   const account = useAccount();
+  const { hit } = props;
+  const own = useOwnMode(hit.mode);
   if (!account.profile) return null;
-  // The top plays known here are those of the player's main mode: on a map of another mode
-  // they say nothing. Maps for you brings its own gain, counted in the right mode.
-  const own = (account.profile.mode ?? "osu") === props.mode;
-  if (!own && props.gain == null) return null;
-  const best = own ? account.topById.get(props.beatmapId) : undefined;
-  const gain = props.gain ?? account.gainFor(props.beatmapId, props.pp);
+  const best = own ? account.topById.get(hit.beatmapId) : undefined;
+  const { gain, late } = ssGain(hit, props.ss, own, account.gainFor);
   return (
     <>
       {best && (
@@ -180,7 +179,7 @@ export function PlayerBadges(props: { beatmapId: number; mode: Mode; pp: number;
         </span>
       )}
       {gain > 0 && (
-        <span className="tag gain" title={t.gainHelp}>
+        <span className={late ? "tag gain is-late" : "tag gain"} title={t.gainHelp}>
           +{formatPp(gain)} pp
         </span>
       )}

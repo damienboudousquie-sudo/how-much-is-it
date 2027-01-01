@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { DiscoverHit, PopularResponse } from "@osu-pp/shared";
+import type { PopularResponse } from "@osu-pp/shared";
 import { useAccount } from "./account";
 import { fetchPopular } from "./api";
 import { MapCard } from "./Finder";
@@ -23,7 +23,7 @@ function savedLevel(): number | null {
   return LEVELS.find((level) => level === saved) ?? null;
 }
 
-export function PopularPage(props: { onOpen(hit: DiscoverHit): void }) {
+export function PopularPage() {
   const { t, lang } = useI18n();
   const account = useAccount();
   const [mode, setMode] = usePlayerMode();
@@ -117,7 +117,6 @@ export function PopularPage(props: { onOpen(hit: DiscoverHit): void }) {
                 rank={index + 1}
                 showRank
                 hideFarm
-                onOpen={props.onOpen}
                 note={
                   <span className="popular-share">
                     <b>{Math.max(1, Math.round(hit.share * 100))} %</b>

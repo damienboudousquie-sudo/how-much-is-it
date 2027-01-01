@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { parseInput, readUser, type CompareResponse, type Mode, type OnlyMap, type ProfileChoke, type ProfileInsights } from "@osu-pp/shared";
+import { parseInput, readUser, type CompareResponse, type Mode, type OnlyMap, type ProfileInsights } from "@osu-pp/shared";
 import { useAccount } from "./account";
 import { fetchCompare, fetchUser } from "./api";
 import { ModBadges, StarPill } from "./Badges";
@@ -10,9 +10,10 @@ import { OsuLoader } from "./OsuLoader";
 import { HistoryCharts } from "./History";
 import { Kept } from "./kept";
 import { fill, useI18n } from "./i18n";
+import { mapLink } from "./mapLink";
 import { ModeSwitch } from "./ModeSwitch";
 import { IfFc, PlayerCard } from "./Profile";
-import { beatmapPath, comparePath, navigate, playerPath } from "./route";
+import { comparePath, navigate, playerPath } from "./route";
 import { readJson, writeJson } from "./storage";
 import { trackEvent } from "./track";
 
@@ -123,7 +124,7 @@ function Loading() {
 
 /* ---------- one player ---------- */
 
-export function PlayerPage(props: { name: string; onOpen: (choke: ProfileChoke, mode: Mode) => void; onTitle: (title: string) => void }) {
+export function PlayerPage(props: { name: string; onTitle: (title: string) => void }) {
   const { t } = useI18n();
   const account = useAccount();
   const mode = modeQuery();
@@ -171,7 +172,7 @@ export function PlayerPage(props: { name: string; onOpen: (choke: ProfileChoke, 
         <>
           <PlayerCard data={data} own={false} />
           {data.history && <HistoryCharts history={data.history} own={false} />}
-          <IfFc data={data} own={false} onOpen={(choke) => props.onOpen(choke, data.mode)} />
+          <IfFc data={data} own={false} />
         </>
       ) : error ? (
         <p className="profile-error">{error}</p>
@@ -212,7 +213,7 @@ function OnlyList(props: { title: string; maps: OnlyMap[] }) {
       <ul className="play-list">
         {shown.map((map) => (
           <li key={map.beatmapId}>
-            <a href={beatmapPath(map.beatmapId)}>
+            <a {...mapLink({ id: map.beatmapId, setId: map.setId })}>
               <span className="choke-thumb" style={map.setId ? { backgroundImage: `url(https://assets.ppy.sh/beatmaps/${map.setId}/covers/list.jpg)` } : undefined} />
               <span className="choke-main">
                 <span className="choke-title">
@@ -334,7 +335,7 @@ export function ComparePage(props: { a: string; b: string; onTitle: (title: stri
             <ul className="play-list common">
               {shown.map((map) => (
                 <li key={map.beatmapId}>
-                  <a href={beatmapPath(map.beatmapId)}>
+                  <a {...mapLink({ id: map.beatmapId, setId: map.setId })}>
                     <span className="choke-thumb" style={map.setId ? { backgroundImage: `url(https://assets.ppy.sh/beatmaps/${map.setId}/covers/list.jpg)` } : undefined} />
                     <span className="choke-main">
                       <span className="choke-title">

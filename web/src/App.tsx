@@ -1,9 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
-import type { DiscoverHit, LookupResponse, MapMeta, Mode, ProfileChoke } from "@osu-pp/shared";
+import type { LookupResponse, MapMeta, Mode } from "@osu-pp/shared";
 import { fetchHealth, fetchLookup } from "./api";
-import { BeatmapView, type MapPreview, type PlayPreset } from "./BeatmapView";
+import { BeatmapView, type MapPreview } from "./BeatmapView";
 import { Finder } from "./Finder";
 import { plainClick } from "./format";
+import { mapLink, readOpening } from "./mapLink";
 import { OsuLoader } from "./OsuLoader";
 import { useI18n } from "./i18n";
 import { LangMenu } from "./LangMenu";
@@ -59,9 +60,14 @@ function readRecent(): RecentMap[] {
 interface Navigation {
   id: number;
   setId?: number | null;
-  preset: PlayPreset | null;
   preview: MapPreview | null;
   prefetched: LookupResponse | null;
+}
+
+/** A map chosen in a list, here or in the tab this one was opened from. */
+function openedFromList(route: AppRoute): Navigation | null {
+  const opening = route.page === "beatmap" ? readOpening(route.id) : null;
+  return opening && { ...opening, prefetched: null };
 }
 
 /** Also in index.html and server/src/pages.ts: what search engines and link previews show. */
@@ -79,6 +85,11 @@ export function App() {
   const [title, setTitle] = useState<string | null>(null);
   const [discord, setDiscord] = useState<string | null>(null);
   const nav = useRef<Navigation | null>(null);
+  const started = useRef(false);
+  if (!started.current) {
+    started.current = true;
+    nav.current = openedFromList(route);
+  }
   const routeRef = useRef(route);
   /** Number of the last mapset asked for: only that one may open a page. */
   const lastSet = useRef(0);
@@ -103,6 +114,7 @@ export function App() {
 
     function onChange() {
       const next = parseRoute(window.location);
+      nav.current = openedFromList(next) ?? nav.current;
       const previous = routeRef.current;
       const [before, after] = [pathOf(previous), pathOf(next)];
       if (before !== after) {
@@ -181,14 +193,11 @@ export function App() {
     document.title = shownTitle ? `${shownTitle} · how much is it ?` : HOME_TITLE;
   }, [shownTitle]);
 
-  // The same functions from one render to the next: the cards of a list are then left alone.
-  const open = useCallback((target: OpenTarget, preset: PlayPreset | null = null, prefetched: LookupResponse | null = null, preview: MapPreview | null = null) => {
-    nav.current = { id: target.id, setId: target.setId, preset, prefetched, preview };
-    const current = routeRef.current;
-    // Same map: show it again so that a new preset applies.
-    if (current.page === "beatmap" && current.id === target.id) return setRoute({ page: "beatmap", id: target.id });
+  /** Opens a map from the search box, or another difficulty. The maps of the lists are links (mapLink.ts). */
+  function open(target: OpenTarget, prefetched: LookupResponse | null = null) {
+    nav.current = { id: target.id, setId: target.setId, prefetched, preview: null };
     navigate(beatmapPath(target.id));
-  }, []);
+  }
 
   async function openSet(setId: number) {
     const turn = ++lastSet.current;
@@ -199,7 +208,7 @@ export function App() {
     setResolveError(null);
     try {
       const data = await fetchLookup({ beatmapsetId: setId, mods: [], clockRate: null, accuracy: 100, misses: 0, combo: null });
-      if (!late()) open({ id: data.meta.beatmapId, mode: data.meta.mode, setId }, null, data);
+      if (!late()) open({ id: data.meta.beatmapId, mode: data.meta.mode, setId }, data);
     } catch (caught) {
       if (!late()) setResolveError(caught instanceof Error ? caught.message : t.searchFailed);
     } finally {
@@ -210,32 +219,26 @@ export function App() {
   const onLoaded = useCallback((meta: MapMeta) => {
     setTitle(`${meta.artist} - ${meta.title} [${meta.version}]`);
     setRecent((current) => {
+      // As the other tabs have left them.
+      const saved = readRecent();
       const next = [
         { id: meta.beatmapId, mode: meta.mode, setId: meta.beatmapsetId, title: meta.title, artist: meta.artist, version: meta.version },
-        ...current.filter((item) => item.id !== meta.beatmapId),
+        ...(saved.length > 0 ? saved : current).filter((item) => item.id !== meta.beatmapId),
       ].slice(0, 8);
       writeJson(RECENT_KEY, next);
       return next;
     });
   }, []);
+  // Maps opened in another tab.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === RECENT_KEY) setRecent(readRecent());
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
   const onPageTitle = useCallback((name: string) => setTitle(name), []);
 
-  const openHit = useCallback((hit: DiscoverHit) => {
-    open({ id: hit.beatmapId, mode: hit.mode, setId: hit.beatmapsetId }, { mods: hit.mods }, null, {
-      title: hit.title,
-      artist: hit.artist,
-      version: hit.version,
-      creator: hit.creator,
-      cover: hit.cover,
-      stars: hit.stars,
-      pp: hit.pp,
-      mods: hit.mods,
-    });
-  }, [open]);
-
-  const openChoke = useCallback((choke: Pick<ProfileChoke, "beatmapId" | "setId" | "mods">, mode: Mode) => {
-    open({ id: choke.beatmapId, mode, setId: choke.setId ?? undefined }, { mods: choke.mods });
-  }, [open]);
   const pickMode = useCallback((mode: Mode) => navigate(mapsPath(mode), { replace: true }), []);
 
   function backToMaps(event: MouseEvent<HTMLAnchorElement>, mode: Mode) {
@@ -304,15 +307,15 @@ export function App() {
         {(route.page === "legal" || route.page === "privacy") && <LegalPage />}
         {route.page === "terms" && <TermsPage />}
         {route.page === "stats" && <StatsPage />}
-        {route.page === "profile" && <ProfilePage onOpen={openChoke} />}
-        {route.page === "foryou" && <ForYou onOpen={openHit} />}
-        {route.page === "random" && <RandomPage turn={route} onOpen={openHit} />}
-        {route.page === "friends" && <FriendsPage onOpen={openChoke} />}
-        {route.page === "popular" && <PopularPage onOpen={openHit} />}
-        {route.page === "pinned" && <PinnedMaps onOpen={openHit} />}
+        {route.page === "profile" && <ProfilePage />}
+        {route.page === "foryou" && <ForYou />}
+        {route.page === "random" && <RandomPage turn={route} />}
+        {route.page === "friends" && <FriendsPage />}
+        {route.page === "popular" && <PopularPage />}
+        {route.page === "pinned" && <PinnedMaps />}
         {route.page === "replay" && <ReplayPage />}
         {route.page === "players" && <PlayersPage />}
-        {route.page === "player" && <PlayerPage key={route.name} name={route.name} onOpen={openChoke} onTitle={onPageTitle} />}
+        {route.page === "player" && <PlayerPage key={route.name} name={route.name} onTitle={onPageTitle} />}
         {route.page === "compare" && <ComparePage key={`${route.a}|${route.b}`} a={route.a} b={route.b} onTitle={onPageTitle} />}
       </Suspense>
       </PageBoundary>
@@ -322,15 +325,7 @@ export function App() {
           <span className="label">{t.recent}</span>
           <div className="recent-list">
             {recent.map((item) => (
-              <a
-                key={item.id}
-                href={beatmapPath(item.id)}
-                onClick={(event) => {
-                  if (!plainClick(event)) return;
-                  event.preventDefault();
-                  open({ id: item.id, mode: item.mode, setId: item.setId });
-                }}
-              >
+              <a key={item.id} {...mapLink(item)}>
                 <strong>{item.title}</strong>
                 <small>{item.version}</small>
               </a>
@@ -345,12 +340,12 @@ export function App() {
             ← {t.backToMaps}
           </a>
           <BeatmapView
-            key={`${route.id}:${pending ? "nav" : "url"}:${pending?.preset?.mods.join("") ?? ""}`}
+            key={`${route.id}:${pending ? "nav" : "url"}:${route.mods.join("")}`}
             id={route.id}
             setId={pending?.setId}
-            preset={pending?.preset ?? null}
+            mods={route.mods}
             preview={pending?.preview ?? null}
-            prefetched={pending?.prefetched ?? null}
+            prefetched={route.mods.length > 0 ? null : (pending?.prefetched ?? null)}
             onOpen={(id, mode, setId) => open({ id, mode, setId })}
             onLoaded={onLoaded}
           />
@@ -360,7 +355,7 @@ export function App() {
       {/* Kept mounted so results and scroll survive a visit to a map. */}
       {finderSeen.current && (
         <div hidden={route.page !== "maps"}>
-          <Finder mode={finderMode} onMode={pickMode} onOpen={openHit} />
+          <Finder mode={finderMode} onMode={pickMode} />
         </div>
       )}
 

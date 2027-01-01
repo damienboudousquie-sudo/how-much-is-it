@@ -3,27 +3,22 @@ import type { Friend, FriendNews, FriendPassed, Mode } from "@osu-pp/shared";
 import { accuracyFor } from "@osu-pp/shared";
 import { useAccount } from "./account";
 import { ModBadges, StarPill } from "./Badges";
-import { formatPp, plainClick } from "./format";
+import { formatPp } from "./format";
 import { hidePassed, playKey, refreshFriends, scoped, setScope, useFriends, useFriendsPage } from "./friendsStore";
 import { fill, useI18n } from "./i18n";
+import { mapLink } from "./mapLink";
 import { OsuLoader } from "./OsuLoader";
 import { Avatar, Phrase, PlayScore, Relation } from "./People";
-import { beatmapPath, FRIENDS_PATH, loginPath, playerPath } from "./route";
+import { FRIENDS_PATH, loginPath, playerPath } from "./route";
 import { playNews, setSounds, soundsOn } from "./sounds";
 import { trackEvent } from "./track";
-import { shortAccuracy, WorthAhead, WorthBar, WorthLine } from "./Worth";
+import { shortAccuracy, useCardWorth, WorthAhead, WorthBar, WorthLine } from "./Worth";
 import { useWorth } from "./worthStore";
 
 /** Shown at once; the rest on request. */
 const PASSED_FIRST = 3;
 const NEWS_FIRST = 12;
 const RANK_FIRST = 12;
-
-export interface PlayTarget {
-  beatmapId: number;
-  setId: number | null;
-  mods: string[];
-}
 
 export function coverOf(setId: number | null): string | null {
   return setId ? `https://assets.ppy.sh/beatmaps/${setId}/covers/card.jpg` : null;
@@ -41,7 +36,7 @@ export function agoText(at: string, lang: string, now = Date.now()): string {
   return format.format(Math.round(minutes / 60 / 24), "day");
 }
 
-export function FriendsPage(props: { onOpen(play: PlayTarget, mode: Mode): void }) {
+export function FriendsPage() {
   const { t } = useI18n();
   const account = useAccount();
   useFriendsPage();
@@ -56,7 +51,7 @@ export function FriendsPage(props: { onOpen(play: PlayTarget, mode: Mode): void 
       </Gate>
     );
   }
-  return <Circle onOpen={props.onOpen} allowed={account.friends} />;
+  return <Circle allowed={account.friends} />;
 }
 
 function Gate(props: { text: string; children: ReactNode }) {
@@ -72,7 +67,7 @@ function Gate(props: { text: string; children: ReactNode }) {
   );
 }
 
-function Circle(props: { onOpen(play: PlayTarget, mode: Mode): void; allowed: boolean }) {
+function Circle(props: { allowed: boolean }) {
   const { t } = useI18n();
   const account = useAccount();
   const { data, loading, error, scope, fresh, hidden } = useFriends();
@@ -96,7 +91,6 @@ function Circle(props: { onOpen(play: PlayTarget, mode: Mode): void; allowed: bo
   const passed = (data?.passed ?? []).filter((play) => byId.has(play.friend) && !hidden.has(playKey(play)));
   const news = (data?.news ?? []).filter((play) => (chosen ? play.friend === chosen.id : byId.has(play.friend)));
   const mode = data?.mode ?? account.profile?.mode ?? "osu";
-  const open = (play: PlayTarget) => props.onOpen(play, mode);
 
   return (
     <section className="friends">
@@ -154,7 +148,7 @@ function Circle(props: { onOpen(play: PlayTarget, mode: Mode): void; allowed: bo
             </p>
           )}
           {scope === "mutual" && mutuals === 0 && <p className="friends-calm">{t.friendsNoMutual}</p>}
-          <Passed plays={passed} friends={byId} fresh={fresh} mode={mode} waiting={data.missing > 0} onOpen={open} />
+          <Passed plays={passed} friends={byId} fresh={fresh} mode={mode} waiting={data.missing > 0} />
           <div className="friends-grid">
             <News
               key={`${scope}:${only ?? ""}`}
@@ -165,7 +159,6 @@ function Circle(props: { onOpen(play: PlayTarget, mode: Mode): void; allowed: bo
               mode={mode}
               waiting={data.missing > 0}
               onAll={() => setOnly(null)}
-              onOpen={open}
             />
             <Ranking friends={friends} only={only} onPick={(id) => setOnly((current) => (current === id ? null : id))} />
           </div>
@@ -177,7 +170,7 @@ function Circle(props: { onOpen(play: PlayTarget, mode: Mode): void; allowed: bo
 
 /* ---------- they just passed you ---------- */
 
-function Passed(props: { plays: FriendPassed[]; friends: Map<number, Friend>; fresh: ReadonlySet<string>; mode: Mode; waiting: boolean; onOpen(play: PlayTarget): void }) {
+function Passed(props: { plays: FriendPassed[]; friends: Map<number, Friend>; fresh: ReadonlySet<string>; mode: Mode; waiting: boolean }) {
   const { t } = useI18n();
   const [all, setAll] = useState(false);
   const shown = all ? props.plays : props.plays.slice(0, PASSED_FIRST);
@@ -197,7 +190,6 @@ function Passed(props: { plays: FriendPassed[]; friends: Map<number, Friend>; fr
             isNew={props.fresh.has(playKey(play))}
             order={index}
             mode={props.mode}
-            onOpen={() => props.onOpen({ beatmapId: play.beatmapId, setId: play.setId, mods: play.mine.mods })}
             onHide={() => hidePassed(play, props.plays.length === 1)}
           />
         ))}
@@ -213,7 +205,7 @@ function Passed(props: { plays: FriendPassed[]; friends: Map<number, Friend>; fr
   );
 }
 
-function PassedRow(props: { play: FriendPassed; friend: Friend; isNew: boolean; order: number; mode: Mode; onOpen(): void; onHide(): void }) {
+function PassedRow(props: { play: FriendPassed; friend: Friend; isNew: boolean; order: number; mode: Mode; onHide(): void }) {
   const { t, lang } = useI18n();
   const { play, friend } = props;
   const cover = coverOf(play.setId);
@@ -245,15 +237,7 @@ function PassedRow(props: { play: FriendPassed; friend: Friend; isNew: boolean; 
           {!waiting && way && way.mods.length > 0 && <ModBadges mods={way.mods} nm={t.nm} />}
         </strong>
       </p>
-      <a
-        className="button ghost small"
-        href={beatmapPath(play.beatmapId)}
-        onClick={(event) => {
-          if (!plainClick(event)) return;
-          event.preventDefault();
-          props.onOpen();
-        }}
-      >
+      <a className="button ghost small" {...mapLink({ id: play.beatmapId, setId: play.setId, mods: play.mine.mods })}>
         {t.seeMap}
       </a>
       <button type="button" className="passed-hide" aria-label={`${t.hide}: ${play.title}`} title={t.hide} onClick={props.onHide}>
@@ -275,7 +259,6 @@ function News(props: {
   mode: Mode;
   waiting: boolean;
   onAll(): void;
-  onOpen(play: PlayTarget): void;
 }) {
   const { t } = useI18n();
   const { gainFor, top } = useAccount();
@@ -315,7 +298,7 @@ function News(props: {
       {list.length === 0 && !props.waiting && <p className="friends-calm">{useful && props.plays.length > 0 ? t.newsNoneUseful : t.newsNone}</p>}
       <div className="news-list">
         {list.slice(0, shown).map((play, index) => (
-          <NewsCard key={playKey(play)} play={play} friend={props.friends.get(play.friend)!} isNew={props.fresh.has(playKey(play))} order={index} mode={props.mode} onOpen={() => props.onOpen(play)} />
+          <NewsCard key={playKey(play)} play={play} friend={props.friends.get(play.friend)!} isNew={props.fresh.has(playKey(play))} order={index} mode={props.mode} />
         ))}
       </div>
       {list.length > shown && (
@@ -330,24 +313,21 @@ function News(props: {
   );
 }
 
-function NewsCard(props: { play: FriendNews; friend: Friend; isNew: boolean; order: number; mode: Mode; onOpen(): void }) {
+function NewsCard(props: { play: FriendNews; friend: Friend; isNew: boolean; order: number; mode: Mode }) {
   const { t, lang } = useI18n();
   const { play, friend } = props;
   const [coverFailed, setCoverFailed] = useState(false);
   const cover = coverFailed ? null : coverOf(play.setId);
   // osu! gives the stars without mods: ours know the mods of the play.
-  const map = useWorth({ beatmapId: play.beatmapId, mode: props.mode, mods: play.mods });
+  const target = { beatmapId: play.beatmapId, mode: props.mode, mods: play.mods };
+  const map = useWorth(target);
+  const worth = useCardWorth(target);
   const stars = map?.stars ?? (play.mods.length === 0 ? play.stars : null);
   return (
     <a
       className={props.isNew ? "map news is-new" : "map news"}
       style={props.isNew ? { animationDelay: `${Math.min(props.order, 6) * 85}ms` } : undefined}
-      href={beatmapPath(play.beatmapId)}
-      onClick={(event) => {
-        if (!plainClick(event)) return;
-        event.preventDefault();
-        props.onOpen();
-      }}
+      {...mapLink({ id: play.beatmapId, setId: play.setId, mods: play.mods })}
     >
       {cover && <span className="map-bg" style={{ backgroundImage: `url(${cover})` }} aria-hidden="true" />}
       <span className="map-cover">{cover && <img src={cover} alt="" loading="lazy" decoding="async" onError={() => setCoverFailed(true)} />}</span>
@@ -376,7 +356,7 @@ function NewsCard(props: { play: FriendNews; friend: Friend; isNew: boolean; ord
         </span>
         <span className="news-place">{fill(t.newsPlace, { n: play.place })}</span>
       </span>
-      <WorthLine beatmapId={play.beatmapId} mode={props.mode} mods={play.mods} />
+      <WorthLine worth={worth} mode={props.mode} />
     </a>
   );
 }

@@ -36,7 +36,7 @@ function hitOf(id: number, pin: PinInfo | undefined): DiscoverHit {
 }
 
 /** Every pinned map, newest first, filtered by mark. */
-export function PinnedMaps(props: { onOpen(hit: DiscoverHit): void }) {
+export function PinnedMaps() {
   const { t } = useI18n();
   const account = useAccount();
   const [filter, setFilter] = useState<Filter>("all");
@@ -92,7 +92,7 @@ export function PinnedMaps(props: { onOpen(hit: DiscoverHit): void }) {
         <>
           <div className="map-list">
             {shown.slice(0, count).map((item, index) => (
-              <MapCard key={item.id} hit={item.hit} rank={index + 1} showRank={false} hideFarm onOpen={props.onOpen} />
+              <MapCard key={item.id} hit={item.hit} rank={index + 1} showRank={false} hideFarm />
             ))}
           </div>
           <More shown={count} total={shown.length} onMore={() => setCount(count + PAGE)} maps={shown.map((item) => item.hit)} />

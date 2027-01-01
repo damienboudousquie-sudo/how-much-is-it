@@ -175,9 +175,7 @@ export interface DiscoverHit {
   farm: number;
   /** True while the type comes from metadata, before the .osu file is read. */
   estimated: boolean;
-  /** pp the signed-in player would really get (suggestions); the gain is counted on it. */
-  expectedPp?: number;
-  /** pp the player's total would gain (suggestions), counted in the mode of the map. */
+  /** What an SS (`pp`) would add to the player's total (suggestions), counted in the mode of the map. */
   gain?: number;
 }
 
@@ -332,7 +330,7 @@ export interface FeedbackItem {
   done: boolean;
 }
 
-/** A map suggested from the player's top plays, with the pp it would add to their profile. */
+/** A map suggested from the player's top plays, with what an SS would add to their total. */
 export interface RecommendHit extends DiscoverHit {
   gain: number;
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { trackEvent } from "./track";
-import { emptyFilters, FINDER_MODS, type DiscoverHit, type MapStyle, type Mode, type RecommendResponse, type UserProfile } from "@osu-pp/shared";
+import { emptyFilters, FINDER_MODS, type MapStyle, type Mode, type RecommendResponse, type UserProfile } from "@osu-pp/shared";
 import { useAccount } from "./account";
 import { Flag, countryName } from "./Flag";
 import { useDrop } from "./Drop";
@@ -98,7 +98,7 @@ function modQuery(choices: ModChoices | null): string {
 let lastList: { player: number; mode: Mode; combo: string; data: RecommendResponse; shown: number[] } | null = null;
 
 /** Tillerino-style suggestions built from the signed-in player's top plays. */
-export function ForYou(props: { onOpen(hit: DiscoverHit): void }) {
+export function ForYou() {
   const { t } = useI18n();
   const account = useAccount();
   const player = account.profile?.id ?? 0;
@@ -134,10 +134,8 @@ export function ForYou(props: { onOpen(hit: DiscoverHit): void }) {
         .then((answer) => {
           if (!alive) return;
           shown.current = [...shown.current, ...answer.results.map((hit) => hit.beatmapId)];
-          // Cards show the FC pp (the range is in FC pp); the gain uses what the player would really get.
-          const next = { ...answer, results: answer.results.map((hit) => ({ ...hit, expectedPp: Math.round(hit.pp * answer.ratio) })) };
-          lastList = { player, mode, combo, data: next, shown: shown.current };
-          setData(next);
+          lastList = { player, mode, combo, data: answer, shown: shown.current };
+          setData(answer);
         })
         .catch((failure) => alive && setError(failure instanceof Error ? failure.message : String(failure)))
         .finally(() => alive && setLoading(false));
@@ -254,7 +252,7 @@ export function ForYou(props: { onOpen(hit: DiscoverHit): void }) {
       {data && data.results.length > 0 && (
         <div className="map-list">
           {results.map((hit, index) => (
-            <MapCard key={`${hit.beatmapId}:${hit.mods.join("")}`} hit={hit} rank={index + 1} showRank onOpen={props.onOpen} onDrop={drop} />
+            <MapCard key={`${hit.beatmapId}:${hit.mods.join("")}`} hit={hit} rank={index + 1} showRank onDrop={drop} />
           ))}
         </div>
       )}

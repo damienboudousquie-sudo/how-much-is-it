@@ -13,7 +13,7 @@ import { onReplayFile } from "./Replay";
 import { SettingsPanel, SkinPanel } from "./ReplayPanels";
 import { ReplayStage } from "./ReplayStage";
 import { ReplayVideo } from "./ReplayVideo";
-import { beatmapPath } from "./route";
+import { mapLink } from "./mapLink";
 import { trackEvent } from "./track";
 import "./replay.css";
 
@@ -165,7 +165,7 @@ export function ReplayPage() {
           <header className="replay-head">
             <div className="replay-title">
               <h1>
-                <a href={beatmapPath(current.beatmapId)}>{current.title}</a> <span>[{current.version}]</span>
+                <a {...mapLink({ id: current.beatmapId })}>{current.title}</a> <span>[{current.version}]</span>
               </h1>
               <p>
                 <StarPill stars={current.stars} />

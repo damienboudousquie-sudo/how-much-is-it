@@ -25,7 +25,7 @@ import type { MapSummary } from "../src/summary";
 import { addTo, readCollections, writeCollections } from "../../web/src/collectionDb";
 import { readReplay } from "../../web/src/osr";
 import { fromQuery, toQuery } from "../../web/src/share";
-import { parseRoute, pathOf } from "../../web/src/route";
+import { beatmapPath, parseRoute, pathOf } from "../../web/src/route";
 
 const play = (beatmapId: number, pp: number, at?: string): TopPlay => ({ beatmapId, pp, accuracy: 98, mods: [], at });
 
@@ -76,6 +76,13 @@ describe("pages", () => {
     maxCombo: 500, style: "jump", pp: [{ combo: "NM", pp: 312.4, stars: 6.123 }, { combo: "DT", pp: 712, stars: 8.5 }], curve: [{ accuracy: 100, pp: 312.4 }], difficulties: [],
   };
 
+  it("shows a picture that is there, of the size it says", () => {
+    const meta = (name: string) => new RegExp(`property="${name}" content="([^"]*)"`).exec(template)?.[1];
+    const file = readFileSync(new URL(`../../web/public${new URL(meta("og:image")!).pathname}`, import.meta.url));
+    expect([file.readUInt32BE(16), file.readUInt32BE(20)].map(String)).toEqual([meta("og:image:width"), meta("og:image:height")]);
+    expect(fillTemplate(template, { title: "t", description: "d", path: "/" })).toContain(`content="${meta("og:image")}"`);
+  });
+
   it("gives each map its own title, text, address and picture, safely written", () => {
     const html = fillTemplate(template, mapPage(map, false));
     expect(html).toContain("<title>Me - A &lt;b&gt; &amp; &quot;x&quot; $&amp; $1 [Extra] · 312pp</title>");
@@ -98,6 +105,21 @@ describe("pages", () => {
     expect(pageOf("/")).toBe("maps:osu");
     expect(pageOf("/maps/mania")).toBe("maps:mania");
     expect(pageOf("/whatever")).toBe("other");
+  });
+
+  it("carries the mods of a map in its address, and nothing else", () => {
+    const mods = (search: string) => {
+      const route = parseRoute({ pathname: "/b/12", hash: "", search });
+      return route.page === "beatmap" ? route.mods : null;
+    };
+    expect(beatmapPath(12)).toBe("/b/12");
+    expect(beatmapPath(12, ["DT", "HD"])).toBe("/b/12?mods=HDDT");
+    // Mods that change nothing, and those of a real score the page cannot pick.
+    expect(beatmapPath(12, ["NF", "SD", "DC"])).toBe("/b/12?mods=HT");
+    expect(mods("?mods=HDDT")).toEqual(["HD", "DT"]);
+    expect(mods("?mods=hdxx<script>")).toEqual(["HD"]);
+    expect(mods("")).toEqual([]);
+    expect(pathOf(parseRoute({ pathname: "/b/12", hash: "", search: "?mods=HDDT" }))).toBe("/b/12");
   });
 
   it("keeps the old addresses working", () => {

@@ -8,6 +8,81 @@ import { useI18n } from "./i18n";
  */
 export const CHANGELOG: { date: string; text: Partial<Record<Lang, string[]>> & { en: string[] } }[] = [
   {
+    date: "2027-01-01",
+    text: {
+      en: [
+        "Map cards: exact pp and pp gain, the same as on the map's page.",
+        "Right-click a map in a list: it opens in a new tab.",
+        "Random: two buttons to go back to the maps before, then forward.",
+        "Tech and Alt tags redone, and Tech now on stream maps too.",
+        "Farm value: maps players really have in their top rank higher, in Maps for you too.",
+      ],
+      fr: [
+        "Cartes de map : des pp et un gain de pp exacts, les mêmes que sur la page de la map.",
+        "Clic droit sur une map d'une liste : elle s'ouvre dans un nouvel onglet.",
+        "Random : deux boutons pour revenir aux maps d'avant, puis avancer.",
+        "Tags Tech et Alt refaits, et Tech aussi sur les maps stream.",
+        "Valeur farm : les maps que les joueurs ont vraiment dans leur top remontent, aussi dans Maps pour toi.",
+      ],
+      es: [
+        "Tarjetas de mapa: pp y ganancia de pp exactos, los mismos que en la página del mapa.",
+        "Clic derecho en un mapa de una lista: se abre en una pestaña nueva.",
+        "Random: dos botones para volver a los mapas anteriores y avanzar.",
+        "Etiquetas Tech y Alt rehechas, y Tech también en los mapas stream.",
+        "Valor farm: los mapas que los jugadores tienen de verdad en su top suben, también en Mapas para ti.",
+      ],
+      de: [
+        "Map-Karten: genaue pp und genauer pp-Gewinn, wie auf der Seite der Map.",
+        "Rechtsklick auf eine Map in einer Liste: Sie öffnet sich in einem neuen Tab.",
+        "Random: zwei Knöpfe, um zu früheren Maps zurück und wieder vor zu gehen.",
+        "Tech- und Alt-Tags überarbeitet, Tech jetzt auch bei Stream-Maps.",
+        "Farm-Wert: Maps, die Spieler wirklich in ihren Tops haben, stehen höher, auch in „Maps für dich“.",
+      ],
+      pt: [
+        "Cartões de mapa: pp e ganho de pp exatos, os mesmos da página do mapa.",
+        "Clique direito num mapa de uma lista: ele abre em uma nova aba.",
+        "Random: dois botões para voltar aos mapas anteriores e avançar.",
+        "Tags Tech e Alt refeitas, e Tech também nos mapas stream.",
+        "Nota farm: os mapas que os jogadores realmente têm no top sobem, também em Mapas para você.",
+      ],
+      pl: [
+        "Karty map: dokładne pp i zysk pp, takie same jak na stronie mapy.",
+        "Prawy przycisk myszy na mapie z listy: otwiera się w nowej karcie.",
+        "Random: dwa przyciski, aby wrócić do poprzednich map i przejść dalej.",
+        "Tagi Tech i Alt zrobione od nowa, a Tech także na mapach stream.",
+        "Ocena farm: mapy, które gracze naprawdę mają w topach, są wyżej, także w „Mapy dla ciebie”.",
+      ],
+      ru: [
+        "Карточки карт: точные pp и прибавка pp, такие же, как на странице карты.",
+        "Правый клик по карте в списке: она откроется в новой вкладке.",
+        "Random: две кнопки, чтобы вернуться к прошлым картам и пойти вперёд.",
+        "Теги Tech и Alt переделаны, Tech теперь и на стрим-картах.",
+        "Оценка фарма: карты, которые игроки держат в топе, стоят выше, и в «Карты для вас» тоже.",
+      ],
+      ko: [
+        "맵 카드: 맵 페이지와 똑같은 정확한 pp와 pp 증가량.",
+        "목록의 맵을 마우스 오른쪽 버튼으로 누르면 새 탭에서 열립니다.",
+        "Random: 이전 맵으로 돌아가고 다시 앞으로 가는 버튼 두 개.",
+        "Tech와 Alt 태그를 새로 만들었고, 이제 스트림 맵에도 Tech가 붙습니다.",
+        "파밍 점수: 플레이어들의 탑에 실제로 있는 맵이 더 위에 나오며, ‘추천 맵’에도 적용됩니다.",
+      ],
+      ja: [
+        "譜面カード：ppと増加量が譜面ページと同じ正確な値に。",
+        "一覧の譜面を右クリックすると、新しいタブで開きます。",
+        "Random：前の譜面に戻る、次へ進むボタンを追加。",
+        "Tech と Alt のタグを作り直し、Tech は連打譜面にも付くように。",
+        "ファームスコア：プレイヤーのトップに実際にある譜面が上位に。「あなたへのおすすめ」でも同じです。",
+      ],
+      zh: [
+        "谱面卡片：pp 和 pp 增量现在准确，与谱面页面一致。",
+        "右键点击列表中的谱面：在新标签页中打开。",
+        "Random：新增两个按钮，可返回之前的谱面再前进。",
+        "重做了 Tech 和 Alt 标签，连打图现在也会有 Tech。",
+        "刷分评分：玩家最佳成绩里真正有的谱面排名更高，“为你推荐”也一样。",
+      ],
+    },
+  },
+  {
     date: "2026-12-27",
     text: {
       en: [

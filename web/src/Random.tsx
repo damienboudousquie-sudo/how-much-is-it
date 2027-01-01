@@ -1,24 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { DiscoverHit, RandomPick } from "@osu-pp/shared";
+import type { RandomPick } from "@osu-pp/shared";
 import { useAccount } from "./account";
 import { ApiError, fetchRandom, prefetchMap } from "./api";
 import { ModBadges, StarPill } from "./Badges";
+import { drawNext, hasAfter, hasBefore, newDeck, ready, walk, type Deck } from "./deck";
 import { takeDraw } from "./draw";
 import { PreviewButton } from "./Finder";
-import { formatBpm, formatLength, formatPp, formatStat, plainClick } from "./format";
+import { formatBpm, formatLength, formatPp, formatStat } from "./format";
 import { useI18n } from "./i18n";
-import { DiceIcon } from "./Icons";
+import { BackIcon, DiceIcon, ForwardIcon } from "./Icons";
 import { PinButton, PlayerBadges, pinSource } from "./Marks";
+import { mapLink } from "./mapLink";
 import { OsuLoader } from "./OsuLoader";
 import { Phrase } from "./People";
-import { beatmapPath, loginPath, RANDOM_PATH, type AppRoute } from "./route";
+import { loginPath, RANDOM_PATH, type AppRoute } from "./route";
 import { readJson, writeJson } from "./storage";
 import { trackEvent } from "./track";
-import { WorthBar, WorthLine } from "./Worth";
+import { useCardWorth, WorthBar, WorthLine } from "./Worth";
 
 /**
  * "Random": one map at the player's level per click. A few are drawn ahead by the server, so
- * the next one is there at once.
+ * the next one is there at once. The ones already drawn stay one click away.
  */
 
 const SHOWN_KEY = "osu-pp-lookup:random-shown";
@@ -27,7 +29,7 @@ const MAX_SHOWN = 200;
 const LOW = 3;
 
 /** Kept while the site is open: coming back from a map shows the same one. */
-let deck: { player: number; picks: RandomPick[]; at: number } = { player: 0, picks: [], at: -1 };
+let deck: Deck = newDeck(0);
 let asking: Promise<void> | null = null;
 
 function more(player: number): Promise<void> {
@@ -41,13 +43,15 @@ function more(player: number): Promise<void> {
   return asking;
 }
 
-export function RandomPage(props: { turn: AppRoute; onOpen(hit: DiscoverHit): void }) {
+export function RandomPage(props: { turn: AppRoute }) {
   const { t } = useI18n();
   const account = useAccount();
   const player = account.profile?.id ?? 0;
   const [, refresh] = useState(0);
   const [state, setState] = useState<"idle" | "drawing" | "empty">("idle");
   const [error, setError] = useState<string | null>(null);
+  /** Where the map on screen comes in from. */
+  const [from, setFrom] = useState<"deck" | "left" | "right">("deck");
   const alive = useRef(true);
   const busy = useRef(false);
 
@@ -61,19 +65,21 @@ export function RandomPage(props: { turn: AppRoute; onOpen(hit: DiscoverHit): vo
     busy.current = true;
     setError(null);
     try {
-      if (deck.player !== player) deck = { player, picks: [], at: -1 };
-      if (deck.at + 1 >= deck.picks.length) {
+      if (deck.player !== player) deck = newDeck(player);
+      if (ready(deck) <= 0) {
         setState("drawing");
         await more(player);
       }
-      if (deck.at + 1 < deck.picks.length) {
-        deck.at += 1;
+      if (drawNext(deck)) {
         const shown = deck.picks[deck.at]!.hit;
         writeJson(SHOWN_KEY, [...readJson<number[]>(SHOWN_KEY, []).filter((id) => id !== shown.beatmapId), shown.beatmapId].slice(-MAX_SHOWN));
         trackEvent("random_draw");
         prefetchMap(shown.beatmapId, shown.beatmapsetId);
-        if (alive.current) setState("idle");
-        if (deck.picks.length - deck.at <= LOW) void more(player).catch(() => undefined).then(() => alive.current && refresh((value) => value + 1));
+        if (alive.current) {
+          setState("idle");
+          setFrom("deck");
+        }
+        if (ready(deck) < LOW) void more(player).catch(() => undefined).then(() => alive.current && refresh((value) => value + 1));
       } else if (alive.current) setState("empty");
     } catch (caught) {
       if (!alive.current) return;
@@ -85,6 +91,15 @@ export function RandomPage(props: { turn: AppRoute; onOpen(hit: DiscoverHit): vo
     }
   }, [player]);
 
+  const go = (step: -1 | 1) => {
+    setError(null);
+    // "No map found" comes after the last map: one step back shows that one again.
+    if (state === "empty") setState("idle");
+    else walk(deck, step);
+    setFrom(step < 0 ? "left" : "right");
+    refresh((value) => value + 1);
+  };
+
   // A click on the tab draws, even from this page; the back button does not.
   useEffect(() => {
     if (!player) return;
@@ -94,7 +109,7 @@ export function RandomPage(props: { turn: AppRoute; onOpen(hit: DiscoverHit): vo
 
   const pick = deck.player === player ? deck.picks[deck.at] : undefined;
   // The next cover is loaded ahead, so that it does not pop in late.
-  const next = deck.player === player ? deck.picks[deck.at + 1] : undefined;
+  const next = deck.player === player ? deck.picks[deck.last + 1] : undefined;
   useEffect(() => {
     if (next?.hit.beatmapsetId) new Image().src = bannerOf(next.hit.beatmapsetId);
   }, [next]);
@@ -120,17 +135,25 @@ export function RandomPage(props: { turn: AppRoute; onOpen(hit: DiscoverHit): vo
             {state === "drawing" || (!pick && !error && state === "idle") ? (
               <OsuLoader label={t.randomLoading} />
             ) : pick && state !== "empty" ? (
-              <RandomCard key={pick.hit.beatmapId} pick={pick} onOpen={props.onOpen} />
+              <RandomCard key={pick.hit.beatmapId} pick={pick} from={from} />
             ) : (
               !error && <p className="friends-calm">{t.randomEmpty}</p>
             )}
           </div>
-          <button type="button" className="button random-draw" disabled={state === "drawing"} onClick={() => void draw()}>
-            <span className="random-dice" key={deck.at}>
-              <DiceIcon />
-            </span>
-            {t.randomDraw}
-          </button>
+          <div className="random-actions">
+            <button type="button" className="button ghost random-step" disabled={state === "drawing" || !pick || !(state === "empty" || hasBefore(deck))} title={t.randomBefore} aria-label={t.randomBefore} onClick={() => go(-1)}>
+              <BackIcon />
+            </button>
+            <button type="button" className="button random-draw" disabled={state === "drawing"} onClick={() => void draw()}>
+              <span className="random-dice" key={deck.last}>
+                <DiceIcon />
+              </span>
+              {t.randomDraw}
+            </button>
+            <button type="button" className="button ghost random-step" disabled={state !== "idle" || !pick || !hasAfter(deck)} title={t.randomAfter} aria-label={t.randomAfter} onClick={() => go(1)}>
+              <ForwardIcon />
+            </button>
+          </div>
           {pick && state !== "drawing" && <WorthBar />}
         </>
       )}
@@ -142,20 +165,20 @@ function bannerOf(setId: number): string {
   return `https://assets.ppy.sh/beatmaps/${setId}/covers/cover.jpg`;
 }
 
-function RandomCard(props: { pick: RandomPick; onOpen(hit: DiscoverHit): void }) {
+function RandomCard(props: { pick: RandomPick; from: "deck" | "left" | "right" }) {
   const { t } = useI18n();
   const { hit, like } = props.pick;
+  const worth = useCardWorth(hit);
   const [coverFailed, setCoverFailed] = useState(false);
+  const link = mapLink({ id: hit.beatmapId, setId: hit.beatmapsetId, mods: hit.mods }, hit);
   return (
-    <article className="random-card">
+    <article className={`random-card from-${props.from}`}>
       <a
         className="random-link"
-        href={beatmapPath(hit.beatmapId)}
-        onClick={(event) => {
-          if (!plainClick(event)) return;
-          event.preventDefault();
+        {...link}
+        onClick={() => {
           trackEvent("random_open");
-          props.onOpen(hit);
+          link.onClick();
         }}
       >
         <span className="random-cover">
@@ -177,7 +200,7 @@ function RandomCard(props: { pick: RandomPick; onOpen(hit: DiscoverHit): void })
                   {t.styles[tag]}
                 </span>
               ))}
-            <PlayerBadges beatmapId={hit.beatmapId} mode={hit.mode} pp={hit.pp} />
+            <PlayerBadges hit={hit} ss={hit.pp} />
           </span>
           <span className="map-stats">
             <span title={t.length}>{formatLength(hit.lengthSeconds)}</span>
@@ -198,7 +221,7 @@ function RandomCard(props: { pick: RandomPick; onOpen(hit: DiscoverHit): void })
             <small>pp</small>
           </span>
         </span>
-        <WorthLine beatmapId={hit.beatmapId} mode={hit.mode} mods={hit.mods} />
+        <WorthLine worth={worth} mode={hit.mode} />
       </a>
       <p className="random-like">
         <Phrase text={t.randomLike} parts={{ map: `${like.title}${like.version ? ` [${like.version}]` : ""}${like.mods.length ? ` ${like.mods.join("")}` : ""}` }} />
