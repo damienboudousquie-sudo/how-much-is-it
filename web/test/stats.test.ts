@@ -137,6 +137,12 @@ describe("the file to download", () => {
   it("keeps commas, quotes and would-be formulas as text", () => {
     expect(csv([["a", 1, null], ['say "hi", you', "=SUM(A1)", -2]])).toBe('a,1,\n"say ""hi"", you",\'=SUM(A1),-2');
   });
+
+  it("lets no cell start a formula, whatever the spreadsheet cuts at", () => {
+    for (const text of ["promo;=1+1", "promo\t=1+1", "promo\n=1+1", "promo\r\n=1+1", " =1+1", "\t@A1", "\r-1+1", "＝1+1", ";=1+1", "x\";=1+1"])
+      for (const cut of [/[;\n\r]/, /[\t\n\r]/, /[\n\r]/])
+        for (const cell of csv([["list", text, 3], [text, 1]]).split(cut)) expect(cell, JSON.stringify(text)).not.toMatch(/^[\s"]*[=+\-@＝＋－＠]/);
+  });
 });
 
 describe("the words of the page", () => {

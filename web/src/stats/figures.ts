@@ -227,15 +227,18 @@ export function stops(points: readonly { minutes: number }[]): boolean[] {
   return points.map((point, index) => first >= 0 && index > first && point.minutes === 0);
 }
 
-/** One line per row, ready for a spreadsheet: a cell never starts a formula. */
+/**
+ * One line per row, ready for a spreadsheet: a cell never starts a formula.
+ * A spreadsheet set to French cuts at semicolons, not commas: what could open a second cell goes too.
+ */
 export function csv(rows: readonly (readonly (string | number | null)[])[]): string {
   return rows
     .map((row) =>
       row
         .map((cell) => {
-          const text = cell == null ? "" : String(cell);
-          const safe = typeof cell === "string" && /^[=+\-@\t]/.test(text) ? `'${text}` : text;
-          return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+          const text = cell == null ? "" : String(cell).replace(/;/g, ",").replace(/\s+/g, " ");
+          const safe = typeof cell === "string" && /^\s*[=+\-@＝＋－＠]/.test(text) ? `'${text}` : text;
+          return /[",]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
         })
         .join(","),
     )
