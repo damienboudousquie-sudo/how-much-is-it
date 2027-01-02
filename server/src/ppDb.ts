@@ -7,6 +7,7 @@ import { AppError } from "./errors";
 import { repoRoot } from "./env";
 import { tr } from "./locale";
 import { Lru } from "./lru";
+import { Pace, type Asker } from "./pace";
 import { readJson, remoteFetch } from "./remote";
 
 const MIRROR = "https://mirror.hinamizawa.ai";
@@ -41,8 +42,11 @@ function previousBand(low: number): number {
 /** Widest range loaded at once, so a 0 to 2000 request does not pull the whole catalogue. */
 export const MAX_BANDS = 24;
 const MAX_PAGES_PER_BAND = 50;
-/** Ranked maps change slowly; the background warmer refreshes lists before they expire. */
-const TTL_MS = 4 * 24 * 60 * 60 * 1000;
+/**
+ * How long a list is kept. One older than REFRESH_MS is shown and asked for again behind the
+ * scenes, so an old one only lasts while the mirror does not answer: better than no list.
+ */
+const TTL_MS = 14 * 24 * 60 * 60 * 1000;
 /** Text searches are cheap and should find newly ranked maps the same day. */
 const TEXT_TTL_MS = 12 * 60 * 60 * 1000;
 /** The warmer loads a band again once it is this old, so new ranked maps show within a day. */
@@ -77,21 +81,16 @@ export interface RangeLoad {
   limitedFrom: number | null;
 }
 
-/* ---------- mirror requests, at most 16 at a time ---------- */
+/* ---------- mirror requests ---------- */
 
-let active = 0;
-const waiting: (() => void)[] = [];
-
-async function slot<T>(job: () => Promise<T>): Promise<T> {
-  if (active >= 16) await new Promise<void>((resolve) => waiting.push(resolve));
-  active += 1;
-  try {
-    return await job();
-  } finally {
-    active -= 1;
-    waiting.shift()?.();
-  }
-}
+/** The mirror asks for 5 to 10 requests at a time at most, and for its "busy" answers to be obeyed. */
+const pace = new Pace(8);
+/** It makes a request wait up to 10 seconds before it says "busy", and can need as long to answer. */
+const TIMEOUT_MS = 30_000;
+/** The mirror is taken to be down when a page is refused this many times and nothing else gets through. */
+const TRIES = 3;
+const REFUSED_IN_A_ROW = 4;
+const MAX_TRIES = 8;
 
 function readNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -157,39 +156,26 @@ const catalogStats = { ok: 0, retried: 0, failed: 0, lastError: null as string |
 
 /** Catalogue mirror requests, for /api/health/catalog. */
 export function catalogHealth() {
-  return { ...catalogStats, active, waiting: waiting.length };
+  return { ...catalogStats, ...pace.state() };
 }
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** One page of the pp catalogue. Retries twice on a slow, busy or failing mirror. */
-async function fetchPage(path: string, mods: string, signal?: AbortSignal): Promise<{ maps: PpDbMap[]; total: number; size: number }> {
-  return slot(async () => {
-    let problem = "";
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      if (attempt > 0) catalogStats.retried += 1;
-      const timeout = AbortSignal.timeout(20_000);
-      const signals = signal ? AbortSignal.any([signal, timeout]) : timeout;
-      let response: Response;
-      try {
-        response = await remoteFetch(`${MIRROR}${path}`, {
-          headers: { Accept: "application/json", "User-Agent": "how-much-is-it (osu! pp finder)" },
-          signal: signals,
-        });
-      } catch (error) {
-        if (signal?.aborted) throw error;
-        problem = error instanceof Error ? `${error.name}: ${error.message}` : "network error";
-        await pause(1500 * (attempt + 1));
-        continue;
-      }
-      if (!response.ok) {
-        problem = `HTTP ${response.status}`;
-        if (response.status === 404) break;
-        const retry = Number(response.headers.get("retry-after"));
-        await pause(Number.isFinite(retry) && retry > 0 ? Math.min(retry, 10) * 1000 : 1500 * (attempt + 1));
-        continue;
-      }
-      try {
+/** One page of the pp catalogue, asked again while the mirror is busy but still answers others. */
+async function fetchPage(path: string, mods: string, asker: Asker): Promise<{ maps: PpDbMap[]; total: number; size: number }> {
+  const down = () => new AppError("unavailable", tr("ppdb.down"), 502);
+  let problem = "";
+  for (let attempt = 1; ; attempt += 1) {
+    const turn = await pace.turn(asker);
+    if (!turn) throw down();
+    if (attempt > 1) catalogStats.retried += 1;
+    let waitMs: number | null = null;
+    try {
+      const response = await remoteFetch(`${MIRROR}${path}`, {
+        headers: { Accept: "application/json", "User-Agent": "how-much-is-it (osu! pp finder)" },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      if (response.ok) {
         const json = (await readJson(response)) as { maps?: unknown; total?: unknown };
         if (!Array.isArray(json.maps)) throw new Error("no maps in the answer");
         const maps: PpDbMap[] = [];
@@ -199,37 +185,88 @@ async function fetchPage(path: string, mods: string, signal?: AbortSignal): Prom
           if (map) maps.push(map);
         }
         catalogStats.ok += 1;
+        turn.ok();
         return { maps, total: typeof json.total === "number" ? json.total : maps.length, size: json.maps.length };
-      } catch (error) {
-        problem = error instanceof Error ? error.message : "invalid answer";
-        await pause(1500 * (attempt + 1));
       }
+      problem = `HTTP ${response.status}`;
+      await response.body?.cancel().catch(() => undefined);
+      if (response.status < 500 && response.status !== 429 && response.status !== 408) {
+        // The same question would get the same answer. Shut out (401, 403), every question would.
+        if (response.status === 401 || response.status === 403) turn.busy(60_000);
+        else turn.end();
+        break;
+      }
+      const retry = Number(response.headers.get("retry-after"));
+      if (Number.isFinite(retry) && retry > 0) waitMs = retry * 1000;
+    } catch (error) {
+      problem = error instanceof Error ? `${error.name}: ${error.message}` : "network error";
     }
-    catalogStats.failed += 1;
-    catalogStats.lastError = `${problem} (${path.slice(0, 120)})`;
-    catalogStats.lastErrorAt = new Date().toISOString();
-    console.warn(`[catalogue] ${catalogStats.lastError}`);
-    throw new AppError("unavailable", tr("ppdb.down"), 502);
-  });
+    turn.busy(waitMs);
+    if (attempt >= MAX_TRIES || (attempt >= TRIES && pace.refusals >= REFUSED_IN_A_ROW)) break;
+  }
+  catalogStats.failed += 1;
+  catalogStats.lastError = `${problem} (${path.slice(0, 120)})`;
+  catalogStats.lastErrorAt = new Date().toISOString();
+  console.warn(`[catalogue] ${catalogStats.lastError}`);
+  throw down();
 }
 
 /** One page of the whole osu! ranked catalogue (every difficulty, nomod), for the full scan. */
-export async function fetchCatalogPage(offset: number, signal?: AbortSignal): Promise<{ ids: number[]; total: number }> {
+export async function fetchCatalogPage(offset: number): Promise<{ ids: number[]; total: number }> {
   const params = new URLSearchParams({ mods: "", game_mode: "0", min_pp: "0", max_pp: "100000", limit: String(PAGE_SIZE), offset: String(offset) });
-  const { maps, total } = await fetchPage(`/v3/osu/pp-maps?${params}`, "", signal);
+  const { maps, total } = await fetchPage(`/v3/osu/pp-maps?${params}`, "", { wanted: false, over: false });
   return { ids: maps.map((map) => map.beatmapId), total };
 }
 
-async function fetchAll(pathFor: (offset: number) => string, mods: string, maxPages: number): Promise<{ maps: PpDbMap[]; complete: boolean }> {
-  const first = await fetchPage(pathFor(0), mods);
-  // The page the mirror really serves (text search stops at 100 even when asked 200).
-  const size = Math.max(1, Math.min(PAGE_SIZE, first.size));
-  const pages = Math.max(1, Math.ceil(first.total / size));
-  const wanted = Math.min(maxPages, pages);
-  const rest = await Promise.all(
-    Array.from({ length: wanted - 1 }, (_, index) => fetchPage(pathFor((index + 1) * size), mods).then((page) => page.maps)),
+/** A list the mirror did not give to the end: its pages are kept a while, so only the others are asked again. */
+interface Part {
+  at: number;
+  total: number;
+  /** What a page really holds (text search stops at 100 even when asked 200). */
+  size: number;
+  pages: Map<number, PpDbMap[]>;
+}
+
+const parts = new Lru<Part>(8);
+/** Not for long: the mirror makes its lists again every night, and the pages would no longer fit together. */
+const PART_MS = 30 * 60 * 1000;
+
+async function fetchAll(
+  key: string,
+  pathFor: (offset: number) => string,
+  mods: string,
+  maxPages: number,
+  asker: Asker,
+  arrived: (maps: PpDbMap[], total: number) => void = () => undefined,
+): Promise<PpDbMap[]> {
+  let part = parts.get(key);
+  if (!part || Date.now() - part.at > PART_MS) {
+    const first = await fetchPage(pathFor(0), mods, asker);
+    part = { at: Date.now(), total: first.total, size: Math.max(1, Math.min(PAGE_SIZE, first.size)), pages: new Map([[0, first.maps]]) };
+    parts.set(key, part);
+  }
+  const { total, size, pages } = part;
+  for (const maps of pages.values()) arrived(maps, total);
+  const count = Math.min(maxPages, Math.max(1, Math.ceil(total / size)));
+  const failures: unknown[] = [];
+  await Promise.all(
+    Array.from({ length: count }, async (_, index) => {
+      if (pages.has(index)) return;
+      try {
+        const page = await fetchPage(pathFor(index * size), mods, asker);
+        pages.set(index, page.maps);
+        arrived(page.maps, total);
+      } catch (error) {
+        failures.push(error);
+        // The pages still waiting for their turn would only press a mirror that does not follow.
+        asker.over = true;
+        pace.wake();
+      }
+    }),
   );
-  return { maps: first.maps.concat(...rest), complete: wanted === pages };
+  if (failures.length) throw failures[0];
+  parts.delete(key);
+  return Array.from({ length: count }, (_, index) => pages.get(index)!).flat();
 }
 
 /* ---------- cache: memory LRU over disk files ---------- */
@@ -316,6 +353,7 @@ interface Band {
   retryAt: number;
   /** When the mirror gave this list. */
   at: number;
+  asker: Asker;
   ready: Promise<void>;
 }
 
@@ -355,10 +393,16 @@ function startBand(mode: Mode, mods: string, low: number, refresh = false): Band
   const key = `band\n${mode}\n${mods}\n${low}\n${bandWidth(low)}`;
   const existing = bands.get(key);
   if (existing && !refresh && (!existing.failed || Date.now() < existing.retryAt)) {
+    if (!existing.done && !existing.asker.wanted) {
+      // Being loaded ahead of time, and now someone is waiting for it.
+      existing.asker.wanted = true;
+      pace.wake();
+    }
     renewIfOld(mode, mods, low, key, existing);
     return existing;
   }
-  const band: Band = { maps: [], total: null, done: false, failed: false, retryAt: 0, at: Date.now(), ready: Promise.resolve() };
+  const asker: Asker = { wanted: !refresh, over: false };
+  const band: Band = { maps: [], total: null, done: false, failed: false, retryAt: 0, at: Date.now(), asker, ready: Promise.resolve() };
   band.ready = (async () => {
     const disk = memory.get(key) ?? (await readStored(key));
     // A refresh only refetches a band older than REFRESH_MS; searches keep the old one meanwhile.
@@ -375,18 +419,10 @@ function startBand(mode: Mode, mods: string, low: number, refresh = false): Band
     if (refresh && !disk && !bands.get(key)) bands.set(key, band);
     const path = (offset: number) => `/v3/osu/pp-maps?${bandParams(mode, mods, low, offset)}`;
     try {
-      const first = await fetchPage(path(0), mods);
-      band.maps.push(...first.maps.filter((map) => inBand(map, low)));
-      band.total = first.total;
-      const size = Math.max(1, Math.min(PAGE_SIZE, first.size));
-      const pages = Math.min(MAX_PAGES_PER_BAND, Math.max(1, Math.ceil(first.total / size)));
-      await Promise.all(
-        Array.from({ length: pages - 1 }, (_, index) =>
-          fetchPage(path((index + 1) * size), mods).then((page) => {
-            band.maps.push(...page.maps.filter((map) => inBand(map, low)));
-          }),
-        ),
-      );
+      await fetchAll(key, path, mods, MAX_PAGES_PER_BAND, asker, (maps, total) => {
+        band.maps.push(...maps.filter((map) => inBand(map, low)));
+        band.total = total;
+      });
       band.done = true;
       const stored = { schema: SCHEMA, at: Date.now(), maps: band.maps };
       memory.set(key, stored);
@@ -416,17 +452,31 @@ function allBandLows(max: number): number[] {
 /** Combos loaded ahead of time: the ones people search with most. */
 const WARM_COMBOS = ["NM", "DT", "HD", "HR", "HDDT", "HDHR"];
 const WARM_EVERY_MS = 24 * 60 * 60 * 1000;
-const warmStatus = { combo: null as string | null, bandsDone: 0, bandsTotal: 0, lastPass: null as string | null };
+/** With lists missing at the end, the next pass comes sooner: it only asks for those. */
+const WARM_AGAIN_MS = 60 * 60 * 1000;
+const WARM_RETRY_MS = 2 * 60 * 1000;
+const warmStatus = { combo: null as string | null, bandsDone: 0, bandsMissing: 0, bandsTotal: 0, lastPass: null as string | null };
 
 export function warmerStatus() {
   return { ...warmStatus };
 }
 
+/** A band loaded ahead of time. Each new attempt goes on from the pages already received. */
+async function warmBand(combo: string, low: number): Promise<boolean> {
+  for (let attempt = 1; ; attempt += 1) {
+    const band = startBand("osu", combo, low, true);
+    await band.ready;
+    if (!band.failed) return true;
+    if (attempt === 3) return false;
+    await pause(WARM_RETRY_MS);
+  }
+}
+
 /**
  * Loads every PP band of the common mod combos in the background, one band at a time
- * and only while searches leave the mirror idle, so every range is already on disk
- * when someone asks for it. Runs again every day and reloads bands older than 20 hours,
- * so newly ranked maps show up within a day.
+ * and after what searches ask for, so every range is already on disk when someone asks
+ * for it. Runs again every day and reloads bands older than 20 hours, so newly ranked
+ * maps show up within a day.
  */
 export function startCatalogueWarmer(): void {
   if (process.env.WARM_CATALOGUE === "0") return;
@@ -435,18 +485,21 @@ export function startCatalogueWarmer(): void {
       const lows = allBandLows(4000);
       warmStatus.bandsTotal = lows.length * WARM_COMBOS.length;
       warmStatus.bandsDone = 0;
+      warmStatus.bandsMissing = 0;
+      let inARow = 0;
       for (const combo of WARM_COMBOS) {
         warmStatus.combo = combo;
         for (const low of lows) {
-          // Searches first: wait while the mirror queue is busy.
-          while (active > 4 || waiting.length > 0) await pause(2000);
-          await startBand("osu", combo, low, true).ready;
-          warmStatus.bandsDone += 1;
+          // Three lists in a row without success: the mirror is down, the rest waits for the next pass.
+          const loaded = inARow < 3 && (await warmBand(combo, low));
+          inARow = loaded ? 0 : inARow + 1;
+          if (loaded) warmStatus.bandsDone += 1;
+          else warmStatus.bandsMissing += 1;
         }
       }
       warmStatus.combo = null;
       warmStatus.lastPass = new Date().toISOString();
-      await pause(WARM_EVERY_MS);
+      await pause(warmStatus.bandsMissing ? WARM_AGAIN_MS : WARM_EVERY_MS);
     }
   })();
 }
@@ -506,8 +559,7 @@ export function loadTextMaps(input: { query: string; mode: Mode; mods: string })
   return cached(key, async () => {
     const params = (offset: number) =>
       new URLSearchParams({ q: query, mods: input.mods, game_mode: MODE_ID[input.mode], limit: String(PAGE_SIZE), offset: String(offset) });
-    const { maps } = await fetchAll((offset) => `/v3/osu/pp-maps/search?${params(offset)}`, input.mods, 20);
-    return maps;
+    return fetchAll(key, (offset) => `/v3/osu/pp-maps/search?${params(offset)}`, input.mods, 20, { wanted: true, over: false });
   }, TEXT_TTL_MS);
 }
 

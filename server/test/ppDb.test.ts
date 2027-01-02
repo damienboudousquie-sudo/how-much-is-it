@@ -10,7 +10,7 @@ vi.mock("../src/env", () => ({
   },
 }));
 
-import { loadRangeMaps } from "../src/ppDb";
+let loadRangeMaps: (typeof import("../src/ppDb"))["loadRangeMaps"];
 
 const { setTimeout: later } = globalThis;
 /** Time goes by, with a real moment at each step for the disk to answer. */
@@ -31,7 +31,12 @@ async function settled<T>(job: Promise<T>): Promise<T> {
 }
 
 describe("lists of maps by pp", () => {
-  beforeEach(() => void vi.useFakeTimers());
+  // Each test has its own clock: what the last one left (a mirror to be left alone until…) must not stay.
+  beforeEach(async () => {
+    vi.resetModules();
+    ({ loadRangeMaps } = await import("../src/ppDb"));
+    vi.useFakeTimers();
+  });
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -57,5 +62,46 @@ describe("lists of maps by pp", () => {
     await pass(16_000);
     expect(await settled(loadRangeMaps(input, 600_000))).toMatchObject({ complete: true, partial: false });
     expect(get.mock.calls.length).toBeGreaterThan(asked);
+  });
+
+  /** A mirror with `total` maps in each list. `answer` may refuse a page. */
+  function mirror(total: number, answer: (offset: number) => Response | null) {
+    const asked: number[] = [];
+    vi.stubGlobal("fetch", async (address: string) => {
+      const params = new URL(address).searchParams;
+      const offset = Number(params.get("offset"));
+      asked.push(offset);
+      const maps = Array.from({ length: Math.min(200, total - offset) }, (_, index) => ({ beatmap_id: offset + index + 1, pp: Number(params.get("min_pp")) + 1, stars: 5 }));
+      return answer(offset) ?? new Response(JSON.stringify({ total, maps }));
+    });
+    return asked;
+  }
+
+  it("a page refused does not throw away the others: only that one is asked again", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    let up = false;
+    const asked = mirror(2000, (offset) => (offset === 600 && !up ? new Response("", { status: 503, headers: { "retry-after": "5" } }) : null));
+    const input = { mode: "osu" as const, mods: "HR", ppMin: 305, ppMax: 315 };
+    const first = await settled(loadRangeMaps(input, 600_000));
+    // All the rest is shown meanwhile, and the page that does not come is said to be missing.
+    expect(first).toMatchObject({ partial: true, loaded: 1800 });
+    up = true;
+    await pass(16_000);
+    expect(await settled(loadRangeMaps(input, 600_000))).toMatchObject({ partial: false, loaded: 2000 });
+    for (let offset = 0; offset < 2000; offset += 200) if (offset !== 600) expect(asked.filter((one) => one === offset)).toHaveLength(1);
+  });
+
+  it("a list of some days ago is still shown when the mirror no longer answers", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    mirror(300, () => null);
+    const input = { mode: "osu" as const, mods: "EZ", ppMin: 405, ppMax: 415 };
+    expect(await settled(loadRangeMaps(input, 600_000))).toMatchObject({ loaded: 300 });
+    await pass(1000);
+    // After a restart, nothing is left in memory.
+    vi.resetModules();
+    const again = await import("../src/ppDb");
+    vi.setSystemTime(Date.now() + 6 * 24 * 60 * 60 * 1000);
+    mirror(300, () => new Response("", { status: 503 }));
+    expect(await settled(again.loadRangeMaps(input, 600_000))).toMatchObject({ loaded: 300, complete: true, partial: false });
   });
 });
