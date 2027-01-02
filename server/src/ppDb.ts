@@ -83,8 +83,12 @@ export interface RangeLoad {
 
 /* ---------- mirror requests ---------- */
 
-/** The mirror asks for 5 to 10 requests at a time at most, and for its "busy" answers to be obeyed. */
-const pace = new Pace(8);
+/**
+ * The mirror asks for 5 to 10 requests at a time at most, and for its "busy" answers to be obeyed.
+ * Text searches have their own count: what a visitor types must not be able to stop the lists.
+ */
+const listPace = new Pace(6);
+const textPace = new Pace(3);
 /** It makes a request wait up to 10 seconds before it says "busy", and can need as long to answer. */
 const TIMEOUT_MS = 30_000;
 /** The mirror is taken to be down when a page is refused this many times and nothing else gets through. */
@@ -156,13 +160,14 @@ const catalogStats = { ok: 0, retried: 0, failed: 0, lastError: null as string |
 
 /** Catalogue mirror requests, for /api/health/catalog. */
 export function catalogHealth() {
-  return { ...catalogStats, ...pace.state() };
+  return { ...catalogStats, lists: listPace.state(), text: textPace.state() };
 }
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** One page of the pp catalogue, asked again while the mirror is busy but still answers others. */
-async function fetchPage(path: string, mods: string, asker: Asker): Promise<{ maps: PpDbMap[]; total: number; size: number }> {
+async function fetchPage(path: string, mods: string, asker: Asker, pace = listPace): Promise<{ maps: PpDbMap[]; total: number; size: number }> {
+  const typed = pace === textPace;
   const down = () => new AppError("unavailable", tr("ppdb.down"), 502);
   let problem = "";
   for (let attempt = 1; ; attempt += 1) {
@@ -170,6 +175,8 @@ async function fetchPage(path: string, mods: string, asker: Asker): Promise<{ ma
     if (!turn) throw down();
     if (attempt > 1) catalogStats.retried += 1;
     let waitMs: number | null = null;
+    /** The refusal may be about the words typed, and not about the mirror: the other searches go on. */
+    let own = typed;
     try {
       const response = await remoteFetch(`${MIRROR}${path}`, {
         headers: { Accept: "application/json", "User-Agent": "how-much-is-it (osu! pp finder)" },
@@ -191,15 +198,22 @@ async function fetchPage(path: string, mods: string, asker: Asker): Promise<{ ma
       problem = `HTTP ${response.status}`;
       await response.body?.cancel().catch(() => undefined);
       if (response.status < 500 && response.status !== 429 && response.status !== 408) {
-        // The same question would get the same answer. Shut out (401, 403), every question would.
-        if (response.status === 401 || response.status === 403) turn.busy(60_000);
+        // The same question would get the same answer. Shut out (401, 403), every list would.
+        if (!typed && (response.status === 401 || response.status === 403)) turn.busy(60_000);
         else turn.end();
         break;
       }
       const retry = Number(response.headers.get("retry-after"));
       if (Number.isFinite(retry) && retry > 0) waitMs = retry * 1000;
+      if (response.status === 503 || response.status === 429) own = false;
     } catch (error) {
       problem = error instanceof Error ? `${error.name}: ${error.message}` : "network error";
+    }
+    if (own) {
+      turn.end();
+      if (attempt >= TRIES) break;
+      await pause(1500 * attempt);
+      continue;
     }
     turn.busy(waitMs);
     if (attempt >= MAX_TRIES || (attempt >= TRIES && pace.refusals >= REFUSED_IN_A_ROW)) break;
@@ -238,10 +252,11 @@ async function fetchAll(
   maxPages: number,
   asker: Asker,
   arrived: (maps: PpDbMap[], total: number) => void = () => undefined,
+  pace = listPace,
 ): Promise<PpDbMap[]> {
   let part = parts.get(key);
   if (!part || Date.now() - part.at > PART_MS) {
-    const first = await fetchPage(pathFor(0), mods, asker);
+    const first = await fetchPage(pathFor(0), mods, asker, pace);
     part = { at: Date.now(), total: first.total, size: Math.max(1, Math.min(PAGE_SIZE, first.size)), pages: new Map([[0, first.maps]]) };
     parts.set(key, part);
   }
@@ -253,7 +268,7 @@ async function fetchAll(
     Array.from({ length: count }, async (_, index) => {
       if (pages.has(index)) return;
       try {
-        const page = await fetchPage(pathFor(index * size), mods, asker);
+        const page = await fetchPage(pathFor(index * size), mods, asker, pace);
         pages.set(index, page.maps);
         arrived(page.maps, total);
       } catch (error) {
@@ -396,7 +411,7 @@ function startBand(mode: Mode, mods: string, low: number, refresh = false): Band
     if (!existing.done && !existing.asker.wanted) {
       // Being loaded ahead of time, and now someone is waiting for it.
       existing.asker.wanted = true;
-      pace.wake();
+      listPace.wake();
     }
     renewIfOld(mode, mods, low, key, existing);
     return existing;
@@ -559,7 +574,7 @@ export function loadTextMaps(input: { query: string; mode: Mode; mods: string })
   return cached(key, async () => {
     const params = (offset: number) =>
       new URLSearchParams({ q: query, mods: input.mods, game_mode: MODE_ID[input.mode], limit: String(PAGE_SIZE), offset: String(offset) });
-    return fetchAll(key, (offset) => `/v3/osu/pp-maps/search?${params(offset)}`, input.mods, 20, { wanted: true, over: false });
+    return fetchAll(key, (offset) => `/v3/osu/pp-maps/search?${params(offset)}`, input.mods, 20, { wanted: true, over: false }, undefined, textPace);
   }, TEXT_TTL_MS);
 }
 
